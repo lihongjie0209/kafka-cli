@@ -1,0 +1,117 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+env:
+  ZIG_VERSION: 0.15.2
+
+jobs:
+  package:
+    name: Package ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - x86_64-unknown-linux-gnu
+          - x86_64-unknown-linux-musl
+          - aarch64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.88
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2.9.1
+        with:
+          key: release-${{ matrix.target }}
+      - name: Install native build dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev pkg-config
+      - name: Install Zig from the official release index
+        if: endsWith(matrix.target, '-musl')
+        shell: bash
+        run: |
+          set -euo pipefail
+          index_file="$RUNNER_TEMP/zig-index.json"
+          archive_file="$RUNNER_TEMP/zig.tar.xz"
+          install_dir="$RUNNER_TEMP/zig"
+          curl --fail --location --retry 3 --silent --show-error \
+            https://ziglang.org/download/index.json --output "$index_file"
+          archive_url="$(jq --raw-output --arg version "$ZIG_VERSION" \
+            '.[$version]["x86_64-linux"].tarball' "$index_file")"
+          archive_sha="$(jq --raw-output --arg version "$ZIG_VERSION" \
+            '.[$version]["x86_64-linux"].shasum' "$index_file")"
+          test "$archive_url" != "null"
+          test "$archive_sha" != "null"
+          curl --fail --location --retry 3 --silent --show-error \
+            "$archive_url" --output "$archive_file"
+          echo "$archive_sha  $archive_file" | sha256sum --check --strict
+          mkdir -p "$install_dir"
+          tar --extract --xz --file "$archive_file" \
+            --directory "$install_dir" --strip-components=1
+          echo "$install_dir" >> "$GITHUB_PATH"
+      - uses: taiki-e/install-action@cargo-zigbuild
+        if: endsWith(matrix.target, '-musl')
+      - name: Build glibc release
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: cargo build --release --locked --features bundled --target ${{ matrix.target }}
+      - name: Build musl release
+        if: endsWith(matrix.target, '-musl')
+        run: cargo zigbuild --release --locked --features bundled --target ${{ matrix.target }}
+      - name: Smoke test package binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary="target/${{ matrix.target }}/release/kafka"
+          version="${GITHUB_REF_NAME#v}"
+          manifest_version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          test "$version" = "$manifest_version"
+          if [[ "${{ matrix.target }}" == "aarch64-unknown-linux-musl" ]]; then
+            sudo apt-get update
+            sudo apt-get install -y qemu-user-static
+            runner=(qemu-aarch64-static "$binary")
+          else
+            runner=("$binary")
+          fi
+          "${runner[@]}" --version | grep --fixed-strings "kafka $version"
+          "${runner[@]}" --help >/dev/null
+      - name: Create archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          package="kafka-cli-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          staging="$RUNNER_TEMP/$package"
+          mkdir -p "$staging"
+          cp "target/${{ matrix.target }}/release/kafka" README.md Cargo.toml scripts/install-aliases.sh "$staging/"
+          tar --create --gzip --directory "$RUNNER_TEMP" --file "$package.tar.gz" "$package"
+          sha256sum "$package.tar.gz" > "$package.tar.gz.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-${{ matrix.target }}
+          path: |
+            kafka-cli-${{ github.ref_name }}-${{ matrix.target }}.tar.gz
+            kafka-cli-${{ github.ref_name }}-${{ matrix.target }}.tar.gz.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+      - name: Verify package checksums
+        working-directory: dist
+        run: sha256sum --check *.sha256
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/*

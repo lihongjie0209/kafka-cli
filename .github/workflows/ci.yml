@@ -85,12 +85,13 @@ jobs:
         run: |
           set -euo pipefail
           binary="target/${{ matrix.target }}/release/kafka"
+          version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
           if [[ "${{ matrix.target }}" == "aarch64-unknown-linux-musl" ]]; then
             runner=(qemu-aarch64-static "$binary")
           else
             runner=("$binary")
           fi
-          "${runner[@]}" --version | grep --fixed-strings "kafka 0.1.1"
+          "${runner[@]}" --version | grep --fixed-strings "kafka $version"
           "${runner[@]}" --help >/dev/null
       - uses: actions/upload-artifact@v7
         with:
