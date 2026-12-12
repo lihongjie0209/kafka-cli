@@ -15,6 +15,32 @@ fn help_should_list_the_management_suite() {
 }
 
 #[test]
+#[cfg(unix)]
+fn trogdor_script_empty_and_help_invocations_are_successful_without_a_runtime() {
+    let directory = tempfile::tempdir().expect("alias directory");
+    let alias = directory.path().join("trogdor.sh");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_kafka"), &alias).expect("alias symlink");
+    for args in [Vec::<&str>::new(), vec!["help"], vec!["--help"]] {
+        Command::new(&alias)
+            .args(args)
+            .env("PATH", "")
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("agent-client"));
+    }
+}
+
+#[test]
+fn native_trogdor_mutation_preview_accepts_global_verbosity_without_contacting_a_server() {
+    Command::cargo_bin("kafka")
+        .expect("binary")
+        .args(["--output", "json", "trogdor", "client", "createTask", "--target", "127.0.0.1:1",
+            "--id", "preview", "--spec", r#"{"class":"org.apache.kafka.trogdor.task.NoOpTaskSpec","startMs":0,"durationMs":1000}"#,
+            "--verbose"])
+        .assert().success().stdout(predicate::str::contains("PREVIEW"));
+}
+
+#[test]
 fn missing_bootstrap_server_should_return_usage_exit_code() {
     let mut command = Command::cargo_bin("kafka").expect("kafka binary");
     command
