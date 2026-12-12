@@ -150,7 +150,7 @@ async fn protocol(
     Err(ProbeError::Wire)
 }
 
-fn main() {
+pub fn main() {
     let path = std::env::args_os()
         .nth(1)
         .expect("fixture config argument required");
