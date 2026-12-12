@@ -245,6 +245,10 @@ jobs:
           KAFKA_OPERATIONS_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.3.1
           KAFKA_TEST_STRACE: /usr/bin/strace
         run: cargo test --locked --features bundled --test kafka_share_perf_options_integration -- --ignored --nocapture
+      - name: Verify native topic pagination and cursor failures
+        env:
+          KAFKA_OPERATIONS_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.3.1
+        run: cargo test --locked --features bundled --test kafka_topic_pagination_integration -- --ignored --nocapture
       - name: Verify real transaction abort fencing and orphan recovery
         run: cargo test --locked --features bundled --test kafka_transactions_recovery_integration -- --ignored --nocapture
       - name: Verify real Streams tasks changelog recovery and administration
