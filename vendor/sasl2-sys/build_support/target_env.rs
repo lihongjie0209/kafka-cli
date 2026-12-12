@@ -9,7 +9,8 @@ pub fn tool_env(
     let suffix = target.replace('-', "_");
     IntoIterator::into_iter(["CC", "AR", "RANLIB"])
         .filter_map(|name| {
-            lookup(&format!("{name}_{suffix}"))
+            lookup(&format!("{name}_{target}"))
+                .or_else(|| lookup(&format!("{name}_{suffix}")))
                 .or_else(|| lookup(name))
                 .map(|value| (name, value))
         })

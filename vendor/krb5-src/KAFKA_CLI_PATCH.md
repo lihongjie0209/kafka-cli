@@ -38,8 +38,9 @@ above, and compare SHA-256. Extract with one leading directory removed into
 - Static/PIC archives remain selected; shared MIT libraries are disabled.
 - Correct obsolete BSD target cfg names in the wrapper's jobserver handling.
 - For configure and make child processes only, map target-suffixed CC/AR/RANLIB
-  (target triple with underscores) to their plain command environment names.
-  A present target value wins; otherwise an explicit plain value is preserved.
+  to their plain command environment names. Precedence is the original target
+  spelling (including hyphens), then its underscored spelling, then the plain
+  variable. A present value wins, including an explicitly empty value.
   This also honors target-specific overrides for native builds. OsString values
   remain lossless, and unset tools remain inherited/unmodified. No global
   process environment is mutated, and no host include/library path is added.

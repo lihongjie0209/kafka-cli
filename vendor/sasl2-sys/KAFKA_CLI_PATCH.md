@@ -6,8 +6,9 @@ The bundled Cyrus SASL is 2.1.28; existing upstream wrapper patches in `patch/`
 and all embedded source/license texts are retained.
 
 Configure and make now receive target-specific CC/AR/RANLIB in their own command
-environment. Underscored target values take precedence over explicit plain
-fallbacks, including for native builds; unset values are not fabricated.
+environment. Original target spelling (including hyphens) takes precedence,
+then underscored target spelling, then explicit plain fallback, including for
+native builds. Unset values are not fabricated.
 The wrapper does not mutate global environment, add host include/library paths,
 change configure build/host flags, or seed constructor/printf/SPNEGO cache
 answers. Those cross answers remain explicit CI inputs pending target evidence.

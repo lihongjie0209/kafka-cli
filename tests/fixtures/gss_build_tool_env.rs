@@ -70,6 +70,31 @@ fn each_missing_target_tool_keeps_its_explicit_plain_fallback() {
 }
 
 #[test]
+fn raw_target_spelling_wins_over_underscore_and_plain_for_both_architectures() {
+    for target in ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"] {
+        let mut source = BTreeMap::new();
+        for name in ["CC", "AR", "RANLIB"] {
+            source.insert(name.into(), "plain".into());
+            source.insert(
+                format!("{name}_{}", target.replace('-', "_")),
+                "underscore".into(),
+            );
+            source.insert(format!("{name}_{target}"), "raw-target".into());
+        }
+        for actual in select(target, &source) {
+            assert_eq!(
+                actual,
+                vec![
+                    ("CC", "raw-target".into()),
+                    ("AR", "raw-target".into()),
+                    ("RANLIB", "raw-target".into())
+                ]
+            );
+        }
+    }
+}
+
+#[test]
 fn native_target_also_honors_target_specific_override() {
     let source = BTreeMap::from([
         ("CC".into(), "plain".into()),

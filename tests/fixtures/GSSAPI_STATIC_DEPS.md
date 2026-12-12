@@ -188,7 +188,8 @@ fixture under the chosen runner before cross support is called verified.
 No global cross configuration or CI job is changed by this work.
 
 The wrappers now forward target CC/AR/RANLIB to configure/make child processes,
-with target values preferred over plain fallbacks. The change is tested using
+with original-target spelling preferred over underscored spelling, then plain
+fallbacks. The change is tested using
 standalone Rust 1.88 std-only configuration tests; it is not a new MIT/Cyrus
 native build or musl acceptance. Constructor/printf/SPNEGO cache answers remain
 explicit caller inputs. Existing static library flags and the one-instance
