@@ -87,3 +87,24 @@ Java/Python are not runtime dependencies. Mapping queries can inspect Kafka
 alias or later versions as production releases. Format currently accepts
 production releases through 4.3-IV0; experimental formatting is explicitly
 rejected. Its previously documented conservative default release is unchanged.
+
+Multi-controller storage initialization and joining
+-------------------------------------------------
+
+Run `python3 tests/fixtures/verify_storage_quorum.py --kafka-home KAFKA_4_3_1
+--binary NATIVE_BINARY --keep`. The fixture allocates temporary directories and
+ports, formats three pure controllers with the same initial voter UUIDs, proves
+their binary snapshots match, starts a separate Rust-formatted broker, and
+creates a topic using the native CLI. A new controller formatted with
+`--no-initial-controllers` catches up as an observer and joins through native
+`metadata-quorum add-controller`. The fixture waits for its controller API to
+be ready, not merely its first observer fetch.
+
+The new voter is restarted and must catch up again with the same directory UUID.
+Stopping one original voter then leaves exactly three live voters in the
+four-voter quorum, making the new voter essential to a majority. Another native
+topic creation and an official describe confirm a real metadata commit. Native
+and official quorum status, replication/catchup state, reader output and every
+server log are retained with `--keep`. All fixture processes are terminated on
+success or failure. No controller, authentication, or Share implementation is
+modified by this fixture; all format and quorum mutations use the Rust binary.
