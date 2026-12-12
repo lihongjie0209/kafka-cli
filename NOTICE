@@ -18,8 +18,9 @@ This distribution includes or is built from third-party software:
 Binary archives additionally contain THIRD_PARTY_LICENSES with the resolved
 Cargo dependency license inventory and the license/notice files supplied by
 those packages, plus the vendored component and schema notices above.
-The inventory identifies its feature selection and includes build/test packages
-conservatively; it is not a claim that every listed package is linked at runtime.
+The inventory identifies its feature selection and includes normal and build
+dependencies across target edges; dev-only dependencies are excluded. It is not
+a claim that every listed package is linked at runtime.
 
 Cargo registry publication is disabled while local dependency patches are
 required. Official delivery is a native binary archive and a complete source
