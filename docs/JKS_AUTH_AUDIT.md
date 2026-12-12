@@ -27,8 +27,10 @@ only the selected key is decrypted. Native JCEKS and PKCS12 readers, with their
 integrity, bounds and actual dual-build acceptance, are documented separately in
 [native store formats](../tests/fixtures/kafka-jks/KEYSTORE_FORMATS.md).
 PKCS#8 v0 algorithms/attributes now use native validation without stripping
-AlgorithmIdentifier restrictions. Ed25519/Ed448/RSA-PSS parsing unit evidence
-does not substitute for their pending N15 server/TLS acceptance.
+AlgorithmIdentifier restrictions. Ed25519/Ed448/RSA-PSS/DSA now have separate
+[real network and Java oracle evidence](../tests/fixtures/kafka-jks/NATIVE_KEY_ALGORITHMS.md),
+including explicit DSA TLS1.2 cipher selection and TLS1.3 rejection. This is
+distinct from arbitrary provider key/PKCS8 encoding support.
 
 JKS v1/v2 contains trusted certificate entries and protected PKCS#8 private keys.
 The store integrity check and Sun key protector use SHA-1 for legacy format

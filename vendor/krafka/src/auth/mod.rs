@@ -466,6 +466,8 @@ impl fmt::Debug for AwsMskIamCredentials {
 pub struct TlsConfig {
     #[cfg(feature = "openssl-tls")]
     pub(crate) native_openssl: bool,
+    #[cfg(feature = "openssl-tls")]
+    pub(crate) native_cipher_list: Option<String>,
     pub(crate) memory: Option<Arc<TlsMaterial>>,
     /// Path to CA certificate file.
     pub(crate) ca_cert_path: Option<String>,
@@ -517,6 +519,8 @@ impl Default for TlsConfig {
         Self {
             #[cfg(feature = "openssl-tls")]
             native_openssl: false,
+            #[cfg(feature = "openssl-tls")]
+            native_cipher_list: None,
             memory: None,
             ca_cert_path: None,
             client_cert_path: None,
@@ -534,6 +538,15 @@ impl TlsConfig {
     /// Peer certificate and hostname verification remain mandatory.
     #[cfg(feature = "openssl-tls")]
     pub fn with_native_openssl(mut self) -> Self {
+        self.native_openssl = true;
+        self
+    }
+    /// Select native TLS and explicitly configure its TLS <=1.2 cipher list.
+    /// Uses OpenSSL's cipher-list syntax and does not change default policy
+    /// when omitted. TLS1.3 cipher suites use a separate OpenSSL API.
+    #[cfg(feature = "openssl-tls")]
+    pub fn with_native_cipher_list(mut self, cipher_list: impl Into<String>) -> Self {
+        self.native_cipher_list = Some(cipher_list.into());
         self.native_openssl = true;
         self
     }

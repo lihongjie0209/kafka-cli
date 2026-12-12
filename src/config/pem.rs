@@ -59,9 +59,32 @@ pub(super) fn material(values: &HashMap<String, String>) -> Result<StoreMaterial
         .get("ssl.keystore.type")
         .is_some_and(|kind| !kind.eq_ignore_ascii_case("PEM"));
     let inline = values.contains_key("ssl.certificate.pem") || values.contains_key("ssl.key.pem");
-    let encrypted = values.contains_key("ssl.key.password") && !store;
-    if !inline && !encrypted {
+    let file_identity = !store
+        && [
+            "ssl.certificate.location",
+            "ssl.keystore.location",
+            "ssl.key.location",
+            "ssl.key.password",
+        ]
+        .iter()
+        .any(|key| values.contains_key(*key));
+    if !inline && !file_identity {
         return Ok(material);
+    }
+    let certificate = [
+        "ssl.certificate.pem",
+        "ssl.certificate.location",
+        "ssl.keystore.location",
+    ]
+    .iter()
+    .any(|key| values.contains_key(*key));
+    let private = ["ssl.key.pem", "ssl.key.location"]
+        .iter()
+        .any(|key| values.contains_key(*key));
+    if certificate != private {
+        return Err(Error::Config(
+            "TLS certificate and private key must be configured together".into(),
+        ));
     }
     let cert = source(
         values,
@@ -106,6 +129,38 @@ mod tests {
     fn public_transport_stream_supports_protocol_and_blocking_bridges() {
         fn required<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send>() {}
         required::<krafka::auth::tls::MaybeSecureStream>();
+    }
+
+    #[tokio::test]
+    async fn native_transport_cannot_disable_peer_verification() {
+        let config = krafka::auth::TlsConfig::insecure().with_native_openssl();
+        let Err(error) = krafka::auth::tls::build_transport_connector(&config).await else {
+            panic!("insecure native connector accepted");
+        };
+        assert!(
+            error
+                .to_string()
+                .contains("requires certificate verification")
+        );
+    }
+
+    #[tokio::test]
+    async fn explicit_cipher_selection_is_not_silently_ignored_by_protocol_tls() {
+        let values = HashMap::from([
+            ("security.protocol".into(), "SSL".into()),
+            ("ssl.cipher.suites".into(), "not-a-cipher".into()),
+        ]);
+        let auth = super::super::protocol_auth(&values).unwrap().unwrap();
+        let Err(error) =
+            krafka::auth::tls::build_transport_connector(auth.tls_config().unwrap()).await
+        else {
+            panic!("invalid explicit cipher list ignored");
+        };
+        assert!(
+            error
+                .to_string()
+                .contains("Invalid native TLS configuration")
+        );
     }
 
     #[test]

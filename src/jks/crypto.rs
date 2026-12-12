@@ -36,30 +36,103 @@ pub(super) fn digest_algorithm(der: &[u8], hmac: bool) -> Result<MessageDigest> 
         }
         params.end()?;
     }
-    let digest = if hmac {
-        match oid {
-            [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 2, 7] => MessageDigest::sha1(),
-            [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 2, 9] => MessageDigest::sha256(),
-            [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 2, 10] => MessageDigest::sha384(),
-            [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 2, 11] => MessageDigest::sha512(),
-            _ => return Err(invalid("unsupported PBE digest")),
+    let object = openssl::asn1::Asn1Object::from_str(&oid_text(oid)?).map_err(backend)?;
+    let mut nid = object.nid().as_raw();
+    if hmac {
+        #[allow(unsafe_code)]
+        // SAFETY: mdnid points to a live integer; optional outputs are NULL.
+        // The native registry resolves PRF identifiers without running a KDF.
+        let found = unsafe {
+            EVP_PBE_find(
+                1,
+                nid,
+                std::ptr::null_mut(),
+                &raw mut nid,
+                std::ptr::null_mut(),
+            )
+        };
+        if found != 1 {
+            return Err(invalid("unsupported native PBE PRF"));
         }
-    } else {
-        match oid {
-            [0x2b, 0x0e, 3, 2, 0x1a] => MessageDigest::sha1(),
-            [0x60, 0x86, 0x48, 1, 0x65, 3, 4, 2, 1] => MessageDigest::sha256(),
-            [0x60, 0x86, 0x48, 1, 0x65, 3, 4, 2, 2] => MessageDigest::sha384(),
-            [0x60, 0x86, 0x48, 1, 0x65, 3, 4, 2, 3] => MessageDigest::sha512(),
-            _ => return Err(invalid("unsupported store MAC digest")),
-        }
-    };
+    }
+    let digest = MessageDigest::from_nid(openssl::nid::Nid::from_raw(nid))
+        .ok_or_else(|| invalid("unsupported native store digest"))?;
+    if digest.size() == 0 || digest.size() > 64 {
+        return Err(invalid("store digest exceeds limits"));
+    }
     Ok(digest)
+}
+
+// Public ASN.1 metadata only. Decode bounded, canonical base128 arcs so native
+// OpenSSL's object/PRF registry selects algorithms instead of a partial table.
+fn oid_text(oid: &[u8]) -> Result<String> {
+    use std::fmt::Write;
+    if oid.is_empty() || oid.len() > 64 {
+        return Err(invalid("invalid algorithm OID"));
+    }
+    let mut output = String::new();
+    let mut value = 0u64;
+    let mut start = true;
+    for byte in oid {
+        if start && *byte == 0x80 {
+            return Err(invalid("noncanonical algorithm OID"));
+        }
+        value = value
+            .checked_mul(128)
+            .and_then(|v| v.checked_add(u64::from(byte & 0x7f)))
+            .ok_or_else(|| invalid("algorithm OID overflow"))?;
+        if byte & 0x80 == 0 {
+            if output.is_empty() {
+                let first = (value / 40).min(2);
+                write!(output, "{first}.{}", value - first * 40)
+                    .map_err(|_| invalid("invalid OID"))?;
+            } else {
+                write!(output, ".{value}").map_err(|_| invalid("invalid OID"))?;
+            }
+            value = 0;
+            start = true;
+        } else {
+            start = false;
+        }
+    }
+    if !start {
+        return Err(invalid("truncated algorithm OID"));
+    }
+    Ok(output)
+}
+
+#[cfg(test)]
+mod registry_tests {
+    use super::*;
+
+    #[test]
+    fn native_registry_supports_sha224_and_prfs_without_partial_tables() {
+        let mac = [0x30, 0x0b, 6, 9, 0x60, 0x86, 0x48, 1, 0x65, 3, 4, 2, 4];
+        assert_eq!(digest_algorithm(&mac, false).unwrap().size(), 28);
+        for (last, size) in [(8, 28), (12, 28), (13, 32)] {
+            let prf = [
+                0x30, 0x0a, 6, 8, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 2, last,
+            ];
+            assert_eq!(digest_algorithm(&prf, true).unwrap().size(), size);
+        }
+        for oid in [&[][..], &[0x80, 0], &[0x81], &[0xff; 64], &[0; 65]] {
+            assert!(oid_text(oid).is_err());
+        }
+        assert_eq!(oid_text(&[0x88, 0x37, 3]).unwrap(), "2.999.3");
+    }
 }
 
 // This OpenSSL API predates both supported OpenSSL branches. Password length is
 // explicit, including embedded NUL; caller-owned output is always zeroized.
 #[allow(unsafe_code)]
 unsafe extern "C" {
+    fn EVP_PBE_find(
+        kind: std::ffi::c_int,
+        nid: std::ffi::c_int,
+        cipher: *mut std::ffi::c_int,
+        digest: *mut std::ffi::c_int,
+        keygen: *mut *mut std::ffi::c_void,
+    ) -> std::ffi::c_int;
     fn PKCS12_key_gen_utf8(
         pass: *const std::ffi::c_char,
         passlen: std::ffi::c_int,

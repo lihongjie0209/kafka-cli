@@ -20,6 +20,11 @@ pub(super) fn build(config: &TlsConfig) -> Result<SslConnector> {
         ));
     }
     let mut builder = SslConnector::builder(SslMethod::tls_client()).map_err(|_| invalid())?;
+    if let Some(cipher_list) = &config.native_cipher_list {
+        builder
+            .set_cipher_list(cipher_list)
+            .map_err(|_| invalid())?;
+    }
     builder
         .set_min_proto_version(Some(SslVersion::TLS1_2))
         .map_err(|_| invalid())?;
@@ -37,7 +42,16 @@ pub(super) fn build(config: &TlsConfig) -> Result<SslConnector> {
                 .map_err(|_| invalid())?;
         }
     } else if let Some(path) = &config.ca_cert_path {
-        let pem = std::fs::read(path).map_err(|_| invalid())?;
+        use std::io::Read;
+        const MAX_CA: usize = 16 * 1024 * 1024;
+        let file = std::fs::File::open(path).map_err(|_| invalid())?;
+        let mut pem = Vec::new();
+        file.take((MAX_CA + 1) as u64)
+            .read_to_end(&mut pem)
+            .map_err(|_| invalid())?;
+        if pem.len() > MAX_CA {
+            return Err(invalid());
+        }
         let certs = X509::stack_from_pem(&pem).map_err(|_| invalid())?;
         if certs.is_empty() {
             return Err(invalid());

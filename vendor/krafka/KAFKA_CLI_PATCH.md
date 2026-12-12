@@ -83,6 +83,11 @@ connect_transport}` API permits other protocol clients to share this selection;
 the latter returns `MaybeSecureStream` (AsyncRead + AsyncWrite + Unpin + Send).
 The public connector type and both backend variants have API documentation;
 upgrades must retain the upstream missing-docs check for these additions.
+`TlsConfig::with_native_cipher_list` additionally maps an explicit OpenSSL
+TLS <=1.2 cipher list, matching librdkafka's existing `ssl.cipher.suites` option.
+No list is added when omitted; no security-level, provider or process-environment
+setting is changed. In particular DSA server acceptance uses explicit DHE-DSS
+AES-GCM suites, rather than widening DEFAULT or enabling legacy TLS ciphers.
 The internal cached connector and transport dispatch use the same entry points. The native
 connector requires certificate/hostname verification and TLS 1.2 or newer,
 replaces default roots when explicit roots are supplied, and accepts client

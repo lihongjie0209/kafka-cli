@@ -3,7 +3,12 @@
 set -euo pipefail
 binary=$(realpath "${1:?usage: test-jks.sh KAFKA_BINARY}")
 mode=${2:-}
-[[ -z $mode || $mode == --alias-only || $mode == --formats-only || $mode == --pem-only ]] || { echo 'unknown fixture mode' >&2; exit 2; }
+[[ -z $mode || $mode == --alias-only || $mode == --formats-only || $mode == --pem-only || $mode == --algorithms-only || $mode == --server-key-only ]] || { echo 'unknown fixture mode' >&2; exit 2; }
+server_key=default
+if [[ $mode == --server-key-only ]]; then
+    server_key=${NATIVE_TLS_SERVER_KEY:-ed448}
+    [[ $server_key == ed25519 || $server_key == ed448 || $server_key == rsa-pss || $server_key == dsa ]] || { echo 'unknown server key oracle' >&2; exit 2; }
+fi
 [[ -x $binary ]] || { echo 'Build the native kafka binary first' >&2; exit 1; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 fixture=$(mktemp -d)
@@ -26,7 +31,18 @@ ca() {
 }
 certificate() {
     local name=$1 issuer=$2 usage=$3 subject=$4
-    openssl req -newkey rsa:2048 -nodes -keyout "$fixture/$name.key" -out "$fixture/$name.csr" -subj "/CN=$subject" >/dev/null 2>&1
+    if [[ $name == server && $server_key != default ]]; then
+        case $server_key in
+            ed25519|ed448) openssl genpkey -algorithm "${server_key^^}" -out "$fixture/$name.key" >/dev/null 2>&1 ;;
+            rsa-pss) openssl genpkey -algorithm RSA-PSS -pkeyopt rsa_keygen_bits:2048 -out "$fixture/$name.key" >/dev/null 2>&1 ;;
+            dsa)
+                openssl genpkey -genparam -algorithm DSA -pkeyopt dsa_paramgen_bits:2048 -out "$fixture/server-dsa.params" >/dev/null 2>&1
+                openssl genpkey -paramfile "$fixture/server-dsa.params" -out "$fixture/$name.key" >/dev/null 2>&1 ;;
+        esac
+        openssl req -new -key "$fixture/$name.key" -out "$fixture/$name.csr" -subj "/CN=$subject" >/dev/null 2>&1
+    else
+        openssl req -newkey rsa:2048 -nodes -keyout "$fixture/$name.key" -out "$fixture/$name.csr" -subj "/CN=$subject" >/dev/null 2>&1
+    fi
     printf 'extendedKeyUsage=%s\n' "$usage" > "$fixture/$name.ext"
     if [[ $usage == serverAuth ]]; then printf 'subjectAltName=DNS:localhost\n' >> "$fixture/$name.ext"; fi
     openssl x509 -req -in "$fixture/$name.csr" -CA "$fixture/$issuer.pem" -CAkey "$fixture/$issuer.key" -CAcreateserial -out "$fixture/$name.pem" -days 1 -extfile "$fixture/$name.ext" >/dev/null 2>&1
@@ -81,6 +97,15 @@ sed -i -e 's/MTLS:\/\/:9094/MTLS:\/\/:9094,TLS:\/\/:9095/' \
     -e "s/MTLS:\/\/localhost:$tls_port/MTLS:\/\/localhost:$tls_port,TLS:\/\/localhost:$plain_tls_port/" \
     -e 's/MTLS:SSL/MTLS:SSL,TLS:SSL/' "$fixture/server.properties"
 printf 'listener.name.tls.ssl.client.auth=none\n' >> "$fixture/server.properties"
+if [[ $mode == --algorithms-only ]]; then
+    # DSA signatures are valid for TLS1.2, absent from TLS1.3. Dedicated listener
+    # limits are a test oracle, never a product cipher/security-level change.
+    printf 'listener.name.mtls.ssl.enabled.protocols=TLSv1.2\nlistener.name.secure.ssl.enabled.protocols=TLSv1.3\n' >> "$fixture/server.properties"
+fi
+if [[ $server_key == dsa ]]; then
+    printf 'ssl.enabled.protocols=TLSv1.2\n' >> "$fixture/server.properties"
+    printf 'ssl.cipher.suites=TLS_DHE_DSS_WITH_AES_128_GCM_SHA256,TLS_DHE_DSS_WITH_AES_256_GCM_SHA384\n' >> "$fixture/server.properties"
+fi
 touch "$fixture/ready"
 config="$fixture/client.properties"
 cli() {
@@ -98,6 +123,9 @@ properties() {
     if [[ $identity != missing ]]; then
         printf 'ssl.keystore.type=JKS\nssl.keystore.location=%s\nssl.keystore.password=%s\nssl.key.password=%s\n' "$fixture/$identity.jks" "$keystorepass" "$keypass" >> "$config"
     fi
+    if [[ $server_key == dsa ]]; then
+        printf 'ssl.cipher.suites=DHE-DSS-AES128-GCM-SHA256:DHE-DSS-AES256-GCM-SHA384\n' >> "$config"
+    fi
 }
 negative() {
     local label=$1
@@ -108,7 +136,7 @@ negative() {
         echo "FAIL $label: expected prompt nonzero exit, got $status" >&2
         return 1
     fi
-    if rg -q 'mtls-fixture-password|jks-store-password|jks-key-password|rsa-key-password|ec-key-password|rogue-key-password|wrong-jks-password|PRIVATE KEY|密碼|鍵' "$fixture/negative.log" \
+    if rg -q 'mtls-fixture-password|jks-store-password|jks-key-password|rsa-key-password|ec-key-password|rogue-key-password|wrong-jks-password|fixture-store|PRIVATE KEY|密碼|鍵' "$fixture/negative.log" \
         || rg -Fq '\u5bc6' "$fixture/negative.log" || rg -Fq '\u9375' "$fixture/negative.log"; then
         echo "FAIL $label: secret in output" >&2
         return 1
@@ -130,6 +158,118 @@ paths() {
     negative "$label/consume" consume --topic "$topic" --partition 0 --offset earliest --max-messages 1 --timeout-ms 10000
     negative "$label/protocol" configs describe --entity-type broker-loggers --entity-name 1
 }
+if [[ $mode == --server-key-only ]]; then
+    bootstrap="localhost:$plain_tls_port"
+    for kind in JKS PKCS12 PEM inline; do
+        printf 'security.protocol=SSL\nsocket.timeout.ms=5000\nmessage.timeout.ms=5000\n' > "$config"
+        case $kind in
+            JKS|PKCS12) printf 'ssl.truststore.type=%s\nssl.truststore.location=%s\nssl.truststore.password=jks-store-password\n' "$kind" "$fixture/server-ca.${kind,,}" >> "$config" ;;
+            PEM) printf 'ssl.ca.location=%s\n' "$fixture/server-ca.pem" >> "$config" ;;
+            inline) python3 - "$fixture/server-ca.pem" >> "$config" <<'PY'
+import pathlib, sys
+print('ssl.ca.pem=' + pathlib.Path(sys.argv[1]).read_text().replace('\n', '\\n'))
+PY
+                ;;
+        esac
+        if [[ $server_key == dsa ]]; then
+            printf 'ssl.cipher.suites=DHE-DSS-AES128-GCM-SHA256:DHE-DSS-AES256-GCM-SHA384\n' >> "$config"
+        fi
+        topic="server-key-$server_key-${kind,,}"
+        cli topics create --topic "$topic" --partitions 1 --replication-factor 1 >/dev/null
+        printf 'server-key-record\n' | cli produce --topic "$topic" --sync >/dev/null
+        cli topics describe --topic "$topic" | jq -e '.errors == [] and (.data | length) == 1' >/dev/null
+        cli consume --topic "$topic" --partition 0 --offset earliest --max-messages 1 --timeout-ms 10000 | rg -q server-key-record
+        cli configs describe --entity-type broker-loggers --entity-name 1 | jq -e '.errors == [] and (.data | length) > 0' >/dev/null
+        echo "PASS native server key/$server_key/$kind no-client-identity admin produce consume protocol"
+    done
+    properties missing rogue-ca
+    paths "native-server-key/$server_key/untrusted-server"
+    properties missing
+    bootstrap="127.0.0.1:$plain_tls_port"
+    paths "native-server-key/$server_key/hostname-mismatch"
+    echo "PASS native server key/$server_key: 4 positive combinations and 8 negative checks"
+    exit 0
+fi
+if [[ $mode == --algorithms-only ]]; then
+    openssl genpkey -algorithm ED25519 -out "$fixture/ed25519.key" >/dev/null 2>&1
+    openssl genpkey -algorithm ED448 -out "$fixture/ed448.key" >/dev/null 2>&1
+    openssl genpkey -algorithm RSA-PSS -pkeyopt rsa_keygen_bits:2048 -out "$fixture/rsa-pss.key" >/dev/null 2>&1
+    openssl genpkey -genparam -algorithm DSA -pkeyopt dsa_paramgen_bits:2048 -out "$fixture/dsa.params" >/dev/null 2>&1
+    openssl genpkey -paramfile "$fixture/dsa.params" -out "$fixture/dsa.key" >/dev/null 2>&1
+    for identity in ed25519 ed448 rsa-pss dsa; do
+        openssl req -new -key "$fixture/$identity.key" -out "$fixture/$identity.csr" -subj /CN=alice >/dev/null 2>&1
+        openssl x509 -req -in "$fixture/$identity.csr" -CA "$fixture/client-ca.pem" -CAkey "$fixture/client-ca.key" -CAcreateserial \
+            -out "$fixture/$identity.pem" -days 1 -extfile "$fixture/client.ext" >/dev/null 2>&1
+        openssl pkcs12 -export -in "$fixture/$identity.pem" -inkey "$fixture/$identity.key" -certfile "$fixture/client-ca.pem" \
+            -name identity -macalg sha224 -out "$fixture/$identity.p12" -passout pass:fixture-store >/dev/null 2>&1
+    done
+    java "$root/tests/fixtures/kafka-jks/KeyAlgorithmOracle.java" "$fixture" ed25519 ed448 rsa-pss dsa
+    for prf in hmacWithSHA224 hmacWithSHA512-224 hmacWithSHA512-256; do
+        openssl pkcs8 -topk8 -in "$fixture/ed25519.key" -v2 aes-256-cbc -v2prf "$prf" -iter 10000 \
+            -passout pass:jks-key-password -outform DER -out "$fixture/$prf.der" >/dev/null 2>&1 \
+            || { echo "OpenSSL PRF oracle unavailable: $prf" >&2; exit 1; }
+    done
+    if [[ -n ${KEY_ALGORITHM_ORACLE_EXPORT_DIR:-} ]]; then
+        mkdir -p "$KEY_ALGORITHM_ORACLE_EXPORT_DIR"
+        cp "$fixture/client-ca.pem" "$KEY_ALGORITHM_ORACLE_EXPORT_DIR/"
+        for prf in hmacWithSHA224 hmacWithSHA512-224 hmacWithSHA512-256; do
+            base64 -w 64 "$fixture/$prf.der" > "$KEY_ALGORITHM_ORACLE_EXPORT_DIR/$prf.b64"
+        done
+        for identity in ed25519 ed448 rsa-pss dsa; do
+            cp "$fixture/$identity.sha256" "$KEY_ALGORITHM_ORACLE_EXPORT_DIR/"
+            for kind in jks jceks pkcs12; do
+                base64 -w 64 "$fixture/$identity.$kind" > "$KEY_ALGORITHM_ORACLE_EXPORT_DIR/$identity.$kind.b64"
+            done
+            base64 -w 64 "$fixture/$identity.p12" > "$KEY_ALGORITHM_ORACLE_EXPORT_DIR/$identity.native-pkcs12.b64"
+        done
+    fi
+    algorithm_properties() {
+        local identity=$1 kind=$2 password=${3-jks-key-password}
+        printf 'security.protocol=SSL\nssl.ca.location=%s\nsocket.timeout.ms=5000\nmessage.timeout.ms=5000\n' "$fixture/server-ca.pem" > "$config"
+        if [[ $kind == PEM ]]; then
+            printf 'ssl.certificate.location=%s\nssl.key.location=%s\n' "$fixture/$identity.pem" "$fixture/$identity.key" >> "$config"
+        elif [[ $kind == PKCS12-native ]]; then
+            printf 'ssl.keystore.type=PKCS12\nssl.keystore.location=%s\nssl.keystore.password=fixture-store\nssl.key.password=fixture-store\nssl.keystore.alias=identity\n' "$fixture/$identity.p12" >> "$config"
+        else
+            printf 'ssl.keystore.type=%s\nssl.keystore.location=%s\nssl.keystore.password=fixture-store\nssl.key.password=%s\nssl.keystore.alias=identity\n' \
+                "$kind" "$fixture/$identity.${kind,,}" "$password" >> "$config"
+        fi
+    }
+    for identity in ed25519 ed448 rsa-pss dsa; do
+        for kind in JKS JCEKS PKCS12 PKCS12-native PEM; do
+            topic="key-$identity-${kind,,}"
+            algorithm_properties "$identity" "$kind"
+            cli topics create --topic "$topic" --partitions 1 --replication-factor 1 >/dev/null
+            printf 'native-key-record\n' | cli produce --topic "$topic" --sync >/dev/null
+            cli topics describe --topic "$topic" | jq -e '.errors == [] and (.data | length) == 1' >/dev/null
+            cli consume --topic "$topic" --partition 0 --offset earliest --max-messages 1 --timeout-ms 10000 | rg -q native-key-record
+            cli configs describe --entity-type broker-loggers --entity-name 1 | jq -e '.errors == [] and (.data | length) > 0' >/dev/null
+            echo "PASS native key/$identity/$kind TLS1.2 admin produce consume protocol"
+        done
+        algorithm_properties "$identity" JKS wrong-jks-password
+        paths "native-key/$identity/wrong-key-password"
+    done
+    bootstrap="localhost:$secure_port"
+    algorithm_properties rsa-pss PEM
+    printf 'security.protocol=SASL_SSL\nsasl.mechanisms=PLAIN\nsasl.username=alice\nsasl.password=mtls-fixture-password\n' >> "$config"
+    topic=key-rsa-pss-tls13-control
+    cli topics create --topic "$topic" --partitions 1 --replication-factor 1 >/dev/null
+    printf 'tls13-control-record\n' | cli produce --topic "$topic" --sync >/dev/null
+    cli topics describe --topic "$topic" | jq -e '.errors == [] and (.data | length) == 1' >/dev/null
+    cli consume --topic "$topic" --partition 0 --offset earliest --max-messages 1 --timeout-ms 10000 | rg -q tls13-control-record
+    cli configs describe --entity-type broker-loggers --entity-name 1 | jq -e '.errors == [] and (.data | length) > 0' >/dev/null
+    echo 'PASS native key/RSA-PSS/TLS1.3-control admin produce consume protocol'
+    algorithm_properties dsa PEM
+    printf 'security.protocol=SASL_SSL\nsasl.mechanisms=PLAIN\nsasl.username=alice\nsasl.password=mtls-fixture-password\n' >> "$config"
+    paths 'native-key/DSA/TLS1.3-service-rejection'
+    # The SDK pool may summarize the client error as no available broker.
+    # Require independent broker TLS failure evidence as well as the successful
+    # RSA-PSS control on this exact TLS1.3/SASL listener and the four refusals.
+    docker logs "$container" > "$fixture/ssl-policy.log" 2>&1
+    rg -q 'Failed authentication .*SSL handshake failed' "$fixture/ssl-policy.log"
+    echo 'PASS native key algorithms: 21 positive combinations and 20 negative checks; DSA TLS1.3 rejected with TLS1.3 RSA-PSS control'
+    exit 0
+fi
 if [[ $mode == --pem-only ]]; then
     pem_properties() {
         python3 - "$fixture" "$config" "$1" "${2:-client}" "${3:-server-ca}" "${4:-jks-key-password}" <<'PY'

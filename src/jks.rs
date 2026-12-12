@@ -364,6 +364,7 @@ impl Store {
             ));
         }
         validate_private_key(&key)?;
+        pkcs12::check_leaf(&key, &chain[0])?;
         Ok((chain.clone(), key))
     }
 }
@@ -426,6 +427,72 @@ mod tests {
     use ring::rand::SecureRandom;
 
     #[test]
+    #[ignore = "requires test-jks.sh --algorithms-only Java oracle export"]
+    fn java_key_algorithms_selection_matches_oracle() {
+        use base64::Engine;
+        use std::fmt::Write;
+        let root = std::path::PathBuf::from(
+            std::env::var_os("NATIVE_KEY_ALGORITHM_ORACLE_DIR").expect("oracle directory"),
+        );
+        for name in ["ed25519", "ed448", "rsa-pss", "dsa"] {
+            let expected = std::fs::read_to_string(root.join(format!("{name}.sha256"))).unwrap();
+            for (suffix, kind, password) in [
+                ("jks", "JKS", "jks-key-password"),
+                ("jceks", "JCEKS", "jks-key-password"),
+                ("pkcs12", "PKCS12", "jks-key-password"),
+                ("native-pkcs12", "PKCS12", "fixture-store"),
+            ] {
+                let encoded =
+                    std::fs::read_to_string(root.join(format!("{name}.{suffix}.b64"))).unwrap();
+                let bytes = base64::engine::general_purpose::STANDARD
+                    .decode(encoded.lines().collect::<String>())
+                    .unwrap();
+                let store = if kind == "JKS" {
+                    Store::parse(&bytes, "fixture-store").unwrap()
+                } else if kind == "JCEKS" {
+                    Store::parse_kind(&bytes, "fixture-store", StoreKind::Jceks).unwrap()
+                } else {
+                    pkcs12::parse(&bytes, "fixture-store").unwrap()
+                };
+                let (_, key) = store
+                    .identity_with_alias(password, Some("identity"))
+                    .unwrap();
+                let actual = ring::digest::digest(&ring::digest::SHA256, &key)
+                    .as_ref()
+                    .iter()
+                    .fold(String::new(), |mut out, byte| {
+                        write!(out, "{byte:02x}").unwrap();
+                        out
+                    });
+                assert_eq!(actual, expected.trim(), "{name}/{suffix}");
+            }
+        }
+        let expected = std::fs::read_to_string(root.join("ed25519.sha256")).unwrap();
+        for prf in ["hmacWithSHA224", "hmacWithSHA512-224", "hmacWithSHA512-256"] {
+            let encoded = std::fs::read_to_string(root.join(format!("{prf}.b64"))).unwrap();
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(encoded.lines().collect::<String>())
+                .unwrap();
+            let mut outer = Reader(&bytes);
+            let mut inner = Reader(outer.der(0x30).unwrap());
+            outer.end().unwrap();
+            let algorithm = inner.tlv(0x30).unwrap();
+            let ciphertext = inner.der(4).unwrap();
+            inner.end().unwrap();
+            let key = crypto::pbe(algorithm, ciphertext, "jks-key-password").unwrap();
+            validate_private_key(&key).unwrap();
+            let actual = ring::digest::digest(&ring::digest::SHA256, &key)
+                .as_ref()
+                .iter()
+                .fold(String::new(), |mut out, byte| {
+                    write!(out, "{byte:02x}").unwrap();
+                    out
+                });
+            assert_eq!(actual, expected.trim(), "{prf}");
+        }
+    }
+
+    #[test]
     fn native_pkcs8_preserves_algorithms_and_accepts_attributes() {
         use openssl::{
             pkey::{Id, PKey},
@@ -447,7 +514,12 @@ mod tests {
             assert!(decoded.public_eq(&private));
             let mut reader = Reader(&key);
             let mut body = Zeroizing::new(reader.der(0x30).unwrap().to_vec());
-            body.extend_from_slice(&[0xa0, 0]);
+            // PKCS9 friendlyName attribute, BMPString "a"; not merely an
+            // empty attributes set. TLS does not need to interpret its value.
+            body.extend_from_slice(&[
+                0xa0, 0x13, 0x30, 0x11, 6, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 9, 20, 0x31,
+                4, 0x1e, 2, 0, 0x61,
+            ]);
             let length = body.len().to_be_bytes();
             let length = &length[length.iter().position(|b| *b != 0).unwrap()..];
             let mut attributes = Zeroizing::new(vec![0x30]);
@@ -462,6 +534,40 @@ mod tests {
             attributes.push(0);
             assert!(validate_private_key(&attributes).is_err());
         }
+    }
+
+    #[test]
+    fn jks_selected_key_must_match_its_actual_leaf_certificate() {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(
+                include_str!("../tests/fixtures/kafka-jks/multi-key.b64")
+                    .lines()
+                    .collect::<String>(),
+            )
+            .unwrap();
+        let mut store = Store::parse(&bytes, "alias-store-password").unwrap();
+        let rsa = store
+            .keys
+            .iter()
+            .position(|key| key.alias == "rsa-client")
+            .unwrap();
+        let ec = store
+            .keys
+            .iter()
+            .position(|key| key.alias == "ec-client")
+            .unwrap();
+        store.keys[rsa].chain = store.keys[ec].chain.clone();
+        assert!(
+            store
+                .identity_with_alias("rsa-key-password", Some("rsa-client"))
+                .is_err()
+        );
+        assert!(
+            store
+                .identity_with_alias("ec-key-password", Some("ec-client"))
+                .is_ok()
+        );
     }
 
     #[test]
@@ -668,10 +774,17 @@ mod tests {
             .unwrap();
         let private = openssl::pkey::PKey::private_key_from_pkcs8(&key).unwrap();
         let cert = openssl::x509::X509::from_der(&chain[0]).unwrap();
-        for (name, password) in [("empty", ""), ("unicode", "密碼"), ("surrogate", "密碼🔑")]
-        {
+        for (name, password) in [
+            ("empty", ""),
+            ("unicode", "密碼"),
+            ("surrogate", "密碼🔑"),
+            ("sha224", "fixture-sha224"),
+        ] {
             let mut builder = openssl::pkcs12::Pkcs12::builder();
             builder.name("native-client").pkey(&private).cert(&cert);
+            if name == "sha224" {
+                builder.mac_md(openssl::hash::MessageDigest::sha224());
+            }
             let der = Zeroizing::new(builder.build2(password).unwrap().to_der().unwrap());
             let parsed = pkcs12::parse(&der, password).unwrap();
             let (selected, decrypted) = parsed

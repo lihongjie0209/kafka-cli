@@ -35,7 +35,7 @@ or silently treated as PEM. Token SCRAM login and TLS stores are independent,
 compatible layers. See [native store formats](KEYSTORE_FORMATS.md) for the new
 readers and their separate default/bundled validation status.
 
-Direct inline PEM and encrypted PEM passwords use bounded native parsing shared
+Inline and file PEM identities, including encrypted keys, use bounded native parsing shared
 by the C and Rust protocol entry points. The Rust protocol receives memory DER;
 the C configuration retains its original public getter values. No interactive
 password prompt, helper or plaintext conversion file is used. Internal store
@@ -58,9 +58,9 @@ the same normalized configuration, while contradictory sources are errors.
   Alias metadata is consumed locally and is not an unknown librdkafka property.
 - Sun KeyProtector OID `1.3.6.1.4.1.42.2.17.1.1`, legacy SHA-1 format compatibility
   through existing ring. PKCS#8 v0 algorithms and attributes are validated by
-  native OpenSSL while preserving the AlgorithmIdentifier. RSA/EC network
-  acceptance and Ed25519/Ed448/RSA-PSS parser unit acceptance are separate
-  evidence; additional algorithm network cases remain the N15 queue. TLS backends
+  native OpenSSL while preserving the AlgorithmIdentifier. See the separate
+  [native signing-key acceptance](NATIVE_KEY_ALGORITHMS.md) for Ed25519,
+  Ed448, RSA-PSS and DSA real network/oracle evidence and exact limits. TLS backends
   still validate certificate DER, key internals, key/chain correspondence and
   peer trust. This implements a published Java format, not a new password cipher.
 - Full store digest checked before entries are interpreted; constant-time digest

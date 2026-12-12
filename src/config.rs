@@ -325,9 +325,7 @@ fn protocol_tls(values: &HashMap<String, String>, material: &StoreMaterial) -> R
         tls = tls.with_ca_cert(ca);
     }
     if let Some((chain, key)) = &material.identity {
-        tls = tls
-            .with_client_cert_der(chain.clone(), key.to_vec())
-            .with_native_openssl();
+        tls = tls.with_client_cert_der(chain.clone(), key.to_vec());
     } else {
         match (
             values
@@ -345,7 +343,12 @@ fn protocol_tls(values: &HashMap<String, String>, material: &StoreMaterial) -> R
             }
         }
     }
-    Ok(tls)
+    if let Some(cipher_list) = values.get("ssl.cipher.suites") {
+        tls = tls.with_native_cipher_list(cipher_list);
+    }
+    // The server signing key can also exceed rustls's algorithm set, even
+    // without a client identity. Keep one application TLS policy for both.
+    Ok(tls.with_native_openssl())
 }
 
 #[derive(Default)]
@@ -570,11 +573,10 @@ mod tests {
             ("ssl.keystore.location".into(), "/fixture/cert.pem".into()),
             ("ssl.key.location".into(), "/fixture/key.pem".into()),
         ]);
-        let auth = protocol_auth(&values).unwrap().unwrap();
-        assert_eq!(
-            auth.tls_config().unwrap().client_cert_path(),
-            Some("/fixture/cert.pem")
-        );
+        // PEM identities are converted before either transport connects; a
+        // missing file must not defer into an interactive native key loader.
+        assert!(protocol_auth(&values).is_err());
+        assert!(build_client_config(&values).is_err());
         for key in [
             "ssl.ca.pem",
             "ssl.certificate.pem",
@@ -584,7 +586,12 @@ mod tests {
             let mut values = HashMap::from([("security.protocol".into(), "SSL".into())]);
             values.insert(key.into(), "PRIVATE-SECRET-MARKER".into());
             let error = protocol_auth(&values).unwrap_err().to_string();
-            assert!(error.contains("invalid PEM"));
+            let expected = if matches!(key, "ssl.certificate.pem" | "ssl.key.pem") {
+                "configured together"
+            } else {
+                "invalid PEM"
+            };
+            assert!(error.contains(expected), "{key}: {error}");
             assert!(!error.contains("PRIVATE-SECRET-MARKER"));
         }
     }
@@ -813,9 +820,35 @@ mod tests {
         }
     }
 
-    #[test]
-    fn protocol_auth_tls_scram_preserves_ca_identity_and_redacts_password() {
+    #[tokio::test]
+    async fn protocol_auth_tls_scram_preserves_ca_identity_and_redacts_password() {
+        use base64::Engine;
         use krafka::auth::{SaslMechanism, SecurityProtocol};
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(
+                include_str!("../tests/fixtures/kafka-jks/client-unicode.b64")
+                    .lines()
+                    .collect::<String>(),
+            )
+            .unwrap();
+        let mut store_file = tempfile::NamedTempFile::new().unwrap();
+        store_file.write_all(&bytes).unwrap();
+        let (chain, key) = crate::jks::Store::load(store_file.path(), "密碼🔑")
+            .unwrap()
+            .identity("鍵🔐")
+            .unwrap();
+        let mut cert_file = tempfile::NamedTempFile::new().unwrap();
+        cert_file
+            .write_all(crate::jks::pem("CERTIFICATE", &chain[0]).as_bytes())
+            .unwrap();
+        let mut key_file = tempfile::NamedTempFile::new().unwrap();
+        key_file
+            .write_all(crate::jks::pem("PRIVATE KEY", &key).as_bytes())
+            .unwrap();
+        let mut ca_file = tempfile::NamedTempFile::new().unwrap();
+        ca_file
+            .write_all(crate::jks::pem("CERTIFICATE", chain.last().unwrap()).as_bytes())
+            .unwrap();
         for (name, mechanism) in [
             ("SCRAM-SHA-256", SaslMechanism::ScramSha256),
             ("SCRAM-SHA-512", SaslMechanism::ScramSha512),
@@ -825,12 +858,18 @@ mod tests {
                 ("sasl.mechanism".into(), name.into()),
                 ("sasl.username".into(), "alice".into()),
                 ("sasl.password".into(), "test-secret-marker".into()),
-                ("ssl.ca.location".into(), "/private/ca.pem".into()),
+                (
+                    "ssl.ca.location".into(),
+                    ca_file.path().to_str().unwrap().into(),
+                ),
                 (
                     "ssl.certificate.location".into(),
-                    "/private/client.pem".into(),
+                    cert_file.path().to_str().unwrap().into(),
                 ),
-                ("ssl.key.location".into(), "/private/client.key".into()),
+                (
+                    "ssl.key.location".into(),
+                    key_file.path().to_str().unwrap().into(),
+                ),
             ]);
             let auth = protocol_auth(&values).expect("valid config").expect("auth");
             assert_eq!(auth.security_protocol(), &SecurityProtocol::SaslSsl);
@@ -838,9 +877,14 @@ mod tests {
             assert!(!auth.scram_channel_binding());
             let tls = auth.tls_config().expect("TLS configured");
             assert!(tls.verify_server_cert());
-            assert_eq!(tls.ca_cert_path(), Some("/private/ca.pem"));
-            assert_eq!(tls.client_cert_path(), Some("/private/client.pem"));
-            assert_eq!(tls.client_key_path(), Some("/private/client.key"));
+            assert_eq!(tls.ca_cert_path(), ca_file.path().to_str());
+            assert!(tls.client_cert_path().is_none());
+            assert!(tls.client_key_path().is_none());
+            krafka::auth::tls::build_transport_connector(tls)
+                .await
+                .unwrap();
+            let native = build_client_config(&values).unwrap();
+            assert_eq!(native.get("ssl.key.location"), key_file.path().to_str());
             assert!(!format!("{auth:?}").contains("test-secret-marker"));
         }
     }
