@@ -16,6 +16,35 @@ All ports and directories are allocated per execution. Failures retain evidence;
 every exit path terminates verifier/broker processes and closes proxy listeners.
 `--keep` also retains successful evidence. No global Kafka service is modified.
 
+## CI progress-timeout diagnostics (2026-12-12)
+
+CI ca52f71 reached the native healthy/offset/CRC checks and the separate topic
+selection case, but its original CRC oracle did not meet the existing 45-second
+progress predicate. The old failure output did not include that oracle's log or
+threads, so its cause is unproven. Each invocation explicitly has its own
+temporary `log.dirs`; there is no shared default broker directory. Default Rust
+test concurrency runs two complete RF=2 fixtures (four broker JVMs plus oracles).
+Using `--test-threads=1` isolates their resource demand while retaining both
+cases and every assertion; it is not proof that CPU contention caused the failure.
+
+On a failed deadline, `failure-<case>.json` now records PID/exit states, each
+broker's endpoint/log directory, API/version request counts, Fetch-response
+counts, injection state, active connections, proxy errors and at most 4096 bytes
+per log tail. A live original oracle also gets a `Thread.print` capture named
+`failure-<case>-<pid>-threads.txt` when jcmd is available. That diagnostic has its
+own eight-second bound **after failure**; it does not extend or retry the original
+45-second progress predicate, swallow failure, or relax checksum/offset/cleanup
+assertions. The original offset-only shutdown fallback remains unchanged.
+
+Local Rust 1.96 bundled-test entrypoint comparisons passed both ignored cases:
+JDK17 serial (`/tmp/controller-replica-jdk17-serial.log`, 112.57s), JDK17 default
+parallel (`/tmp/controller-replica-jdk17-parallel.log`, 54.43s), and an initial
+JDK21 parallel baseline (`/tmp/controller-replica-ci-repro.log`, 111.03s). All
+retain the original CRC diagnostic, offset-4/lag-zero progress and exit checks.
+The old CI timeout was not reproduced. Actual live-JDK17 jcmd snapshot smoke and
+owned-process cleanup are recorded in `/tmp/controller-replica-diagnostic-smoke.log`;
+that smoke validates diagnostics, not a reproduction of the CRC timeout.
+
 ## Real data and injection boundary
 
 Two real Kafka 4.3.1 brokers host a partition assigned to `[1,2]` with ISR `[1,2]`

@@ -69,6 +69,7 @@ class ProxyState:
         self.root=root; self.case="setup"; self.mode="healthy"; self.injected=False
         self.active=set(); self.events=[]; self.captures={}; self.fetches={}; self.errors=[]; self.serial=0
         self.fetch_topics={}
+        self.requests={}
     def response(self,broker,version,payload):
         self.fetches.setdefault(self.case,{}).setdefault(str(broker),0)
         self.fetches[self.case][str(broker)]+=1
@@ -143,6 +144,8 @@ async def relay(state,broker,backend,client_reader,client_writer):
             while True:
                 payload=await frame(client_reader)
                 api,version,correlation=struct.unpack_from(">hhi",payload)
+                counts=state.requests.setdefault(state.case,{}).setdefault(str(broker),{})
+                key=f"{api}/v{version}"; counts[key]=counts.get(key,0)+1
                 pending[correlation]=(api,version)
                 upstream.write(len(payload).to_bytes(4,"big")+payload); await upstream.drain()
         async def responses():
@@ -166,6 +169,43 @@ async def relay(state,broker,backend,client_reader,client_writer):
                 writer.close()
                 with contextlib.suppress(Exception): await writer.wait_closed()
         state.active.discard(identity)
+
+async def failure_snapshot(root,label,state,clients,brokers,command):
+    """Record the failed deadline before cleanup; never convert it to a pass."""
+    def tail(path):
+        with path.open("rb") as stream:
+            stream.seek(max(0,path.stat().st_size-4096))
+            return stream.read(4096).decode(errors="replace")
+    case=re.sub(r"[^A-Za-z0-9_.-]","-",state.case)
+    path=root/f"failure-{case}.json"
+    snapshot={"label":label,"case":state.case,"mode":state.mode,
+              "clients":[{"pid":p.pid,"returncode":p.returncode} for p in clients],
+              "brokers":[{"pid":p.pid,"returncode":p.returncode} for p in brokers],
+              "requests":state.requests.get(state.case,{}),
+              "fetch_responses":state.fetches.get(state.case,{}),
+              "fault_injected":state.injected,"active_connections":sorted(state.active),
+              "proxy_errors":list(state.errors),
+              "log_tails":{p.name:tail(p) for p in root.glob("*.log")},
+              "broker_endpoints_and_dirs":{p.name:[line for line in p.read_text().splitlines()
+                  if line.startswith(("node.id=","listeners=","advertised.listeners=","log.dirs="))]
+                  for p in root.glob("node-*.properties")},
+              "thread_dumps":[]}
+    path.write_text(json.dumps(snapshot,indent=2))
+    jcmd=shutil.which("jcmd")
+    if jcmd and "official" in state.case:
+        for process in clients:
+            if process.returncode is not None: continue
+            dump=root/f"failure-{case}-{process.pid}-threads.txt"
+            try:
+                dump.write_text(await command([jcmd,str(process.pid),"Thread.print"],timeout=8))
+                snapshot["thread_dumps"].append({"pid":process.pid,"path":dump.name})
+            except Exception as error:
+                snapshot["thread_dumps"].append({"pid":process.pid,"error":str(error)})
+    snapshot["jcmd_available"]=bool(jcmd)
+    path.write_text(json.dumps(snapshot,indent=2))
+    print(f"Failure snapshot: {path}; requests={snapshot['requests']}; "
+          f"fetches={snapshot['fetch_responses']}; injected={state.injected}; "
+          f"proxy_errors={state.errors}",flush=True)
 
 async def main(args):
     root=Path(tempfile.mkdtemp(prefix="kafka-replica-faults-")); binary=args.binary.resolve()
@@ -195,7 +235,9 @@ async def main(args):
                 if value: return value
             except (AssertionError,asyncio.TimeoutError,ConnectionError) as error: last=str(error)
             await asyncio.sleep(0.2)
-        raise AssertionError(f"timeout waiting for {label}: {last}")
+        try: await failure_snapshot(root,label,state,clients,brokers,command)
+        except Exception as error: print(f"Failure diagnostics could not finish: {error}",flush=True)
+        raise AssertionError(f"timeout waiting for {label}: {last}; case={state.case}; evidence={root}")
     async def connections_closed(): return not state.active
     async def stop(process):
         if process.returncode is None:
@@ -377,7 +419,7 @@ async def main(args):
         for server in servers: server.close()
         for server in servers: await server.wait_closed()
         await asyncio.sleep(0.1)
-        (root/"proxy-evidence.json").write_text(json.dumps({"events":state.events,"captures":state.captures,"fetch_responses":state.fetches,"fetch_topics":{case:{b:sorted(values) for b,values in brokers.items()} for case,brokers in state.fetch_topics.items()},"errors":state.errors,"remaining_connections":len(state.active)},indent=2))
+        (root/"proxy-evidence.json").write_text(json.dumps({"events":state.events,"captures":state.captures,"requests":state.requests,"fetch_responses":state.fetches,"fetch_topics":{case:{b:sorted(values) for b,values in brokers.items()} for case,brokers in state.fetch_topics.items()},"errors":state.errors,"remaining_connections":len(state.active)},indent=2))
         cleanup={"fixture_passed":succeeded,"all_verifiers_exited":all(p.returncode is not None for p in clients),"all_brokers_exited":all(p.returncode is not None for p in brokers),"proxy_connections":len(state.active),"all_proxy_listeners_closed":all(not server.is_serving() for server in servers)}
         (root/"cleanup.json").write_text(json.dumps(cleanup,indent=2))
         cleaned=cleanup["all_verifiers_exited"] and cleanup["all_brokers_exited"] and cleanup["all_proxy_listeners_closed"] and cleanup["proxy_connections"]==0
