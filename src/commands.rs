@@ -7227,6 +7227,53 @@ struct StreamsOffsetMutationRow {
     topic: String,
     partition: i32,
     status: String,
+    error: Option<String>,
+}
+
+fn write_offset_deletion_results(
+    format: OutputFormat,
+    command: &str,
+    group: &str,
+    results: Vec<ffi::GroupOffsetDeletion>,
+) -> Result<()> {
+    let rows = results
+        .into_iter()
+        .map(|result| StreamsOffsetMutationRow {
+            group: group.into(),
+            topic: result.topic,
+            partition: result.partition,
+            status: if result.error.is_none() {
+                "DELETED"
+            } else {
+                "FAILED"
+            }
+            .into(),
+            error: result.error,
+        })
+        .collect::<Vec<_>>();
+    let errors = rows
+        .iter()
+        .filter_map(|row| {
+            row.error
+                .as_ref()
+                .map(|error| format!("{}-{}: {error}", row.topic, row.partition))
+        })
+        .collect::<Vec<_>>();
+    // The original Java group tools print partition errors but keep exit zero.
+    output::write_value_with_errors(format, command, &rows, &errors, |rows| {
+        output::table(
+            ["GROUP", "TOPIC", "PARTITION", "STATUS", "ERROR"],
+            rows.iter().map(|row| {
+                [
+                    row.group.clone(),
+                    row.topic.clone(),
+                    row.partition.to_string(),
+                    row.status.clone(),
+                    row.error.clone().unwrap_or_default(),
+                ]
+            }),
+        )
+    })
 }
 
 #[expect(
@@ -7298,12 +7345,18 @@ async fn delete_streams_group_offsets(
     }
     let status = if execute { "DELETED" } else { "PREVIEW" };
     if execute {
-        ffi::delete_group_offsets(
+        let results = ffi::delete_group_offsets(
             admin.inner().native_ptr(),
             group,
             &selections,
             duration_ms(timeout)?,
         )?;
+        return write_offset_deletion_results(
+            format,
+            "streams-groups.delete-offsets",
+            group,
+            results,
+        );
     }
     drop(admin);
     let rows = selections
@@ -7316,6 +7369,7 @@ async fn delete_streams_group_offsets(
                     topic: topic.clone(),
                     partition,
                     status: status.into(),
+                    error: None,
                 })
         })
         .collect::<Vec<_>>();
@@ -8705,12 +8759,14 @@ fn delete_group_offsets_command(
         });
     }
     let admin = admin(config)?;
-    crate::ffi::delete_group_offsets(
+    let results = crate::ffi::delete_group_offsets(
         admin.inner().native_ptr(),
         group,
         &selections,
         duration_ms(timeout)?,
-    )
+    )?;
+    drop(admin);
+    write_offset_deletion_results(format, "groups.delete-offsets", group, results)
 }
 
 fn resolve_topic_partition_selections(

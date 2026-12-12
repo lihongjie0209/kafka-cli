@@ -370,6 +370,14 @@ pub struct GroupOffsetEntry {
     pub error: Option<String>,
 }
 
+/// One partition result from the offset-deletion API.
+#[derive(Debug)]
+pub struct GroupOffsetDeletion {
+    pub topic: String,
+    pub partition: i32,
+    pub error: Option<String>,
+}
+
 fn queue(client: *mut sys::rd_kafka_t) -> Result<Queue> {
     let queue = unsafe { sys::rd_kafka_queue_new(client) };
     if queue.is_null() {
@@ -2029,7 +2037,7 @@ pub fn delete_group_offsets(
     group: &str,
     selections: &[(String, Vec<i32>)],
     timeout_ms: i32,
-) -> Result<()> {
+) -> Result<Vec<GroupOffsetDeletion>> {
     let group =
         CString::new(group).map_err(|_| Error::Usage("group contains a NUL byte".into()))?;
     let capacity = i32::try_from(
@@ -2084,16 +2092,42 @@ pub fn delete_group_offsets(
     let mut count = 0;
     let groups =
         unsafe { sys::rd_kafka_DeleteConsumerGroupOffsets_result_groups(result, &raw mut count) };
+    if count != 1 || groups.is_null() {
+        return Err(Error::Config(
+            "broker omitted offset-deletion group result".into(),
+        ));
+    }
+    let mut rows = Vec::new();
     for index in 0..count {
         let group = unsafe { *groups.add(index) };
+        if group.is_null() {
+            return Err(Error::Config("null offset-deletion group result".into()));
+        }
         let error = unsafe { sys::rd_kafka_group_result_error(group) };
         if !error.is_null() {
             return Err(Error::Config(unsafe {
                 c_string(sys::rd_kafka_error_string(error))
             }));
         }
+        let partitions = unsafe { sys::rd_kafka_group_result_partitions(group) };
+        if partitions.is_null() {
+            return Err(Error::Config(
+                "broker omitted offset-deletion partition results".into(),
+            ));
+        }
+        let partition_count = usize::try_from(unsafe { (*partitions).cnt })
+            .map_err(|_| Error::Config("invalid offset-deletion partition count".into()))?;
+        for index in 0..partition_count {
+            let partition = unsafe { &*(*partitions).elems.add(index) };
+            rows.push(GroupOffsetDeletion {
+                topic: unsafe { c_string(partition.topic) },
+                partition: partition.partition,
+                error: (partition.err != sys::rd_kafka_resp_err_t::RD_KAFKA_RESP_ERR_NO_ERROR)
+                    .then(|| unsafe { c_string(sys::rd_kafka_err2str(partition.err)) }),
+            });
+        }
     }
-    Ok(())
+    Ok(rows)
 }
 
 fn c_buffer(buffer: &[c_char]) -> String {
