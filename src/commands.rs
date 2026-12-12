@@ -3763,6 +3763,9 @@ async fn consume(
                 let Some(message) = message? else { break };
                 let message = match message {
                     Ok(message) => message,
+                    // The helper already exhausted this receive deadline.
+                    // Skipping it would start an unbounded series of retries.
+                    Err(error) if retryable_consumer_transport(&error) => return Err(Error::Kafka(error)),
                     Err(error) if args.skip_message_on_error => {
                         eprintln!("skipping consumer error: {error}");
                         continue;
@@ -5462,13 +5465,41 @@ async fn next_consumer_message<'a>(
 ) -> Result<
     Option<std::result::Result<rdkafka::message::BorrowedMessage<'a>, rdkafka::error::KafkaError>>,
 > {
+    // librdkafka reconnects internally. These queue notifications do not mean
+    // consumption has permanently failed; keep polling to drive recovery. Keep
+    // one deadline around the whole retry loop, rather than renewing it for
+    // each error. Authentication, TLS verification and authorization errors are
+    // deliberately excluded.
+    let mut last_transport_error = None;
+    let receive = async {
+        loop {
+            match stream.next().await {
+                Some(Err(error)) if retryable_consumer_transport(&error) => {
+                    last_transport_error = Some(error);
+                    // Also bound polling of an immediately-ready error stream.
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+                message => return message,
+            }
+        }
+    };
     if let Some(timeout_ms) = timeout_ms.filter(|value| *value != u64::MAX) {
-        tokio::time::timeout(Duration::from_millis(timeout_ms), stream.next())
+        tokio::time::timeout(Duration::from_millis(timeout_ms), receive)
             .await
-            .map_or_else(|_| Ok(None), Ok)
+            .map_or_else(|_| Ok(last_transport_error.map(Err)), Ok)
     } else {
-        Ok(stream.next().await)
+        Ok(receive.await)
     }
+}
+
+const fn retryable_consumer_transport(error: &rdkafka::error::KafkaError) -> bool {
+    use rdkafka::types::RDKafkaErrorCode;
+    matches!(
+        error,
+        rdkafka::error::KafkaError::MessageConsumption(
+            RDKafkaErrorCode::BrokerTransportFailure | RDKafkaErrorCode::AllBrokersDown
+        )
+    )
 }
 
 fn collect_headers(headers: Option<&BorrowedHeaders>) -> BTreeMap<String, Option<String>> {
@@ -16847,6 +16878,63 @@ fn csv_numbers(values: &[i32]) -> String {
 mod tests {
     use super::*;
     use clap::Parser as _;
+
+    #[tokio::test]
+    async fn consumer_transport_retry_preserves_deadline_and_terminal_errors() {
+        use rdkafka::{error::KafkaError, types::RDKafkaErrorCode as Code};
+        for code in [
+            Code::Authentication,
+            Code::SaslAuthenticationFailed,
+            Code::TopicAuthorizationFailed,
+            Code::GroupAuthorizationFailed,
+            Code::SSL,
+        ] {
+            let mut stream = futures::stream::iter(vec![
+                Err(KafkaError::MessageConsumption(Code::BrokerTransportFailure)),
+                Err(KafkaError::MessageConsumption(code)),
+            ]);
+            let result = next_consumer_message(&mut stream, Some(1000))
+                .await
+                .unwrap();
+            assert!(
+                matches!(result, Some(Err(KafkaError::MessageConsumption(actual))) if actual == code)
+            );
+        }
+        let mut errors = futures::stream::repeat_with(|| {
+            Err(KafkaError::MessageConsumption(Code::BrokerTransportFailure))
+        });
+        let started = tokio::time::Instant::now();
+        let result = tokio::time::timeout(
+            Duration::from_secs(1),
+            next_consumer_message(&mut errors, Some(80)),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(matches!(
+            result,
+            Some(Err(KafkaError::MessageConsumption(
+                Code::BrokerTransportFailure
+            )))
+        ));
+        assert!(started.elapsed() < Duration::from_secs(1));
+        let mut recovered = futures::stream::iter(vec![Err(KafkaError::MessageConsumption(
+            Code::AllBrokersDown,
+        ))]);
+        assert!(
+            next_consumer_message(&mut recovered, Some(1000))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let mut idle = futures::stream::pending();
+        assert!(
+            next_consumer_message(&mut idle, Some(10))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
 
     #[test]
     fn api_versions_broker_selection_should_reject_missing_id() {
