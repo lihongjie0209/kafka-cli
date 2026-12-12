@@ -68,6 +68,7 @@ class ProxyState:
     def __init__(self,root):
         self.root=root; self.case="setup"; self.mode="healthy"; self.injected=False
         self.active=set(); self.events=[]; self.captures={}; self.fetches={}; self.errors=[]; self.serial=0
+        self.fetch_topics={}
     def response(self,broker,version,payload):
         self.fetches.setdefault(self.case,{}).setdefault(str(broker),0)
         self.fetches[self.case][str(broker)]+=1
@@ -78,8 +79,9 @@ class ProxyState:
         if version>=7: reader.take(6) # error code and session id
         output=bytearray(payload)
         for _ in range(reader.count(flexible)):
-            if version>=13: reader.take(16)
-            else: reader.take(reader.unsigned()-1 if flexible else reader.number(2))
+            if version>=13: topic_token=reader.take(16).hex()
+            else: topic_token=reader.take(reader.unsigned()-1 if flexible else reader.number(2)).decode()
+            self.fetch_topics.setdefault(self.case,{}).setdefault(str(broker),set()).add(topic_token)
             for _ in range(reader.count(flexible)):
                 partition=reader.number(4); error=reader.number(2); high_watermark=reader.number(8)
                 if version>=4: reader.take(8)
@@ -237,6 +239,63 @@ async def main(args):
         assert disk[1]==disk[2] and all(MARKER+str(i).encode() in disk[1] for i in range(4))
         disk_proof={str(i):{"sha256":hashlib.sha256(data).hexdigest(),"size":len(data)} for i,data in disk.items()}
         (root/"disk-before.json").write_text(json.dumps(disk_proof,indent=2))
+        if args.topic_filter_only:
+            topics=[TOPIC,"archived-"+TOPIC,"orders"]
+            metadata={TOPIC:json.loads((root/"real-rf2-metadata.json").read_text())["data"][0]}
+            for topic in topics[1:]:
+                await cli("-b",bootstrap,"topics","create","--topic",topic,"--replica-assignment","1:2")
+                async def topic_ready(topic=topic):
+                    rows=json.loads(await cli("-b",bootstrap,"--output","json","topics","describe","--topic",topic))["data"]
+                    return rows[0] if rows and sorted(rows[0]["isr"])==[1,2] else False
+                metadata[topic]=await wait(topic+" ISR=2",topic_ready)
+                for i in range(4):
+                    await cli("-b",bootstrap,"-c",producer,"produce","--topic",topic,"--sync",input=MARKER+str(i).encode()+b"\n")
+                consumed=await cli("-b",bootstrap,"consume","--topic",topic,"--partition","0","--from-beginning","--max-messages","4","--timeout-ms","5000")
+                assert all((MARKER+str(i).encode()).decode() in consumed for i in range(4)),consumed
+                (root/(topic+"-consumed.txt")).write_text(consumed)
+            identifiers={base64.b64decode(row["topic_id"]+"==").hex():topic for topic,row in metadata.items()}
+            disks={broker:{topic:b"".join(p.read_bytes() for p in sorted((root/f"data-{broker}"/f"{topic}-0").glob("*.log"))) for topic in topics} for broker in (1,2)}
+            for topic in topics:
+                assert disks[1][topic]==disks[2][topic] and all(MARKER+str(i).encode() in disks[1][topic] for i in range(4))
+            results=[]
+            cases=[("exact",TOPIC,{TOPIC}), ("union",TOPIC+",orders",{TOPIC,"orders"}),
+                   ("quotes","\t \"' "+TOPIC+" , orders '\" \r\n",{TOPIC,"orders"}),
+                   ("no-substring","frame-fault",set())]
+            for case,pattern,expected in cases:
+                for implementation in ("native","official"):
+                    await wait("previous selection sockets closed",connections_closed,10)
+                    label="selection-"+case+"-"+implementation; state.case=label
+                    options=["--broker-list",bootstrap,"--topics-include",pattern,"--time","-2","--report-interval-ms","200","--max-wait-ms","100"]
+                    arguments=[str(binary),"replica-verification",*options] if implementation=="native" else java("org.apache.kafka.tools.ReplicaVerificationTool",*options)
+                    path=root/(label+".log")
+                    with path.open("wb") as log:
+                        process=await asyncio.create_subprocess_exec(*arguments,stdout=log,stderr=asyncio.subprocess.STDOUT)
+                    clients.append(process)
+                    if expected:
+                        async def selected_progress():
+                            text=path.read_text()
+                            return "max lag is 0" in text and "at offset 4" in text and f"among {len(expected)} partitions" in text
+                        await wait(label+" verification",selected_progress,30)
+                        process.send_signal(signal.SIGINT); code=await asyncio.wait_for(process.wait(),15)
+                        assert code in ((0,) if implementation=="native" else (0,130,-signal.SIGINT)),(label,code,path.read_text())
+                    else:
+                        code=await asyncio.wait_for(process.wait(),15)
+                        assert code!=0,(label,code,path.read_text())
+                        if implementation=="native": assert "No topics found" in path.read_text(),path.read_text()
+                    observed=state.fetch_topics.get(label,{})
+                    selected={broker:sorted({identifiers.get(token,token) for token in tokens}) for broker,tokens in observed.items()}
+                    if expected: assert set(selected)=={"1","2"} and all(set(value)==expected for value in selected.values()),(label,selected,expected)
+                    else: assert not selected,(label,selected)
+                    await wait(label+" cleanup",connections_closed,10)
+                    results.append({"case":case,"implementation":implementation,"pattern":pattern,"selected_by_broker":selected,"expected":sorted(expected),"exit_code":code})
+                    print("PASS",label,sorted(expected),"exit",code,flush=True)
+            for capture in state.captures.values():
+                raw=base64.b64decode(capture["records"])
+                assert any(raw in records for records in disks[capture["broker"]].values())
+            (root/"selection-proof.json").write_text(json.dumps({"cases":results,"metadata":metadata,"disk_sha256":{str(b):{t:hashlib.sha256(data).hexdigest() for t,data in values.items()} for b,values in disks.items()}},indent=2))
+            assert not state.errors,state.errors
+            succeeded=True
+            return
         async def verify(implementation,mode):
             await wait("prior client cleanup",connections_closed,10)
             label=implementation+"-"+mode; state.case=label; state.mode=mode; state.injected=False
@@ -318,7 +377,7 @@ async def main(args):
         for server in servers: server.close()
         for server in servers: await server.wait_closed()
         await asyncio.sleep(0.1)
-        (root/"proxy-evidence.json").write_text(json.dumps({"events":state.events,"captures":state.captures,"fetch_responses":state.fetches,"errors":state.errors,"remaining_connections":len(state.active)},indent=2))
+        (root/"proxy-evidence.json").write_text(json.dumps({"events":state.events,"captures":state.captures,"fetch_responses":state.fetches,"fetch_topics":{case:{b:sorted(values) for b,values in brokers.items()} for case,brokers in state.fetch_topics.items()},"errors":state.errors,"remaining_connections":len(state.active)},indent=2))
         cleanup={"fixture_passed":succeeded,"all_verifiers_exited":all(p.returncode is not None for p in clients),"all_brokers_exited":all(p.returncode is not None for p in brokers),"proxy_connections":len(state.active),"all_proxy_listeners_closed":all(not server.is_serving() for server in servers)}
         (root/"cleanup.json").write_text(json.dumps(cleanup,indent=2))
         cleaned=cleanup["all_verifiers_exited"] and cleanup["all_brokers_exited"] and cleanup["all_proxy_listeners_closed"] and cleanup["proxy_connections"]==0
@@ -331,4 +390,5 @@ if __name__=="__main__":
     parser.add_argument("--kafka-home",type=Path,required=True)
     parser.add_argument("--binary",type=Path,required=True)
     parser.add_argument("--keep",action="store_true")
+    parser.add_argument("--topic-filter-only",action="store_true")
     asyncio.run(main(parser.parse_args()))

@@ -2409,12 +2409,23 @@ struct ReplicaVerificationPlan {
     topic_partitions: Vec<TopicPartitionKey>,
 }
 
+fn replica_topic_filter(raw: &str) -> Result<Regex> {
+    // Kafka TopicFilter trims Java ASCII control/space characters, treats
+    // commas as alternatives, removes spaces and strips property-file quotes.
+    let normalized = raw
+        .trim_matches(|ch: char| ch <= '\u{20}')
+        .replace(',', "|")
+        .replace(' ', "");
+    let normalized = normalized.trim_matches(['\'', '"']);
+    Regex::new(&format!(r"\A(?:{normalized})\z"))
+        .map_err(|error| Error::Usage(format!("{raw} is an invalid regex: {error}")))
+}
+
 fn build_replica_verification_plan(
     metadata: &rdkafka::metadata::Metadata,
     topics_include: &str,
 ) -> Result<ReplicaVerificationPlan> {
-    let topic_filter = Regex::new(topics_include)
-        .map_err(|error| Error::Usage(format!("{topics_include} is an invalid regex: {error}")))?;
+    let topic_filter = replica_topic_filter(topics_include)?;
     let brokers = metadata
         .brokers()
         .iter()
@@ -19597,6 +19608,24 @@ mod tests {
         assert_eq!(error.exit_code(), 1);
         assert!(lines.join("\n").contains("doesn't match"));
         assert_eq!(buffer.offset(&key), 0);
+    }
+
+    #[test]
+    fn replica_topic_filter_matches_the_entire_normalized_topic() {
+        let exact = replica_topic_filter("events").expect("pattern");
+        assert!(exact.is_match("events"));
+        assert!(!exact.is_match("archived-events"));
+        assert!(!exact.is_match("events-archive"));
+        let union = replica_topic_filter("\t \"' events , orders '\" \r\n").expect("quoted union");
+        assert!(union.is_match("events"));
+        assert!(union.is_match("orders"));
+        assert!(!union.is_match("old-orders"));
+        assert!(
+            !replica_topic_filter("(?m)events")
+                .expect("flags")
+                .is_match("events\nother")
+        );
+        assert!(replica_topic_filter("[").is_err());
     }
 
     #[test]
