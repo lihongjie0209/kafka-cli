@@ -193,6 +193,8 @@ jobs:
       - run: bash scripts/test-controller.sh target/debug/kafka
       - name: Verify controller TLS and SASL security matrix
         run: bash scripts/test-controller-security.sh target/debug/kafka
+      - name: Verify native and controller ACL authorization boundaries
+        run: bash scripts/test-acl.sh target/debug/kafka
 
   kafka-multi-integration:
     runs-on: ubuntu-latest
