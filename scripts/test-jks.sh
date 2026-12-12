@@ -3,7 +3,7 @@
 set -euo pipefail
 binary=$(realpath "${1:?usage: test-jks.sh KAFKA_BINARY}")
 mode=${2:-}
-[[ -z $mode || $mode == --alias-only ]] || { echo 'unknown fixture mode' >&2; exit 2; }
+[[ -z $mode || $mode == --alias-only || $mode == --formats-only ]] || { echo 'unknown fixture mode' >&2; exit 2; }
 [[ -x $binary ]] || { echo 'Build the native kafka binary first' >&2; exit 1; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 fixture=$(mktemp -d)
@@ -44,6 +44,17 @@ for identity in client wrong-client ec-client; do
     openssl pkcs12 -export -in "$fixture/$identity.pem" -inkey "$fixture/$identity.key" -certfile "$fixture/client-ca.pem" -out "$fixture/$identity.p12" -passout pass:fixture-store >/dev/null 2>&1
 done
 java "$root/tests/fixtures/kafka-jks/StoreOracle.java" "$fixture"
+if [[ $mode == --formats-only ]]; then
+    # OpenSSL is a test oracle only. Passwords travel via stdin; generated PFX
+    # files contain encrypted keys, never a runtime plaintext conversion.
+    for variant in empty unicode; do
+        [[ $variant == empty ]] && password='' || password='密碼🔑'
+        openssl pkcs12 -export -in "$fixture/client.pem" -inkey "$fixture/client.key" \
+            -certfile "$fixture/client-ca.pem" -name rsa-client \
+            -out "$fixture/client-$variant.pkcs12" -passout stdin <<< "$password" >/dev/null 2>&1
+    done
+    java "$root/tests/fixtures/kafka-jks/NativeStoreOracle.java" --inspect-native "$fixture"
+fi
 # Only encrypted, synthetic test oracle stores are exported for parser tests.
 if [[ -n ${JKS_ORACLE_EXPORT_DIR:-} ]]; then
     mkdir -p "$JKS_ORACLE_EXPORT_DIR"
@@ -151,6 +162,57 @@ if [[ $mode == --alias-only ]]; then
     printf 'ssl.keystore.alias=untrusted\n' >> "$config"
     paths multi-key/untrusted-selected-client
     echo 'PASS JKS alias matrix: 2 positive combinations and 28 negative checks'
+    exit 0
+fi
+if [[ $mode == --formats-only ]]; then
+    format_properties() {
+        local kind=$1 alias=$2 keypass=$3 ca=${4:-server-ca} storepass=${5-jks-store-password}
+        printf 'security.protocol=SSL\nssl.truststore.type=%s\nssl.truststore.location=%s\nssl.truststore.password=%s\nssl.keystore.type=%s\nssl.keystore.location=%s\nssl.keystore.password=%s\nssl.key.password=%s\nssl.keystore.alias=%s\nsocket.timeout.ms=5000\nmessage.timeout.ms=5000\n' \
+            "$kind" "$fixture/$ca.${kind,,}" jks-store-password "$kind" "$fixture/multi-key.${kind,,}" "$storepass" "$keypass" "$alias" > "$config"
+    }
+    format_positive() {
+        local label=$1
+        topic="store-${label,,}"
+        cli topics create --topic "$topic" --partitions 1 --replication-factor 1 > /dev/null
+        printf 'native-store-record\n' | cli produce --topic "$topic" --sync > /dev/null
+        cli topics describe --topic "$topic" | jq -e '.errors == [] and (.data | length) == 1' > /dev/null
+        cli consume --topic "$topic" --partition 0 --offset earliest --max-messages 1 --timeout-ms 10000 | rg -q native-store-record
+        cli configs describe --entity-type broker-loggers --entity-name 1 | jq -e '.errors == [] and (.data | length) > 0' > /dev/null
+        echo "PASS $label admin produce consume protocol"
+    }
+    for kind in JCEKS PKCS12; do
+        for identity in rsa ec; do
+            format_properties "$kind" "${identity^^}-CLIENT" "$identity-key-password"
+            format_positive "$kind-$identity"
+        done
+        for alias in missing cert-only EC-CLIENT; do
+            format_properties "$kind" "$alias" rsa-key-password
+            paths "$kind/$alias"
+        done
+        format_properties "$kind" rsa-client rsa-key-password
+        sed -i '/^ssl.keystore.alias=/d' "$config"
+        paths "$kind/missing-selection"
+        format_properties "$kind" rsa-client wrong-jks-password
+        paths "$kind/wrong-key-password"
+        format_properties "$kind" rsa-client rsa-key-password server-ca wrong-jks-password
+        paths "$kind/wrong-store-password"
+        format_properties "$kind" untrusted rogue-key-password
+        paths "$kind/untrusted-selected-client"
+        format_properties "$kind" rsa-client rsa-key-password rogue-ca
+        paths "$kind/untrusted-server"
+    done
+    for variant in empty unicode; do
+        [[ $variant == empty ]] && password='' || password='\u5bc6\u78bc\ud83d\udd11'
+        format_properties PKCS12 RSA-CLIENT "$password" server-ca "$password"
+        sed -i "s|$fixture/multi-key.pkcs12|$fixture/client-$variant.pkcs12|" "$config"
+        format_positive "PKCS12-$variant"
+        sed -i 's/^ssl.key.password=.*/ssl.key.password=wrong-jks-password/' "$config"
+        paths "PKCS12-$variant/wrong-key-password"
+        format_properties PKCS12 RSA-CLIENT "$password" server-ca wrong-jks-password
+        sed -i "s|$fixture/multi-key.pkcs12|$fixture/client-$variant.pkcs12|" "$config"
+        paths "PKCS12-$variant/wrong-store-password"
+    done
+    echo 'PASS native TLS stores: 6 positive combinations and 80 negative checks'
     exit 0
 fi
 for identity in missing client ec-client unicode-client; do

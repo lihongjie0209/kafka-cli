@@ -7,6 +7,9 @@ use zeroize::Zeroizing;
 
 use crate::error::{Error, Result};
 
+mod crypto;
+mod pkcs12;
+
 const MAX_STORE: usize = 16 * 1024 * 1024;
 const MAX_BLOB: usize = 1024 * 1024;
 const MAX_ENTRIES: usize = 1024;
@@ -20,12 +23,23 @@ fn invalid(reason: &str) -> Error {
 pub struct Store {
     pub certs: Vec<Vec<u8>>,
     keys: Vec<KeyEntry>,
+    kind: StoreKind,
+    cert_links: Vec<pkcs12::CertLink>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StoreKind {
+    Jks,
+    Jceks,
+    Pkcs12,
 }
 
 struct KeyEntry {
     alias: String,
-    protected: Vec<u8>,
+    protected: Zeroizing<Vec<u8>>,
     chain: Vec<Vec<u8>>,
+    plain: bool,
+    key_id: Option<Vec<u8>>,
 }
 
 pub type Identity = (Vec<Vec<u8>>, Zeroizing<Vec<u8>>);
@@ -138,6 +152,32 @@ impl<'a> Reader<'a> {
         };
         self.take(len)
     }
+    fn tlv(&mut self, tag: u8) -> Result<&'a [u8]> {
+        let before = self.0;
+        self.der(tag)?;
+        Ok(&before[..before.len() - self.0.len()])
+    }
+    fn integer(&mut self, maximum: u32) -> Result<u32> {
+        let bytes = self.der(2)?;
+        if bytes.is_empty()
+            || bytes.len() > 5
+            || bytes[0] & 0x80 != 0
+            || (bytes.len() > 1 && bytes[0] == 0 && bytes[1] & 0x80 == 0)
+        {
+            return Err(invalid("invalid bounded DER integer"));
+        }
+        let mut value = 0_u32;
+        for byte in bytes {
+            value = value
+                .checked_mul(256)
+                .and_then(|n| n.checked_add(u32::from(*byte)))
+                .ok_or_else(|| invalid("DER integer exceeds limit"))?;
+        }
+        if value > maximum {
+            return Err(invalid("DER integer exceeds limit"));
+        }
+        Ok(value)
+    }
     fn end(&self) -> Result<()> {
         if self.0.is_empty() {
             Ok(())
@@ -149,26 +189,42 @@ impl<'a> Reader<'a> {
 
 impl Store {
     pub(crate) fn load(path: &Path, password: &str) -> Result<Self> {
-        let mut bytes = Vec::new();
+        Self::load_format(path, "JKS", password)
+    }
+
+    pub(crate) fn load_format(path: &Path, format: &str, password: &str) -> Result<Self> {
+        let mut bytes = Zeroizing::new(Vec::new());
         File::open(path)?
             .take((MAX_STORE + 1) as u64)
             .read_to_end(&mut bytes)?;
-        Self::parse(&bytes, password)
+        let kind = if format.eq_ignore_ascii_case("JKS") {
+            StoreKind::Jks
+        } else if format.eq_ignore_ascii_case("JCEKS") {
+            StoreKind::Jceks
+        } else if format.eq_ignore_ascii_case("PKCS12") {
+            StoreKind::Pkcs12
+        } else {
+            return Err(invalid("unsupported store format"));
+        };
+        let result = match kind {
+            StoreKind::Pkcs12 => pkcs12::parse(&bytes, password),
+            StoreKind::Jks => Self::parse(&bytes, password),
+            StoreKind::Jceks => Self::parse_kind(&bytes, password, kind),
+        };
+        result.map_err(|error| relabel(error, kind))
     }
 
     fn parse(bytes: &[u8], password: &str) -> Result<Self> {
+        Self::parse_kind(bytes, password, StoreKind::Jks)
+    }
+    fn parse_kind(bytes: &[u8], password: &str, kind: StoreKind) -> Result<Self> {
         if bytes.len() > MAX_STORE {
             return Err(invalid("store exceeds 16 MiB limit"));
         }
         let mut header = Reader(bytes);
-        match header.u32()? {
-            0xfeed_feed => {}
-            0xcece_cece => return Err(invalid("JCEKS is not supported; supply JKS or PEM")),
-            _ => {
-                return Err(invalid(
-                    "not a JKS store (PKCS12 and other formats are unsupported)",
-                ));
-            }
+        match (kind, header.u32()?) {
+            (StoreKind::Jks, 0xfeed_feed) | (StoreKind::Jceks, 0xcece_cece) => {}
+            _ => return Err(invalid("store magic does not match explicit type")),
         }
         let version = header.u32()?;
         if !matches!(version, 1 | 2) {
@@ -196,6 +252,8 @@ impl Store {
         let mut store = Self {
             certs: Vec::new(),
             keys: Vec::new(),
+            kind,
+            cert_links: Vec::new(),
         };
         for _ in 0..count {
             let tag = input.u32()?;
@@ -214,8 +272,10 @@ impl Store {
                     }
                     store.keys.push(KeyEntry {
                         alias,
-                        protected: key,
+                        protected: Zeroizing::new(key),
                         chain,
+                        plain: false,
+                        key_id: None,
                     });
                 }
                 2 => store.certs.push(input.cert(version)?),
@@ -235,6 +295,11 @@ impl Store {
         password: &str,
         alias: Option<&str>,
     ) -> Result<Identity> {
+        self.identity_inner(password, alias)
+            .map_err(|error| relabel(error, self.kind))
+    }
+
+    fn identity_inner(&self, password: &str, alias: Option<&str>) -> Result<Identity> {
         let entry = if let Some(alias) = alias {
             let alias = alias.to_lowercase();
             self.keys
@@ -252,8 +317,17 @@ impl Store {
         let KeyEntry {
             protected, chain, ..
         } = entry;
+        if self.kind == StoreKind::Pkcs12 {
+            return pkcs12::identity(self, entry, password);
+        }
         if chain.is_empty() {
             return Err(invalid("private key has no certificate chain"));
+        }
+        if self.kind == StoreKind::Jceks {
+            let key = crypto::jceks(protected, password)?;
+            validate_private_key(&key)?;
+            pkcs12::check_leaf(&key, &chain[0])?;
+            return Ok((chain.clone(), key));
         }
         let mut outer = Reader(protected);
         let mut seq = Reader(outer.der(0x30)?);
@@ -289,42 +363,61 @@ impl Store {
                 "private key integrity check failed (wrong key password or modified key)",
             ));
         }
-        // Validate outer PKCS#8 framing before passing it to the TLS backend.
-        let mut pkcs8 = Reader(&key);
-        let mut seq = Reader(pkcs8.der(0x30)?);
-        pkcs8.end()?;
-        if seq.der(2)? != [0] {
-            return Err(invalid("unsupported PKCS#8 version"));
-        }
-        let mut algorithm = Reader(seq.der(0x30)?);
-        let oid = algorithm.der(6)?;
-        match oid {
-            // rsaEncryption and id-ecPublicKey: the common Java TLS entries.
-            [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 1, 1] => {
-                if !algorithm.0.is_empty() && !algorithm.der(5)?.is_empty() {
-                    return Err(invalid("invalid RSA algorithm parameters"));
-                }
-            }
-            [0x2a, 0x86, 0x48, 0xce, 0x3d, 2, 1] => {
-                if algorithm.der(6)?.is_empty() {
-                    return Err(invalid("missing named EC curve"));
-                }
-            }
-            _ => {
-                return Err(invalid(
-                    "unsupported PKCS#8 algorithm (RSA and named-curve EC supported)",
-                ));
-            }
-        }
-        algorithm.end()?;
-        if seq.der(4)?.is_empty() {
-            return Err(invalid("empty private key"));
-        }
-        // Optional attributes are not needed for TLS identities; reject rather
-        // than accepting an unparsed tail.
-        seq.end()?;
+        validate_private_key(&key)?;
         Ok((chain.clone(), key))
     }
+}
+
+fn relabel(error: Error, kind: StoreKind) -> Error {
+    match error {
+        Error::Config(reason) if kind != StoreKind::Jks => Error::Config(format!(
+            "{}: {}",
+            if kind == StoreKind::Jceks {
+                "JCEKS"
+            } else {
+                "PKCS12"
+            },
+            reason.strip_prefix("JKS: ").unwrap_or(&reason)
+        )),
+        other => other,
+    }
+}
+fn validate_private_key(key: &[u8]) -> Result<()> {
+    // Validate outer PKCS#8 framing before passing it to the TLS backend.
+    let mut pkcs8 = Reader(key);
+    let mut seq = Reader(pkcs8.der(0x30)?);
+    pkcs8.end()?;
+    if seq.der(2)? != [0] {
+        return Err(invalid("unsupported PKCS#8 version"));
+    }
+    let mut algorithm = Reader(seq.der(0x30)?);
+    let oid = algorithm.der(6)?;
+    match oid {
+        // rsaEncryption and id-ecPublicKey: the common Java TLS entries.
+        [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 1, 1] => {
+            if !algorithm.0.is_empty() && !algorithm.der(5)?.is_empty() {
+                return Err(invalid("invalid RSA algorithm parameters"));
+            }
+        }
+        [0x2a, 0x86, 0x48, 0xce, 0x3d, 2, 1] => {
+            if algorithm.der(6)?.is_empty() {
+                return Err(invalid("missing named EC curve"));
+            }
+        }
+        _ => {
+            return Err(invalid(
+                "unsupported PKCS#8 algorithm (RSA and named-curve EC supported)",
+            ));
+        }
+    }
+    algorithm.end()?;
+    if seq.der(4)?.is_empty() {
+        return Err(invalid("empty private key"));
+    }
+    // Optional attributes are not needed for TLS identities; reject rather
+    // than accepting an unparsed tail.
+    seq.end()?;
+    Ok(())
 }
 
 pub fn pem(label: &str, bytes: &[u8]) -> Zeroizing<String> {
@@ -438,6 +531,137 @@ mod tests {
             assert!(!error.to_string().contains("PASSWORD-SECRET-MARKER"));
         }
         assert!(Store::parse(&bytes, "wrong").is_err());
+    }
+
+    #[test]
+    fn native_store_java_formats_empty_passwords_and_selected_keys() {
+        use base64::Engine;
+        let cases = [
+            (
+                include_str!("../tests/fixtures/kafka-jks/jceks-multi.b64"),
+                "format-store-password",
+                "rsa-key-password",
+                StoreKind::Jceks,
+            ),
+            (
+                include_str!("../tests/fixtures/kafka-jks/jceks-unicode.b64"),
+                "密碼🔑",
+                "rsa-key-password",
+                StoreKind::Jceks,
+            ),
+            (
+                include_str!("../tests/fixtures/kafka-jks/jceks-empty.b64"),
+                "",
+                "",
+                StoreKind::Jceks,
+            ),
+            (
+                include_str!("../tests/fixtures/kafka-jks/pkcs12-multi.b64"),
+                "format-store-password",
+                "rsa-key-password",
+                StoreKind::Pkcs12,
+            ),
+            (
+                include_str!("../tests/fixtures/kafka-jks/pkcs12-empty.b64"),
+                "",
+                "",
+                StoreKind::Pkcs12,
+            ),
+            (
+                include_str!("../tests/fixtures/kafka-jks/pkcs12-legacy.b64"),
+                "format-store-password",
+                "rsa-key-password",
+                StoreKind::Pkcs12,
+            ),
+        ];
+        let expected: serde_json::Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/kafka-jks/multi-key-oracle.json"
+        ))
+        .unwrap();
+        for (encoded, password, rsa_password, kind) in cases {
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(encoded.lines().collect::<String>())
+                .unwrap();
+            let parse = |bytes: &[u8], password| {
+                if kind == StoreKind::Pkcs12 {
+                    pkcs12::parse(bytes, password)
+                } else {
+                    Store::parse_kind(bytes, password, kind)
+                }
+            };
+            let store = parse(&bytes, password).unwrap();
+            assert!(parse(&bytes, "wrong").is_err());
+            assert!(store.identity(rsa_password).is_err());
+            for row in expected.as_array().unwrap() {
+                let alias = row["alias"].as_str().unwrap();
+                let key_password = if alias == "rsa-client" {
+                    rsa_password
+                } else {
+                    "ec-key-password"
+                };
+                let (chain, key) = store
+                    .identity_with_alias(key_password, Some(&alias.to_uppercase()))
+                    .unwrap();
+                let mut hex = String::new();
+                for byte in ring::digest::digest(&ring::digest::SHA256, &key).as_ref() {
+                    use std::fmt::Write as _;
+                    write!(hex, "{byte:02x}").unwrap();
+                }
+                assert_eq!(hex, row["key_sha256"].as_str().unwrap());
+                assert!(!chain.is_empty());
+                assert!(store.identity_with_alias("wrong", Some(alias)).is_err());
+            }
+            for alias in ["missing", "cert-only"] {
+                assert!(
+                    store
+                        .identity_with_alias(rsa_password, Some(alias))
+                        .is_err()
+                );
+            }
+            let mut tampered = bytes.clone();
+            let middle = tampered.len() / 2;
+            tampered[middle] ^= 1;
+            assert!(parse(&tampered, password).is_err());
+            for length in 0..bytes.len() {
+                assert!(parse(&bytes[..length], password).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn native_store_pkcs12_unicode_and_empty_against_native_writer() {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(
+                include_str!("../tests/fixtures/kafka-jks/multi-key.b64")
+                    .lines()
+                    .collect::<String>(),
+            )
+            .unwrap();
+        let store = Store::parse(&bytes, "alias-store-password").unwrap();
+        let (chain, key) = store
+            .identity_with_alias("rsa-key-password", Some("rsa-client"))
+            .unwrap();
+        let private = openssl::pkey::PKey::private_key_from_pkcs8(&key).unwrap();
+        let cert = openssl::x509::X509::from_der(&chain[0]).unwrap();
+        for (name, password) in [("empty", ""), ("unicode", "密碼"), ("surrogate", "密碼🔑")] {
+            let mut builder = openssl::pkcs12::Pkcs12::builder();
+            builder.name("native-client").pkey(&private).cert(&cert);
+            let der = Zeroizing::new(builder.build2(password).unwrap().to_der().unwrap());
+            let parsed = pkcs12::parse(&der, password).unwrap();
+            let (selected, decrypted) = parsed
+                .identity_with_alias(password, Some("NATIVE-CLIENT"))
+                .unwrap();
+            assert_eq!(decrypted.as_slice(), key.as_slice());
+            assert_eq!(selected[0], chain[0]);
+            assert!(pkcs12::parse(&der, "wrong").is_err());
+            if let Some(path) = std::env::var_os("NATIVE_STORE_ORACLE_EXPORT_DIR") {
+                let root = std::path::PathBuf::from(path);
+                std::fs::create_dir_all(&root).unwrap();
+                std::fs::write(root.join(format!("pkcs12-native-{name}.b64")),
+                    base64::engine::general_purpose::STANDARD.encode(&der)+"\n").unwrap();
+            }
+        }
     }
 
     fn signed(entries: &[u8], count: u32, password: &str) -> Vec<u8> {

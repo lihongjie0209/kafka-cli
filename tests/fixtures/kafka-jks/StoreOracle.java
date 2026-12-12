@@ -57,5 +57,21 @@ class StoreOracle {
             if (name.equals("client")) multi.setCertificateEntry("cert-only", source.getCertificate("TLS-🔑"));
         }
         try (OutputStream out = Files.newOutputStream(root.resolve("multi-key.jks"))) { multi.store(out, storePass); }
+        for (String kind : new String[]{"JCEKS", "PKCS12"}) {
+            for (String name : new String[]{"server-ca", "rogue-ca", "multi-key"}) {
+                KeyStore source = KeyStore.getInstance("JKS");
+                try (InputStream in = Files.newInputStream(root.resolve(name + ".jks"))) { source.load(in, storePass); }
+                KeyStore target = KeyStore.getInstance(kind); target.load(null, storePass);
+                var entries = source.aliases();
+                while (entries.hasMoreElements()) {
+                    String alias = entries.nextElement();
+                    if (source.isKeyEntry(alias)) {
+                        String password = alias.equals("rsa-client") ? "rsa-key-password" : alias.equals("ec-client") ? "ec-key-password" : "rogue-key-password";
+                        target.setKeyEntry(alias, source.getKey(alias, password.toCharArray()), password.toCharArray(), source.getCertificateChain(alias));
+                    } else target.setCertificateEntry(alias, source.getCertificate(alias));
+                }
+                try (OutputStream out = Files.newOutputStream(root.resolve(name + "." + kind.toLowerCase(java.util.Locale.ENGLISH)))) { target.store(out, storePass); }
+            }
+        }
     }
 }

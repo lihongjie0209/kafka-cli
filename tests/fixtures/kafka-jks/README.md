@@ -30,8 +30,10 @@ Equivalent PEM location aliases are allowed; conflicting values are rejected.
 SASL mechanism aliases accept equivalent case-insensitive values and normalize
 to one canonical native setting. File/inline and JKS/explicit-PEM sources cannot
 override each other. PEM `type` metadata is consumed locally. Store passwords
-require explicit JKS; JCEKS/PKCS12 are not inferred from a filename or silently
-treated as PEM. Token SCRAM login and JKS TLS are independent, compatible layers.
+require an explicit JKS/JCEKS/PKCS12 type; formats are not inferred from a filename
+or silently treated as PEM. Token SCRAM login and TLS stores are independent,
+compatible layers. See [native store formats](KEYSTORE_FORMATS.md) for the new
+readers and their separate default/bundled validation status.
 
 Direct inline PEM and encrypted PEM passwords supplied by users are supported
 only where the native SDK supports them; Rust protocol SSL/SASL_SSL connections
@@ -64,10 +66,11 @@ the same normalized configuration, while contradictory sources are errors.
   64 certificates per chain. All lengths are checked against input before
   allocating/copying; no recursion or attacker-directed unbounded allocation.
   Exact protected-key DER framing/OID/parameters and trailing input are checked.
-- JCEKS magic `CECECECE`, PKCS12, other store versions/types, ambiguous stores,
-  malformed modified UTF/DER and oversized/truncated data return errors. A .jks
-  filename does not make PKCS12 into JKS. Secret-bearing errors contain only
-  fixed diagnostic reasons, never password or key contents.
+- The JKS reader rejects other magic, unsupported versions, ambiguous stores,
+  malformed modified UTF/DER and oversized/truncated data. Explicit JCEKS and
+  PKCS12 types select their separate readers; a .jks filename does not make
+  PKCS12 into JKS. Secret-bearing errors contain only fixed diagnostic reasons,
+  never password or key contents.
 
 CA/chain/key material is passed in memory: librdkafka receives ssl.ca.pem,
 ssl.certificate.pem and ssl.key.pem; krafka receives additive DER builders. There

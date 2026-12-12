@@ -98,11 +98,11 @@ pub(crate) fn client_config_with_defaults(
 fn build_client_config(values: &HashMap<String, String>) -> Result<ClientConfig> {
     token_auth(values)?;
     validate_auth_selection(values)?;
-    let material = jks_material(values)?;
+    let material = store_material(values)?;
 
     let mut config = ClientConfig::new();
     for (key, value) in values {
-        if is_jks_property(key, &material) {
+        if is_store_property(key, &material) {
             continue;
         }
         if matches!(key.as_str(), "ssl.truststore.type" | "ssl.keystore.type")
@@ -158,7 +158,7 @@ pub async fn protocol_admin(
 pub(crate) fn protocol_auth(values: &HashMap<String, String>) -> Result<Option<AuthConfig>> {
     let token_auth = token_auth(values)?;
     validate_auth_selection(values)?;
-    let material = jks_material(values)?;
+    let material = store_material(values)?;
     let security = values
         .get("security.protocol")
         .map_or("PLAINTEXT", String::as_str)
@@ -225,23 +225,31 @@ pub(crate) fn protocol_auth(values: &HashMap<String, String>) -> Result<Option<A
     Ok(auth.map(|auth| auth.with_scram_token_auth(token_auth)))
 }
 
+fn native_store_type(kind: &str) -> bool {
+    ["JKS", "JCEKS", "PKCS12"]
+        .iter()
+        .any(|supported| kind.eq_ignore_ascii_case(supported))
+}
+
 fn validate_auth_selection(values: &HashMap<String, String>) -> Result<()> {
     if values.contains_key("ssl.keystore.alias")
         && !values
             .get("ssl.keystore.type")
-            .is_some_and(|kind| kind.eq_ignore_ascii_case("JKS"))
+            .is_some_and(|kind| native_store_type(kind))
     {
         return Err(Error::Config(
-            "ssl.keystore.alias requires an explicit JKS keystore".into(),
+            "ssl.keystore.alias requires an explicit JKS/JCEKS/PKCS12 keystore".into(),
         ));
     }
     for prefix in ["ssl.truststore", "ssl.keystore"] {
         if values.contains_key(&format!("{prefix}.password"))
             && !values
                 .get(&format!("{prefix}.type"))
-                .is_some_and(|kind| kind.eq_ignore_ascii_case("JKS"))
+                .is_some_and(|kind| native_store_type(kind))
         {
-            return Err(Error::Config("store passwords require explicit JKS type; encrypted PEM and PKCS12 stores are not supported through Java store options".into()));
+            return Err(Error::Config(
+                "store passwords require an explicit JKS/JCEKS/PKCS12 type".into(),
+            ));
         }
     }
     for keys in [
@@ -263,7 +271,7 @@ fn validate_auth_selection(values: &HashMap<String, String>) -> Result<()> {
             "ssl.certificate.location" => values.get("ssl.keystore.type"),
             _ => None,
         }
-        .is_some_and(|kind| kind.eq_ignore_ascii_case("JKS"));
+        .is_some_and(|kind| native_store_type(kind));
         if selected.len() > 1
             && !(file_aliases_only
                 && !jks_store
@@ -285,7 +293,7 @@ fn validate_auth_selection(values: &HashMap<String, String>) -> Result<()> {
     Ok(())
 }
 
-fn protocol_tls(values: &HashMap<String, String>, material: &JksMaterial) -> Result<TlsConfig> {
+fn protocol_tls(values: &HashMap<String, String>, material: &StoreMaterial) -> Result<TlsConfig> {
     if ["ssl.ca.pem", "ssl.certificate.pem", "ssl.key.pem"]
         .iter()
         .any(|key| values.contains_key(*key))
@@ -338,12 +346,12 @@ fn protocol_tls(values: &HashMap<String, String>, material: &JksMaterial) -> Res
 }
 
 #[derive(Default)]
-struct JksMaterial {
+struct StoreMaterial {
     ca: Option<Vec<Vec<u8>>>,
     identity: Option<crate::jks::Identity>,
 }
 
-fn is_jks_property(key: &str, material: &JksMaterial) -> bool {
+fn is_store_property(key: &str, material: &StoreMaterial) -> bool {
     (material.ca.is_some()
         && matches!(
             key,
@@ -360,8 +368,8 @@ fn is_jks_property(key: &str, material: &JksMaterial) -> bool {
             ))
 }
 
-fn jks_material(values: &HashMap<String, String>) -> Result<JksMaterial> {
-    let mut material = JksMaterial::default();
+fn store_material(values: &HashMap<String, String>) -> Result<StoreMaterial> {
+    let mut material = StoreMaterial::default();
     for (prefix, identity) in [("ssl.truststore", false), ("ssl.keystore", true)] {
         let Some(kind) = values.get(&format!("{prefix}.type")) else {
             continue;
@@ -369,21 +377,24 @@ fn jks_material(values: &HashMap<String, String>) -> Result<JksMaterial> {
         if kind.eq_ignore_ascii_case("PEM") {
             continue;
         }
-        if !kind.eq_ignore_ascii_case("JKS") {
+        if !native_store_type(kind) {
             return Err(Error::Config(
-                "unsupported TLS store type; supported types are JKS and PEM, not JCEKS or PKCS12"
-                    .into(),
+                "unsupported TLS store type; supported types are JKS, JCEKS, PKCS12 and PEM".into(),
             ));
         }
-        let path = values
-            .get(&format!("{prefix}.location"))
-            .ok_or_else(|| Error::Config(format!("{prefix}.location is required for JKS")))?;
+        let path = values.get(&format!("{prefix}.location")).ok_or_else(|| {
+            Error::Config(format!("{prefix}.location is required for a TLS store"))
+        })?;
         let password = values.get(&format!("{prefix}.password")).ok_or_else(|| {
             Error::Config(format!(
-                "{prefix}.password is required for JKS integrity validation"
+                "{prefix}.password is required for store integrity validation"
             ))
         })?;
-        let store = crate::jks::Store::load(Path::new(path), password)?;
+        let store = if kind.eq_ignore_ascii_case("JKS") {
+            crate::jks::Store::load(Path::new(path), password)?
+        } else {
+            crate::jks::Store::load_format(Path::new(path), kind, password)?
+        };
         if identity {
             if [
                 "ssl.certificate.location",
@@ -395,7 +406,7 @@ fn jks_material(values: &HashMap<String, String>) -> Result<JksMaterial> {
             .any(|key| values.contains_key(*key))
             {
                 return Err(Error::Config(
-                    "JKS keystore conflicts with explicit PEM identity".into(),
+                    "TLS keystore conflicts with explicit PEM identity".into(),
                 ));
             }
             let key_password = values.get("ssl.key.password").unwrap_or(password);
@@ -406,12 +417,12 @@ fn jks_material(values: &HashMap<String, String>) -> Result<JksMaterial> {
         } else {
             if values.contains_key("ssl.ca.location") || values.contains_key("ssl.ca.pem") {
                 return Err(Error::Config(
-                    "JKS truststore conflicts with explicit PEM CA".into(),
+                    "TLS truststore conflicts with explicit PEM CA".into(),
                 ));
             }
             if store.certs.is_empty() {
                 return Err(Error::Config(
-                    "JKS truststore contains no trusted certificate entries".into(),
+                    "TLS truststore contains no certificates".into(),
                 ));
             }
             material.ca = Some(store.certs);
