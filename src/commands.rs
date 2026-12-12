@@ -3754,12 +3754,42 @@ async fn consume(
         consumer.subscribe(&[topic])?;
     }
 
+    // An idle timeout is success only after a real broker connection has been
+    // confirmed. librdkafka may suppress/delay bootstrap probe errors, so a
+    // disconnected consumer is not guaranteed to yield an error stream item.
+    // Preserve zero-message, zero-timeout and unbounded console semantics.
+    let mut receive_started = Instant::now();
+    let receive_budget = args
+        .timeout_ms
+        .filter(|timeout| *timeout != u64::MAX)
+        .map(Duration::from_millis);
+    if should_consume_more(args.max_messages, 0)
+        && let Some(budget) = receive_budget.filter(|budget| !budget.is_zero())
+    {
+        loop {
+            let remaining = budget.saturating_sub(receive_started.elapsed());
+            match consumer.fetch_metadata(None, remaining) {
+                Ok(_) => break,
+                Err(error) if retryable_consumer_transport(&error) && !remaining.is_zero() => {
+                    let remaining = budget.saturating_sub(receive_started.elapsed());
+                    if remaining.is_zero() {
+                        return Err(Error::Kafka(error));
+                    }
+                    tokio::time::sleep(remaining.min(Duration::from_millis(25))).await;
+                }
+                Err(error) => return Err(Error::Kafka(error)),
+            }
+        }
+    }
     let mut stream = consumer.stream();
     let mut received = 0_i64;
     while should_consume_more(args.max_messages, received) {
         tokio::select! {
             _ = tokio::signal::ctrl_c() => break,
-            message = next_consumer_message(&mut stream, args.timeout_ms) => {
+            message = next_consumer_message(&mut stream, receive_budget.map(|budget| {
+                u64::try_from(budget.saturating_sub(receive_started.elapsed()).as_millis())
+                    .unwrap_or(u64::MAX)
+            })) => {
                 let Some(message) = message? else { break };
                 let message = match message {
                     Ok(message) => message,
@@ -3787,6 +3817,7 @@ async fn consume(
                     write_formatted_message(&message, &formatter)?;
                 }
                 received += 1;
+                receive_started = Instant::now();
             }
         }
     }
@@ -5500,6 +5531,8 @@ const fn retryable_consumer_transport(error: &rdkafka::error::KafkaError) -> boo
     matches!(
         error,
         rdkafka::error::KafkaError::MessageConsumption(
+            RDKafkaErrorCode::BrokerTransportFailure | RDKafkaErrorCode::AllBrokersDown
+        ) | rdkafka::error::KafkaError::MetadataFetch(
             RDKafkaErrorCode::BrokerTransportFailure | RDKafkaErrorCode::AllBrokersDown
         )
     )

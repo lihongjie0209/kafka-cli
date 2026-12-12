@@ -79,10 +79,89 @@ fn disconnected_consumer_retries_within_one_deadline_then_fails() {
         started.elapsed() >= Duration::from_millis(450),
         "failed prematurely: {stderr}"
     );
-    assert!(!output.status.success(), "unrecovered transport must fail");
     assert!(
-        stderr.contains("BrokerTransportFailure") || stderr.contains("AllBrokersDown"),
+        started.elapsed() < Duration::from_millis(950),
+        "receive budget doubled: {stderr}"
+    );
+    assert!(
+        !output.status.success(),
+        "unrecovered transport must fail: {stderr}"
+    );
+    assert!(
+        stderr.contains("BrokerTransportFailure")
+            || stderr.contains("AllBrokersDown")
+            || (stderr.contains("Meta data fetch error") && stderr.contains("OperationTimedOut")),
         "{stderr}"
     );
     assert!(output.stdout.is_empty());
+}
+
+#[test]
+fn healthy_empty_topic_keeps_idle_timeout_success() {
+    let cluster = rdkafka::mocking::MockCluster::new(1).unwrap();
+    cluster.create_topic("empty-idle", 1, 1).unwrap();
+    cluster
+        .broker_round_trip_time(1, Duration::from_millis(50))
+        .unwrap();
+    let started = Instant::now();
+    let output = Command::new(env!("CARGO_BIN_EXE_kafka"))
+        .args([
+            "-b",
+            &cluster.bootstrap_servers(),
+            "consume",
+            "--topic",
+            "empty-idle",
+            "--partition",
+            "0",
+            "--offset",
+            "earliest",
+            "--max-messages",
+            "1",
+            "--timeout-ms",
+            "500",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert!(output.stdout.is_empty());
+    assert!(started.elapsed() >= Duration::from_millis(450));
+    assert!(
+        started.elapsed() < Duration::from_millis(950),
+        "preflight must share receive budget"
+    );
+}
+
+#[test]
+fn zero_messages_zero_timeout_and_unbounded_zero_messages_do_not_preflight() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = listener.local_addr().unwrap().to_string();
+    // This socket never speaks Kafka: a forced metadata preflight would block.
+    for (messages, timeout) in [("0", "500"), ("1", "0"), ("0", "-1")] {
+        let started = Instant::now();
+        let output = Command::new(env!("CARGO_BIN_EXE_kafka"))
+            .args([
+                "-b",
+                &endpoint,
+                "consume",
+                "--topic",
+                "unused",
+                "--partition",
+                "0",
+                "--max-messages",
+                messages,
+                "--timeout-ms",
+                timeout,
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{messages}/{timeout}: {:?}",
+            output.stderr
+        );
+        assert!(
+            started.elapsed() < Duration::from_millis(450),
+            "unexpected network preflight"
+        );
+    }
 }
