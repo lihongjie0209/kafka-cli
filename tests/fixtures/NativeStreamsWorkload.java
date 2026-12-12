@@ -25,6 +25,11 @@ public final class NativeStreamsWorkload {
         props.put("statestore.cache.max.bytes", "0");
         props.put("auto.offset.reset", "earliest");
         StreamsBuilder builder = new StreamsBuilder();
+        if (args.length > 5) {
+            builder.globalTable(args[5], Consumed.with(Serdes.String(), Serdes.String()),
+                Materialized.<String, String, KeyValueStore<Bytes, byte[]>>as("global-colors")
+                    .withKeySerde(Serdes.String()).withValueSerde(Serdes.String()));
+        }
         builder.stream(args[2], Consumed.with(Serdes.String(), Serdes.String()))
             .selectKey((key, value) -> value)
             .groupByKey(Grouped.<String, String>as("colors")
