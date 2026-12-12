@@ -1181,7 +1181,7 @@ pub struct VerifiableConsumerArgs {
 pub struct ConsumeArgs {
     #[arg(long, required_unless_present = "include", conflicts_with = "include")]
     pub topic: Option<String>,
-    /// Full-match librdkafka regular expression selecting topics.
+    /// Full-match Java-compatible regular expression selecting topics.
     #[arg(long, conflicts_with_all = ["topic", "partition", "offset"])]
     pub include: Option<String>,
     #[arg(long)]
@@ -1216,7 +1216,7 @@ pub struct ConsumeArgs {
     pub timeout_ms: Option<u64>,
     #[arg(long, value_parser = ["read_uncommitted", "read_committed"])]
     pub isolation_level: Option<String>,
-    /// Continue after a Kafka message/poll error.
+    /// Continue after a message formatting/deserialization error.
     #[arg(long)]
     pub skip_message_on_error: bool,
     #[arg(long)]
