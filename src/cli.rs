@@ -1041,19 +1041,19 @@ pub struct DumpLogArgs {
     /// Value decoder class; only `StringDecoder` is supported natively.
     #[arg(long = "value-decoder-class")]
     pub value_decoder_class: Option<String>,
-    /// Parse `__consumer_offsets` records (not implemented natively).
+    /// Decode `__consumer_offsets` records using the built-in native decoder.
     #[arg(long = "offsets-decoder")]
     pub offsets_decoder: bool,
-    /// Parse `__transaction_state` records (not implemented natively).
+    /// Decode `__transaction_state` records using the built-in native decoder.
     #[arg(long = "transaction-log-decoder")]
     pub transaction_log_decoder: bool,
-    /// Parse cluster metadata records (not implemented natively).
+    /// Decode cluster metadata records using the built-in native decoder.
     #[arg(long = "cluster-metadata-decoder")]
     pub cluster_metadata_decoder: bool,
-    /// Parse remote log metadata records (not implemented natively).
+    /// Decode remote log metadata records using the built-in native decoder.
     #[arg(long = "remote-log-metadata-decoder")]
     pub remote_log_metadata_decoder: bool,
-    /// Parse share group state records (not implemented natively).
+    /// Decode share group state records using the built-in native decoder.
     #[arg(long = "share-group-state-decoder")]
     pub share_group_state_decoder: bool,
 }
