@@ -13,19 +13,20 @@ Java、Python、keytool 仅用于独立测试 oracle，不得由产品调用代�
 | ID | 必须完成的能力 | 验收要求 | 当前状态 |
 |---|---|---|---|
 | N01 | JKS 多私钥与显式 alias | Java 生成多身份库；选定身份真实 mTLS、无 alias 歧义拒绝、错误 alias 无秘密泄漏 | 已交付：`e22c2f5`，RSA/EC 四路径与28负向；格式化测试修复`bbd18e0` |
-| N02 | PKCS12/JCEKS | 官方生成、正确/错误密码、信任/身份四路径互操作；格式/长度检查及秘密清理 | 待实现 |
-| N03 | inline/encrypted PEM 全路径 | librdkafka 与 Rust 协议同配置真实 TLS/mTLS；不写明文私钥临时文件 | 待实现 |
+| N02 | PKCS12/JCEKS | 官方生成、正确/错误密码、信任/身份四路径互操作；格式/长度检查及秘密清理 | 已交付：`64458b7`/`5209f47`，双构建6/80及offline14/11；无共享crypto/legacy模块的hermetic运行通过 |
+| N03 | inline/encrypted PEM 全路径 | librdkafka 与 Rust 协议同配置真实 TLS/mTLS；不写明文私钥临时文件 | 已实现并合入：双构建PEM4/32与store6/80、离线14/11通过；JMX公共transport窄接线继续 |
 | N04 | OAuth/Kerberos 统一原生鉴权 | 明确认证/凭据续期接口，真实服务正负路径；不得运行 Java 或外部命令替代产品 | 待实现 |
 | N05 | console 内置反序列化器 | 官方标量、UUID、字节/集合类型逐项；key/value/headers、配置覆盖、非法长度、null 差分 | 核心已实现：515 Java差分、真实broker key/value/header通过；最后合并树/错误策略回归进行中 |
 | N06 | 非 UTF-8 编码 | Java Charset 基线逐项比对，BOM/畸形/替换语义及配置优先级；不冒称 WHATWG=Java | 已实现常见编码及Java差异修正；其余Charset/alias未完成 |
 | N07 | Java 正则语义 | 盘点各执行引擎，补原生兼容层；反向引用、断言、flags、错误诊断与官方差分 | 已接原生兼容层/显式预算错误及动态订阅；427库回归通过。Java oracle发现非BMP零宽split的6项UTF16差异，修复/真broker验收继续 |
-| N08 | locale/完整日期历法 | 显式 locale、周规则、历史历法/时区与 Java oracle；不得静默按 US 输出 | 待实现 |
+| N08 | locale/完整日期历法 | 显式 locale、周规则、历史历法/时区与 Java oracle；不得静默按 US 输出 | 原生实现及两perf路由已接；24,712 locale/历法差分+原33,280 US/DST回归、2 CLI通过；合并树验收继续 |
 | N09 | storage 4.4 | 生产 metadata31..33/feature defaults/deps、reader、真启动、controller 初始化；实验34单列 | 已交付：`5ac45e3`，9映射/42依赖、三组reader/收发及五节点quorum通过 |
-| N10 | 原生 metadata shell | metadata image/snapshot 加载、路径与交互命令，官方 shell 差分，无 JVM 运行依赖 | 核心33官方命令/10模块与CLI测试通过；history/man/editor及default quota继续实现 |
+| N10 | 原生 metadata shell | metadata image/snapshot 加载、路径与交互命令，官方 shell 差分，无 JVM 运行依赖 | 已交付：`30e7095`/`f5f8713`，核心33官方命令，扩展18 tests/真实PTY14动作/termios恢复/default quota零写入验收通过 |
 | N11 | Connect internal topics | 官方 create/worker-config、分区/RF/配置、存在与错误结果真实读回 | 已交付：`8b9fd19`证据，7模块单测/1.88 check、6段真实4.4状态/授权差分通过 |
 | N12 | Connect plugin path 原生辅助 | 官方动作逐项分析；文件/JAR/manifest/class 元数据可原生处理的动作实现并验收 | metadata-only list/sync/providers已验收：`c4bfc40`，真实JAR/Java oracle三组通过；任意构造器/Versioned.version执行明确属JVM边界 |
-| N13 | 原生 JMX 客户端 | JMX/RMI 发现/属性查询/认证及有界协议错误，真实 JVM 只作为被管理端/oracle | JRMP exact查询/认证/四种值/close已真实验收；TLS/discovery/allattrs/持续轮询及DGC继续实现 |
+| N13 | 原生 JMX 客户端 | JMX/RMI 发现/属性查询/认证及有界协议错误，真实 JVM 只作为被管理端/oracle | JRMP exact查询/认证/四种值/close与TLS/mTLS双JDK17/21已验收；discovery/allattrs/持续轮询及DGC继续实现 |
 | N14 | 故障/权限验证缺口 | coordinator/rebalance、混合错误、远端故障等按具体有限场景补测，不把已有路径称未实现 | 待验收 |
+| N15 | 更多内置TLS私钥算法/属性 | 不以先前RSA/EC白名单代替SDK实际能力；EdDSA/DSA/RSA-PSS及PKCS8属性逐项读入/握手或明确服务端安全策略 | 待实现 |
 
 每项交付必须包含：产品执行路径、正常/错误单元测试、独立互操作或真实集成证据、
 兼容矩阵更新。解析成功、空列表、dry-run、退出码0或 CI 文件存在均不构成完整验收。

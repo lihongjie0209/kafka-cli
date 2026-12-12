@@ -1,4 +1,30 @@
-# Performance date formatting: bounded SimpleDateFormat compatibility
+# Performance date formatting: native locale and complete calendar support
+
+## Current implementation (N08)
+
+The original bounded implementation below has been superseded by the native
+calendar/data engine described in [PERF_LOCALE_DATA.md](PERF_LOCALE_DATA.md).
+Both consumer performance routes now accept `--date-locale` and
+`--date-timezone`; default locale remains explicit US, not the host LANG.
+Gregorian/Julian cutover, BCE, Buddhist/Japanese calendars, localized digits,
+week rules, 1,068 locale tags and 632 timezone IDs are native. Year 10000 and
+the complete signed-long millisecond endpoints no longer depend on chrono's
+representable date range. Unknown timezone IDs fail before connecting.
+
+Executed on the parent integration tree: 24,712 explicit locale/calendar/zone
+oracle cases and the existing 33,280 US/DST cases passed; historical/host-locale
+checks now assert exact equality instead of rejection. Two native CLI tests
+passed with empty PATH, covering four selected locale outputs without a broker
+and pre-connect timezone validation on both performance command routes. Full
+parent library regression was 436 passed / 2 ignored at this checkpoint.
+These are scoped checkpoint results, not the final whole-project completion
+or a claim of a new release/musl build. The data engine's targeted strict
+Clippy checks passed before subsequent auth integration.
+
+## Historical bounded implementation and evidence
+
+The remainder records the earlier implementation and its then-current limits.
+Its rejection boundaries are **not** current product restrictions.
 
 The runtime formatter is Rust (`chrono` plus existing `libc`), with no new
 dependencies, Java invocation, locale library or bundled calendar data. Java is

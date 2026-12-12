@@ -86,6 +86,11 @@ jobs:
           fi
           "${runner[@]}" --version | grep --fixed-strings "kafka $version"
           "${runner[@]}" --help >/dev/null
+          if [[ "${{ matrix.target }}" == "aarch64-unknown-linux-musl" ]]; then
+            bash scripts/test-keystore-offline.sh "$binary" qemu-aarch64-static
+          else
+            bash scripts/test-keystore-offline.sh "$binary"
+          fi
       - name: Verify musl has no dynamic loader or shared dependencies
         if: endsWith(matrix.target, '-musl')
         shell: bash
@@ -105,9 +110,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker run --rm --volume "$PWD/target/${{ matrix.target }}/release/kafka:/usr/local/bin/kafka:ro" \
-            quay.io/centos/centos:7 /bin/sh -ec \
-            'test "$(kafka --version)" = "kafka '"${GITHUB_REF_NAME#v}"'"; kafka --help >/dev/null'
+          docker run --rm --network none \
+            --volume "$PWD/target/${{ matrix.target }}/release/kafka:/usr/local/bin/kafka:ro" \
+            --volume "$PWD:/source:ro" quay.io/centos/centos:7 /bin/bash -ec \
+            'test "$(kafka --version)" = "kafka '"${GITHUB_REF_NAME#v}"'"; kafka --help >/dev/null; bash /source/scripts/test-keystore-offline.sh /usr/local/bin/kafka'
       - name: Create archive
         shell: bash
         run: |

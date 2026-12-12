@@ -95,6 +95,11 @@ jobs:
           fi
           "${runner[@]}" --version | grep --fixed-strings "kafka $version"
           "${runner[@]}" --help >/dev/null
+          if [[ "${{ matrix.target }}" == "aarch64-unknown-linux-musl" ]]; then
+            bash scripts/test-keystore-offline.sh "$binary" qemu-aarch64-static
+          else
+            bash scripts/test-keystore-offline.sh "$binary"
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: kafka-${{ matrix.target }}
@@ -192,6 +197,23 @@ jobs:
             features=(--features bundled)
           fi
           cargo test --locked "${features[@]}" --test kafka_jks_integration -- --ignored --nocapture
+
+  native-calendar-oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.96
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21.0.11"
+      - uses: Swatinem/rust-cache@v2.9.1
+      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake pkg-config
+      - name: Verify frozen native locale/calendar/timezone facts
+        run: cargo test --locked --features bundled --test perf_calendar_java_integration -- --ignored --nocapture
+      - name: Verify native locale options without a JVM helper
+        run: cargo test --locked --features bundled --test perf_locale_cli
 
   kafka-offline-official:
     runs-on: ubuntu-24.04

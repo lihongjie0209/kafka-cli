@@ -19,6 +19,10 @@ This distribution includes or is built from third-party software:
 * java-properties, Copyright its upstream contributors, MIT.
   Unicode surrogate compatibility patch: vendor/java-properties/KAFKA_CLI_PATCH.md.
   License text: vendor/java-properties/LICENSE.
+* Native date locale names and numbering data derived from Unicode CLDR v43
+  through the public JDK 21.0.11 APIs. Copyright 1991-2022 Unicode, Inc.
+  See src/perf_locale_data.LICENSE. Timezone transition facts derive from
+  public-domain IANA tzdb 2026a; no JDK implementation source is included.
 
 Binary archives additionally contain THIRD_PARTY_LICENSES with the resolved
 Cargo dependency license inventory and the license/notice files supplied by

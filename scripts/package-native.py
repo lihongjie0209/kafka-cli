@@ -23,6 +23,7 @@ REQUIRED = (
     "vendor/java-properties/LICENSE", "vendor/java-properties/KAFKA_CLI_PATCH.md",
     "vendor/java-properties/unicode-surrogates.patch", "vendor/krafka/tls-memory.patch",
     "Cargo.toml", "Cargo.lock", "LICENSE", "NOTICE", "src/offline_schemas.json",
+    "src/perf_locale_data.json.gz", "src/perf_locale_data.LICENSE",
     "tests/fixtures/NOTICE.offline", "tests/fixtures/APACHE-2.0.txt",
     "vendor/krafka/Cargo.toml", "vendor/krafka/src/lib.rs",
     "vendor/krafka/KAFKA_CLI_PATCH.md", "vendor/krafka/LICENSE-MIT",
@@ -132,6 +133,13 @@ def licenses(package, features):
     schema.mkdir(parents=True)
     for name in ("NOTICE.offline", "APACHE-2.0.txt"):
         shutil.copyfile(ROOT / "tests/fixtures" / name, schema / name)
+    locale_license = destination / "native-date-data" / "LICENSE"
+    locale_license.parent.mkdir(parents=True)
+    shutil.copyfile(ROOT / "src/perf_locale_data.LICENSE", locale_license)
+    inventory.append({"name": "native-date-data", "version": "CLDR43-tzdb2026a",
+                      "license": "Unicode-DFS-2016 AND LicenseRef-Public-Domain",
+                      "files": [{"path": str(locale_license.relative_to(package)),
+                                 "sha256": digest(locale_license)}]})
     (destination / "inventory.json").write_text(json.dumps({
         "features": features or "default/native", "scope": "normal/build dependency closure, including target-specific edges; dev-only packages excluded",
         "packages": inventory,

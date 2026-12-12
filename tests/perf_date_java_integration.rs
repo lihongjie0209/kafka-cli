@@ -261,8 +261,8 @@ fn perf_date_history_and_locale_boundaries() {
         .single()
         .unwrap()
         .timestamp_millis();
-    // Java can represent these historical dates; this formatter explicitly
-    // rejects mixed-calendar/BCE and pre-1900 regional timezone semantics.
+    // These formerly rejected dates now use native mixed-calendar arithmetic
+    // and the frozen legacy timezone rules rather than OS historical offsets.
     for (zone, rejected) in [
         ("UTC", vec![before_cutover, bce, i64::MIN, i64::MAX]),
         (
@@ -299,7 +299,7 @@ fn perf_date_history_and_locale_boundaries() {
         assert_eq!(java_values.lines().count(), rejected.len());
         assert!(
             java_values.lines().all(|value| value != "ERROR"),
-            "these are valid Java dates, explicitly outside the native scope"
+            "all historical oracle dates are valid"
         );
         let child = Command::new(std::env::current_exe().unwrap())
             .args(["--ignored", "--exact", "perf_date_child"])
@@ -311,13 +311,17 @@ fn perf_date_history_and_locale_boundaries() {
         assert!(child.status.success(), "no panic at zone={zone}");
         let actual: Vec<Option<String>> =
             serde_json::from_slice(&fs::read(&output).unwrap()).unwrap();
-        assert!(
-            actual.iter().all(Option::is_none),
-            "explicit rejection at zone={zone}"
+        let expected = java_values
+            .lines()
+            .map(|value| Some(String::from_utf8(STANDARD.decode(value).unwrap()).unwrap()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            actual, expected,
+            "historical/complete-range parity at zone={zone}"
         );
     }
     assert!(NaiveDate::from_ymd_opt(10000, 1, 1).is_some());
     println!(
-        "PASS historical UTC, four host locales, mixed-calendar/BCE/historical-zone/range rejection boundaries"
+        "PASS historical UTC, four host locales, mixed-calendar/BCE/historical-zone/full-range parity"
     );
 }

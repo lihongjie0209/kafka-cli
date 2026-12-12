@@ -4046,7 +4046,12 @@ fn run_consumer_perf_test(
             "--socket-buffer-size must be greater than 0".into(),
         ));
     }
-    validate_share_date_pattern(&args.date_format)?;
+    let date_format = PerfDateFormat {
+        pattern: &args.date_format,
+        locale: &args.date_locale,
+        timezone: args.date_timezone.as_deref(),
+    };
+    date_format.validate()?;
     let config_path = share_perf_config_path(command_config, args.consumer_config.as_deref())?;
     if args.messages.is_some() {
         println!("Warning: --messages is deprecated. Use --num-records instead.");
@@ -4157,7 +4162,7 @@ fn run_consumer_perf_test(
                     previous,
                     last_report.elapsed(),
                     round_join,
-                    &args.date_format,
+                    date_format,
                 );
             }
             round_join = Duration::ZERO;
@@ -4174,14 +4179,7 @@ fn run_consumer_perf_test(
     let end_ms = Utc::now().timestamp_millis();
     let elapsed = start.elapsed();
     if !args.show_detailed_stats {
-        print_consumer_perf_summary(
-            stats,
-            elapsed,
-            total_join,
-            start_ms,
-            end_ms,
-            &args.date_format,
-        );
+        print_consumer_perf_summary(stats, elapsed, total_join, start_ms, end_ms, date_format);
     }
     if args.print_metrics {
         println!(
@@ -4228,7 +4226,7 @@ fn print_consumer_perf_progress(
     previous: SharePerfStats,
     interval: Duration,
     join: Duration,
-    date_format: &str,
+    date_format: PerfDateFormat<'_>,
 ) {
     let delta = SharePerfStats {
         records: stats.records.saturating_sub(previous.records),
@@ -4257,7 +4255,7 @@ fn print_consumer_perf_summary(
     join: Duration,
     start_ms: i64,
     end_ms: i64,
-    date_format: &str,
+    date_format: PerfDateFormat<'_>,
 ) {
     let (total_mb, mb_per_sec, records_per_sec, _) = share_perf_values(stats, elapsed);
     let (fetch_mb_per_sec, fetch_records_per_sec, fetch_ms) =
@@ -4309,7 +4307,12 @@ async fn share_consumer_perf_test(
             "--socket-buffer-size must be greater than 0".into(),
         ));
     }
-    validate_share_date_pattern(&args.date_format)?;
+    let date_format = PerfDateFormat {
+        pattern: &args.date_format,
+        locale: &args.date_locale,
+        timezone: args.date_timezone.as_deref(),
+    };
+    date_format.validate()?;
     if args.messages.is_some() {
         println!("Warning: --messages is deprecated. Use --num-records instead.");
     }
@@ -4369,7 +4372,7 @@ async fn share_consumer_perf_test(
         timeout_ms: args.timeout,
         reporting_interval_ms: args.reporting_interval,
         detailed: args.show_detailed_stats,
-        date_format: &args.date_format,
+        date_format,
     };
     let stats =
         futures::future::try_join_all(consumers.iter().enumerate().map(|(index, consumer)| {
@@ -4400,7 +4403,7 @@ async fn share_consumer_perf_test(
                 elapsed,
                 start_ms,
                 end_ms,
-                &args.date_format,
+                date_format,
             );
         }
     }
@@ -4420,7 +4423,7 @@ async fn share_consumer_perf_test(
     for consumer in &consumers {
         consumer.commit_sync().await?;
     }
-    print_share_group_stats(total, elapsed, start_ms, end_ms, &args.date_format);
+    print_share_group_stats(total, elapsed, start_ms, end_ms, date_format);
     if let Some(snapshots) = metric_snapshots {
         for (client_id, metrics) in client_ids.iter().zip(snapshots) {
             println!(
@@ -4533,7 +4536,7 @@ struct SharePerfWorkerOptions<'a> {
     timeout_ms: u64,
     reporting_interval_ms: u64,
     detailed: bool,
-    date_format: &'a str,
+    date_format: PerfDateFormat<'a>,
 }
 
 async fn consume_share_perf_records(
@@ -4585,15 +4588,41 @@ fn print_share_perf_header() {
     );
 }
 
+#[cfg(test)]
 fn validate_share_date_pattern(pattern: &str) -> Result<()> {
     crate::perf_date::validate(pattern)
 }
 
-fn format_share_perf_time(timestamp_ms: i64, pattern: &str) -> String {
-    crate::perf_date::format_local(timestamp_ms, pattern).unwrap_or_else(|error| {
-        eprintln!("ERROR: performance date formatting failed: {error}");
-        format!("<date-format-error:{timestamp_ms}>")
-    })
+#[derive(Clone, Copy)]
+struct PerfDateFormat<'a> {
+    pattern: &'a str,
+    locale: &'a str,
+    timezone: Option<&'a str>,
+}
+
+impl<'a> From<&'a str> for PerfDateFormat<'a> {
+    fn from(pattern: &'a str) -> Self {
+        Self {
+            pattern,
+            locale: "en-US",
+            timezone: None,
+        }
+    }
+}
+
+impl PerfDateFormat<'_> {
+    fn validate(self) -> Result<()> {
+        crate::perf_date::format_selected(0, self.pattern, self.locale, self.timezone).map(|_| ())
+    }
+}
+
+fn format_share_perf_time<'a>(timestamp_ms: i64, pattern: impl Into<PerfDateFormat<'a>>) -> String {
+    let format = pattern.into();
+    crate::perf_date::format_selected(timestamp_ms, format.pattern, format.locale, format.timezone)
+        .unwrap_or_else(|error| {
+            eprintln!("ERROR: performance date formatting failed: {error}");
+            format!("<date-format-error:{timestamp_ms}>")
+        })
 }
 
 #[expect(
@@ -4616,7 +4645,7 @@ fn print_share_progress(
     stats: SharePerfStats,
     previous: SharePerfStats,
     interval: Duration,
-    date_format: &str,
+    date_format: PerfDateFormat<'_>,
 ) {
     let end_ms = Utc::now().timestamp_millis();
     let interval_ms = i64::try_from(interval.as_millis()).unwrap_or(i64::MAX);
@@ -4646,7 +4675,7 @@ fn print_share_consumer_stats(
     elapsed: Duration,
     start_ms: i64,
     end_ms: i64,
-    date_format: &str,
+    date_format: PerfDateFormat<'_>,
 ) {
     let (megabytes, mb_per_sec, records_per_sec, fetch_ms) = share_perf_values(stats, elapsed);
     println!(
@@ -4668,7 +4697,7 @@ fn print_share_group_stats(
     elapsed: Duration,
     start_ms: i64,
     end_ms: i64,
-    date_format: &str,
+    date_format: PerfDateFormat<'_>,
 ) {
     let (megabytes, mb_per_sec, records_per_sec, fetch_ms) = share_perf_values(stats, elapsed);
     println!(
@@ -20259,9 +20288,9 @@ mod tests {
     }
 
     #[test]
-    fn invalid_perf_date_range_has_an_explicit_marker_not_a_silent_epoch_fallback() {
+    fn invalid_perf_date_pattern_has_an_explicit_marker_not_a_silent_epoch_fallback() {
         assert_eq!(
-            format_share_perf_time(i64::MAX, "yyyy"),
+            format_share_perf_time(i64::MAX, "Q"),
             format!("<date-format-error:{}>", i64::MAX)
         );
     }

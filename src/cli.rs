@@ -1329,6 +1329,12 @@ pub struct ConsumerPerfTestArgs {
     pub reporting_interval: u64,
     #[arg(long, default_value = "yyyy-MM-dd HH:mm:ss:SSS")]
     pub date_format: String,
+    /// BCP47 locale, including calendar/numbering extensions such as th-TH or ja-JP-u-ca-japanese.
+    #[arg(long, default_value = "en-US")]
+    pub date_locale: String,
+    /// Explicit timezone; defaults to the host timezone without changing process settings.
+    #[arg(long)]
+    pub date_timezone: Option<String>,
     #[arg(long)]
     pub hide_header: bool,
 }
@@ -1458,6 +1464,12 @@ pub struct ShareConsumerPerfTestArgs {
     pub reporting_interval: u64,
     #[arg(long, default_value = "yyyy-MM-dd HH:mm:ss:SSS")]
     pub date_format: String,
+    /// BCP47 locale, including calendar and numbering extensions.
+    #[arg(long, default_value = "en-US")]
+    pub date_locale: String,
+    /// Explicit timezone; defaults to the host timezone.
+    #[arg(long)]
+    pub date_timezone: Option<String>,
     #[arg(long)]
     pub hide_header: bool,
     #[arg(long, default_value_t = 1)]
