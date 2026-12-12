@@ -143,6 +143,10 @@ async def matrix(binary, fixture, port, proxy):
         except BaseException:
             process.kill()
             await process.wait()
+            stderr = await stderr_task
+            diagnostic = json.dumps({"group": group, "mode": mode, "sent_signal": sent_signal,
+                                     "events": events, "stderr": stderr.decode(errors="replace")})
+            sys.stderr.write("Share consumer collection failed: " + diagnostic.replace("share-fixture-password", "[REDACTED]") + "\n")
             raise
         stderr = await stderr_task
         assert b"share-fixture-password" not in stderr, "credential leak"

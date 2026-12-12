@@ -4707,6 +4707,9 @@ async fn run_verifiable_share_loop(
     use crate::share_completion::ShareAckBatch;
 
     let mut renew_indices = BTreeMap::<(String, i32, i64), usize>::new();
+    // Keep the registered listener alive while processing/submitting a batch.
+    // Recreating ctrl_c in each select can lose SIGINT between poll iterations.
+    let mut shutdown = std::pin::pin!(tokio::signal::ctrl_c());
     'consume: while args.max_messages < 0
         || completions.acknowledged() < i64::from(args.max_messages)
     {
@@ -4719,7 +4722,7 @@ async fn run_verifiable_share_loop(
                 ) >= i64::from(args.max_messages))
         {
             tokio::select! {
-                _ = tokio::signal::ctrl_c() => {
+                _ = &mut shutdown => {
                     output::write_json_line(&verifiable_event("shutdown_requested", serde_json::json!({})))?;
                     break;
                 }
@@ -4732,7 +4735,7 @@ async fn run_verifiable_share_loop(
         let records = loop {
             let pending = !completions.is_empty();
             tokio::select! {
-                _ = tokio::signal::ctrl_c() => {
+                _ = &mut shutdown => {
                     output::write_json_line(&verifiable_event("shutdown_requested", serde_json::json!({})))?;
                     break 'consume;
                 }

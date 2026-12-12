@@ -82,3 +82,48 @@ containers, anonymous volumes and the dedicated Docker network are removed.
 - Prefix/host/deny precedence beyond the specific real Group deny case above,
   ACL changes during rebalance, mTLS and older Kafka Share versions remain outside
   this fixture's verified scope.
+
+## Release regression: SIGINT between poll iterations
+
+CI run `48944888577` failed in `shutdown-pending` after Auto/Sync/Async had each
+consumed and confirmed eight real records. A local fresh bundled-glibc build of
+master `ca52f71` reproduced the same 35-second timeout using the unchanged
+completion/ACL matrix. Baseline binary SHA256:
+`deaeb66efcbed80818cc538692d7a844886c9826db5b7faef5550b1a50257474`.
+
+The added failure diagnostic confirmed `sent_signal=true`, eight records
+consumed and eight successful acknowledgements, but no `shutdown_requested` or
+`shutdown_complete`. Baseline log basename: `kafka-release-share-baseline.log`.
+This was not an unavailable broker, failed assertion hidden by a skip, or a
+Docker heap/thread exhaustion claim.
+
+The consumer previously recreated `tokio::signal::ctrl_c()` in each `select!`.
+Dropping that future between poll iterations removes its listener while the OS
+signal handler stays installed; SIGINT arriving during acknowledgement/batch
+processing can therefore be lost. The fix pins one signal future outside the
+consume loop and reuses it in both polling and bounded-completion waits.
+
+The fixture's event/count/unique-offset/authorization/drain assertions and
+35-second deadline remain unchanged. On collection failure it now prints the
+captured events, whether SIGINT was sent, and credential-redacted stderr before
+raising. Product changes are confined to the verifiable Share consume loop;
+authentication, controller routing, acknowledgement results and CI are unchanged.
+
+Fixed-binary regression ran the complete real Docker/frame-proxy/ACL matrix:
+
+```sh
+CARGO_TARGET_DIR=/path/to/isolated/target cargo test --locked --features bundled \
+  --test kafka_share_completion_integration -- --ignored --nocapture
+```
+
+Local result: one integration test passed in 59.90 seconds. Auto/Sync/Async each
+confirmed eight records; `shutdown-pending` exited zero with two callbacks and
+the required acknowledgement after `shutdown_requested`; timeout and all three
+authorization failures retained their expected nonzero exit and event checks.
+Log basename: `kafka-release-share-fixed-regression.log`. Tested binary SHA256:
+`2f8fe9c44dd98b1be69a8f826bd664d2dec71e6894d227c5348e07ab7e2829e4`.
+The fixture's named container was absent after completion. This is local Linux
+glibc evidence, not a remote CI, musl or release result.
+The timing/hash above identify the first passing candidate. The final lint-only
+adjustment uses the equivalent single-line `std::pin::pin!` spelling instead of
+the two-line Tokio pin spelling; the parent runs final combined-tree regressions.
