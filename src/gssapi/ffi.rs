@@ -30,6 +30,21 @@ pub struct Store {
 }
 
 unsafe extern "C" {
+    pub fn kafka_cli_krb5_cache_tgt_times(
+        context: Handle,
+        cache: Handle,
+        principal: *const c_char,
+        now: *mut u32,
+        end: *mut u32,
+        renew_till: *mut u32,
+        renewable: *mut c_int,
+    ) -> i32;
+    pub fn kafka_cli_krb5_renew_cache(
+        context: Handle,
+        source: Handle,
+        fresh: Handle,
+        principal: *const c_char,
+    ) -> i32;
     pub fn gss_unwrap(
         minor: *mut u32,
         context: Handle,

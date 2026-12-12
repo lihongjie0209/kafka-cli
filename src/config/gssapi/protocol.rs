@@ -94,8 +94,11 @@ const fn safe_error(error: crate::gssapi::Error) -> GssapiError {
         Error::Deadline => GssapiError::Deadline,
         Error::WorkerStopped => GssapiError::Unavailable,
         Error::InvalidOffer | Error::NoSupportedLayer => GssapiError::Protocol,
-        Error::InvalidInput | Error::Gss { .. } | Error::Kerberos { .. } => {
-            GssapiError::Authentication
-        }
+        Error::InvalidInput
+        | Error::Gss { .. }
+        | Error::Kerberos { .. }
+        | Error::CacheNotRenewable
+        | Error::RenewalWindowClosed
+        | Error::RenewedTicketExpired => GssapiError::Authentication,
     }
 }

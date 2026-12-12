@@ -13,6 +13,8 @@
 pub mod context;
 #[path = "gssapi/ffi.rs"]
 mod ffi;
+#[path = "gssapi/renew.rs"]
+mod renew;
 
 use std::ffi::{CStr, CString, c_void};
 use std::fmt;
@@ -42,6 +44,9 @@ pub enum Error {
     WorkerStopped,
     InvalidOffer,
     NoSupportedLayer,
+    CacheNotRenewable,
+    RenewalWindowClosed,
+    RenewedTicketExpired,
 }
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -64,6 +69,14 @@ pub struct AcquireRequest {
     source: Source,
     target: Option<CString>,
     reuse: Option<Credentials>,
+    cache_renewal: bool,
+    renew_from: Option<Credentials>,
+    budget: Option<Budget>,
+}
+#[derive(Clone)]
+struct Budget {
+    deadline: Instant,
+    cancel: Arc<AtomicBool>,
 }
 impl fmt::Debug for AcquireRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -91,7 +104,23 @@ impl AcquireRequest {
             source,
             target: None,
             reuse: None,
+            cache_renewal: false,
+            renew_from: None,
+            budget: None,
         })
+    }
+    /// Explicit opt-in, valid ONLY for cache sources (even false is validated).
+    pub fn with_cache_renewal(mut self, enabled: bool) -> Result<Self> {
+        if !matches!(self.source, Source::Cache(_)) {
+            return Err(Error::InvalidInput);
+        }
+        self.cache_renewal = enabled;
+        Ok(self)
+    }
+    fn check_budget(&self) -> Result<()> {
+        self.budget
+            .as_ref()
+            .map_or(Ok(()), |budget| check(budget.deadline, &budget.cancel))
     }
 }
 
@@ -99,10 +128,12 @@ struct MemoryCache {
     context: ffi::Handle,
     cache: ffi::Handle,
     name: CString,
+    access: Mutex<()>,
 }
-// SAFETY: thread-enabled MIT contexts/caches may move between threads. This
-// wrapper exposes no concurrent mutation; after publication only MIT credential
-// operations access this cache, with MIT internal locking, until final Drop.
+// SAFETY: each generation/job owns its private ordinary krb5_context. Direct
+// context operations use access, or exclusive construction/Drop. GSS handles
+// use their OWN MIT contexts; their thread safety does not justify context
+// sharing. Renewal never calls APIs with the old generation's context pointer.
 unsafe impl Send for MemoryCache {}
 unsafe impl Sync for MemoryCache {}
 impl MemoryCache {
@@ -133,47 +164,62 @@ impl MemoryCache {
             context,
             cache,
             name: CString::new(name).map_err(|_| Error::InvalidInput)?,
+            access: Mutex::new(()),
         })
     }
-    fn copy_from(&self, name: &str) -> Result<()> {
+    fn copy_from(&self, name: &str, budget: Option<&Budget>) -> Result<()> {
         let name = CString::new(name).map_err(|_| Error::InvalidInput)?;
-        let mut source = ptr::null_mut();
-        // SAFETY: context and output storage valid; source handle is closed below.
-        krb("cc_resolve", unsafe {
-            ffi::krb5_cc_resolve(self.context, name.as_ptr(), &raw mut source)
-        })?;
-        let mut principal = ptr::null_mut();
-        // SAFETY: live source/cache/context; no source mutation calls are made.
-        let result = unsafe {
-            krb(
-                "cc_principal",
-                ffi::krb5_cc_get_principal(self.context, source, &raw mut principal),
-            )
-            .and_then(|()| {
-                krb(
-                    "cc_initialize_owned",
-                    ffi::krb5_cc_initialize(self.context, self.cache, principal),
-                )
-            })
-            .and_then(|()| {
-                krb(
-                    "cc_copy_creds",
-                    ffi::krb5_cc_copy_creds(self.context, source, self.cache),
-                )
-            })
-        };
-        // SAFETY: MIT principal/handle are released exactly once on every path.
-        unsafe {
-            if !principal.is_null() {
-                ffi::krb5_free_principal(self.context, principal);
-            }
-            ffi::krb5_cc_close(self.context, source);
-        }
+        let guard = self.context_guard(budget)?;
+        let result = copy_named_cache(self.context, self.cache, &name);
+        drop(guard);
         result
     }
 }
+// Caller holds this ordinary context's access guard; native handles remain
+// borrowed until return. This never initializes/stores the source cache.
+fn copy_named_cache(context: ffi::Handle, destination: ffi::Handle, name: &CStr) -> Result<()> {
+    let mut source = ptr::null_mut();
+    // SAFETY: context and output storage valid; source handle is closed below.
+    krb("cc_resolve", unsafe {
+        ffi::krb5_cc_resolve(context, name.as_ptr(), &raw mut source)
+    })?;
+    let mut principal = ptr::null_mut();
+    // SAFETY: live source/cache/context; no source mutation calls are made.
+    let result = unsafe {
+        krb(
+            "cc_principal",
+            ffi::krb5_cc_get_principal(context, source, &raw mut principal),
+        )
+        .and_then(|()| {
+            krb(
+                "cc_initialize_owned",
+                ffi::krb5_cc_initialize(context, destination, principal),
+            )
+        })
+        .and_then(|()| {
+            krb(
+                "cc_copy_creds",
+                ffi::krb5_cc_copy_creds(context, source, destination),
+            )
+        })
+    };
+    // SAFETY: MIT principal/handle are released exactly once on every path.
+    unsafe {
+        if !principal.is_null() {
+            ffi::krb5_free_principal(context, principal);
+        }
+        ffi::krb5_cc_close(context, source);
+    }
+    result
+}
 impl Drop for MemoryCache {
     fn drop(&mut self) {
+        // Exclusive &mut self and no shared Context Arc: there can be no live
+        // context guard or direct API user. get_mut does not wait on a mutex.
+        let _exclusive = self
+            .access
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         // SAFETY: this uniquely owns this cache and context. Generation drops
         // its credential BEFORE this field and no lease can outlive Generation.
         unsafe {
@@ -215,7 +261,7 @@ impl Drop for Name {
 }
 struct Generation {
     credential: Credential,
-    _cache: MemoryCache,
+    cache: MemoryCache,
     lifetime: Duration,
     acquired_at: Instant,
 }
@@ -286,11 +332,26 @@ fn acquire(request: &AcquireRequest) -> Result<Credentials> {
     Ok(credentials)
 }
 
-fn acquire_generation(request: &AcquireRequest) -> Result<Credentials> {
-    let cache = MemoryCache::new()?;
+fn prepare_cache(request: &AcquireRequest) -> Result<MemoryCache> {
+    request.check_budget()?;
+    let mut cache = MemoryCache::new()?;
     if let Source::Cache(name) = &request.source {
-        cache.copy_from(name)?;
+        if request.cache_renewal {
+            let source = request.renew_from.as_ref().map_or_else(
+                || CString::new(name.as_str()).map_err(|_| Error::InvalidInput),
+                |old| Ok(old.0.cache.name.clone()),
+            )?;
+            cache.prepare_renewal(&source, request)?;
+        } else {
+            cache.copy_from(name, request.budget.as_ref())?;
+        }
     }
+    Ok(cache)
+}
+
+fn acquire_generation(request: &AcquireRequest) -> Result<Credentials> {
+    let cache = prepare_cache(request)?;
+    request.check_budget()?;
     let mut principal_type: [u8; 10] = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x12, 0x01, 0x02, 0x02, 0x01];
     let name_type = ffi::Oid {
         length: 10,
@@ -387,7 +448,7 @@ fn acquire_generation(request: &AcquireRequest) -> Result<Credentials> {
     }
     Ok(Credentials(Arc::new(Generation {
         credential,
-        _cache: cache,
+        cache,
         lifetime: Duration::from_secs(u64::from(lifetime)),
         acquired_at: Instant::now(),
     })))
@@ -509,6 +570,10 @@ impl Session {
                     c.0.lifetime.saturating_sub(c.0.acquired_at.elapsed()) > Duration::from_secs(30)
                 })
                 .cloned();
+            if self.template.cache_renewal && request.reuse.is_none() {
+                request.renew_from.clone_from(&cached);
+            }
+            drop(cached);
         }
         let credentials = self.pool.submit(request, deadline, cancel)?.wait()?;
         let lease = credentials.lease();
@@ -586,11 +651,15 @@ impl Acquirer {
     }
     pub fn submit(
         &self,
-        request: AcquireRequest,
+        mut request: AcquireRequest,
         deadline: Instant,
         cancel: Arc<AtomicBool>,
     ) -> Result<Pending> {
         check(deadline, &cancel)?;
+        request.budget = Some(Budget {
+            deadline,
+            cancel: Arc::clone(&cancel),
+        });
         let (sender, result) = mpsc::sync_channel(1);
         let job = Job {
             request,
@@ -873,7 +942,7 @@ mod tests {
         // The REAL owned MIT cache still exercises destruction/lifetime order.
         let credentials = Credentials(Arc::new(Generation {
             credential: Credential(ptr::null_mut()),
-            _cache: MemoryCache::new().unwrap(),
+            cache: MemoryCache::new().unwrap(),
             lifetime: Duration::from_secs(61),
             acquired_at: Instant::now(),
         }));

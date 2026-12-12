@@ -544,7 +544,7 @@ mod tests {
         // ownership, NEVER represents authentication or usable GSS context.
         let credentials = Credentials(Arc::new(Generation {
             credential: Credential(ptr::null_mut()),
-            _cache: MemoryCache::new().unwrap(),
+            cache: MemoryCache::new().unwrap(),
             lifetime: Duration::from_secs(61),
             acquired_at: Instant::now(),
         }));
