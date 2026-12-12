@@ -29,10 +29,10 @@ The DST flag comes from `localtime_r`, not an offset guess: London in 1969 had
 a standard +01:00 offset without DST. Direct `libc` adds no new locked package
 version and no external runtime executable.
 
-Supported fields: `y M d H h K k m s S a E D u Z X z`.
-Unimplemented Java week/era/standalone-month fields fail explicitly. Full JVM
-locale/CLDR names and Gregorian/Julian cutover semantics are outside this
-bounded formatter; it uses English names and chrono's Gregorian calendar.
+Supported fields now include `G y Y M L w W D d F E u H h K k m s S a Z X z`.
+The date-specific follow-up adds Locale.US week/era/standalone-month behavior
+and explicit historical/range rejection; see [PERF_DATE_COMPAT.md](PERF_DATE_COMPAT.md).
+Full JVM locale/CLDR names and arbitrary Java calendars are not claimed.
 Host timezone data can differ from the JDK's bundled tzdb. These are residual
 compatibility differences, not claims that native implementation is impossible.
 

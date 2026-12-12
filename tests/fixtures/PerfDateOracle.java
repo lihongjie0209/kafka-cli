@@ -10,12 +10,12 @@ import java.util.TimeZone;
 
 class PerfDateOracle {
     public static void main(String[] args) throws Exception {
-        Locale.setDefault(Locale.US);
+        Locale.setDefault(args.length > 2 ? Locale.forLanguageTag(args[2]) : Locale.US);
         TimeZone.setDefault(TimeZone.getTimeZone(args[0]));
         for (String line : Files.readAllLines(Path.of(args[1]))) {
             String[] fields = line.split("\t", 2);
             try {
-                String value = new SimpleDateFormat(fields[1]).format(new Date(Long.parseLong(fields[0])));
+                String value = new SimpleDateFormat(fields[1], Locale.US).format(new Date(Long.parseLong(fields[0])));
                 System.out.println(Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8)));
             } catch (IllegalArgumentException error) {
                 System.out.println("ERROR");

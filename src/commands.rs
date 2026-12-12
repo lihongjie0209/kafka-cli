@@ -4445,8 +4445,10 @@ fn validate_share_date_pattern(pattern: &str) -> Result<()> {
 }
 
 fn format_share_perf_time(timestamp_ms: i64, pattern: &str) -> String {
-    crate::perf_date::format_local(timestamp_ms, pattern)
-        .unwrap_or_else(|_| timestamp_ms.to_string())
+    crate::perf_date::format_local(timestamp_ms, pattern).unwrap_or_else(|error| {
+        eprintln!("ERROR: performance date formatting failed: {error}");
+        format!("<date-format-error:{timestamp_ms}>")
+    })
 }
 
 #[expect(
@@ -20032,6 +20034,14 @@ mod tests {
         // Q is not a Java SimpleDateFormat field.
         let err = validate_share_date_pattern("%Q").expect_err("bad");
         assert!(err.to_string().contains("date-format"), "{err}");
+    }
+
+    #[test]
+    fn invalid_perf_date_range_has_an_explicit_marker_not_a_silent_epoch_fallback() {
+        assert_eq!(
+            format_share_perf_time(i64::MAX, "yyyy"),
+            format!("<date-format-error:{}>", i64::MAX)
+        );
     }
 
     #[test]
