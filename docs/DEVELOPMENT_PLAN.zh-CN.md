@@ -24,8 +24,12 @@
 
 ## 已执行验收记录
 
+并行工作区：`dev-auth` 负责鉴权与必要 transport 补丁；`dev-controller` 负责纯 controller 会话；`dev-offline` 负责 storage/dump-log；主分支负责多 broker、发布质量门、合并及交叉回归。由 HERDR 创建独立关联 Worktree，分支提交审查后才合入，工作状态不等于验收通过。
+
 - 三节点 Kafka 4.3.1：RF=3 的 ISR 掉队/恢复与过滤通过，退出清理通过。
 - 三节点 Kafka 4.3.1：RF=2 副本集合从 `[1,2]` 迁移到 `[2,3]` 通过。
 - `verify --preserve-throttles` 保留 topic 限流配置；普通 verify 后 topic 与三个 broker 的限流配置清除，均通过。
 - preferred election 后 leader 为目标副本集合第一项 broker2，ISR 保持 2，通过。
+- RF=2 迁移后生产两条实际记录，从 earliest 执行 replica verification 并报告零 lag，通过；offset/CRC 人为不一致场景仍待验证。
+- 发布新增 readelf INTERP/NEEDED 静态断言与 CentOS7 容器启动检查；仅配置完成，尚未宣称 CI 实测通过。
 - 鉴权阶段已发现：krafka 0.14 的 SCRAM TLS 配置字段为 crate-private，公开 constructor 仅提供 plaintext SCRAM。`from_env` 能创建默认 TLS SCRAM，但不能传入用户 CA/client cert；不得通过修改进程全局环境绕过此限制。需要公开构造接口或项目自有协议传输实现后才能完整交付。
