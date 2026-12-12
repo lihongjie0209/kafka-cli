@@ -96,6 +96,9 @@ and the generated Bison parser's additional permission are supplied as well.
 The full upstream source retains the individual copyright/exception headers.
 No MIT or Cyrus component is relabeled as Apache-2.0 merely because its Rust
 wrapper uses that license.
+Historical MIT SIPB permission headers in util/et and util/ss are separate from
+the aggregate NOTICE. They are mandatory binary inventory entries as well;
+the collector recognizes `*-copyright.h`, not just copyright-name prefixes.
 
 `scripts/package-native.py` requires these source assets and copies complete
 embedded notices into selected binary packages. Its inventory has separate
@@ -165,6 +168,12 @@ along with the exact fresh binary hash above.
 |---|---|
 | source archive, revision f65cceb | `86c558843f17a80859fa9e9133eaa997a66dd6677b452db36493700995bf6b2c` |
 | binary archive, native-gssapi | `ce6ffb723b78b3f8d9645f02403446c6b6e86455952a2ef9ee9d0b132a0af5bd` |
+
+The binary audit above checked the then-enumerated license files. A follow-up
+inspection found that the old collector omitted historical SIPB permission
+headers (always present in the complete source archive). The collector and
+mandatory text checks now explicitly include both headers; the earlier binary
+archive hash is not evidence of this subsequent closure correction.
 
 ## Cross-build plan, not local cross evidence
 

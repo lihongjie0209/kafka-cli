@@ -31,6 +31,8 @@ def main():
                 assert module.digest(path) == entry["sha256"]
         copies = {row["name"]: row for row in inventory["packages"]}
         for name, relative in (("krb5-src", "krb5/NOTICE"),
+                               ("krb5-src", "krb5/src/util/et/mit-sipb-copyright.h"),
+                               ("krb5-src", "krb5/src/util/ss/mit-sipb-copyright.h"),
                                ("sasl2-sys", "sasl2/COPYING")):
             row = copies[name]
             source = ROOT / "vendor" / name / relative

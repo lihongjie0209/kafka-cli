@@ -110,6 +110,7 @@ def licenses(package, features):
             if not path.is_file() or not (
                 license_name.startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE", "COPYRIGHT"))
                 or license_name.endswith(("_LICENSE", "_LICENCE", "_COPYRIGHT"))
+                or license_name.endswith(("-COPYRIGHT.H", "_COPYRIGHT.H"))
             ):
                 continue
             assert path.resolve().is_relative_to(source.resolve()), f"license symlink escapes {name}"
@@ -180,6 +181,8 @@ def gss_license_components(package, inventory):
         ("krb5-src", "MIT Kerberos", "1.22.3",
          "LicenseRef-MIT-Kerberos-NOTICE; documentation CC-BY-SA-3.0",
          ("krb5/NOTICE", "krb5/src/lib/gssapi/LICENSE", "LICENSE-CC-BY-SA-3.0.txt",
+          "krb5/src/util/et/mit-sipb-copyright.h",
+          "krb5/src/util/ss/mit-sipb-copyright.h",
           "LICENSE-GPL-3.0.txt", "NOTICE-BUILD-SUPPORT.txt"),
          "fe90af8441ad9fa9b064b8e53077cefb782a96f8a68276b031dc54af1789ff0b"),
         ("sasl2-sys", "Cyrus SASL", "2.1.28", "LicenseRef-Cyrus-SASL-COPYING; retained subcomponent notices",
