@@ -8,6 +8,7 @@ pub mod dump_log;
 pub mod error;
 mod ffi;
 pub mod output;
+mod share_completion;
 pub mod storage_tool;
 
 use cli::Cli;

@@ -6,15 +6,27 @@ Original MIT / Apache-2.0 licenses retained. All library source is preserved;
 unrelated examples, tests, benches, docs and crate tooling are omitted, and
 their target declarations are removed from the normalized Cargo.toml.
 
-Only functional upstream delta: AuthConfig::with_tls(TlsConfig) in
-src/auth/mod.rs. This consuming builder sets SSL / SASL_SSL and stores the
+Auth delta: AuthConfig::with_tls(TlsConfig) in src/auth/mod.rs.
+This consuming builder sets SSL / SASL_SSL and stores the
 caller's CA and optional client certificate. Existing authentication,
 certificate verification, timeouts and connection pooling remain upstream code.
 The CLI uses it for SCRAM-SHA-256/512 over TLS rather than process environment
 mutation. Kafka lacks SCRAM-PLUS, so the CLI explicitly disables the upstream
 SCRAM channel-binding extension while retaining TLS certificate verification.
 
-Upgrade procedure: replace with a new upstream crate, reapply the single builder
-if still needed, run scripts/test-auth.sh, and remove this patch when an
-upstream public API accepts TLS configuration for SCRAM. Do not edit the Cargo
-registry cache. No runtime environment mutation is used.
+Share delta (all in src/share_consumer/mod.rs):
+
+- Clamp the connection timeout to the request timeout so a bounded request below
+  ten seconds can construct a consumer.
+- Serialize network ShareFetch and ShareAcknowledge session epoch use. Buffered
+  records and heartbeats continue independently, and fetches across brokers in
+  the same round retain upstream concurrency.
+- Protect asynchronously drained acknowledgements with the existing
+  PendingAckGuard, so aborting a task requeues its outstanding acknowledgements.
+- Return permanent topic/group/cluster authorization errors from poll instead
+  of treating them as empty fetches and retrying forever.
+
+Upgrade procedure: replace with a new upstream crate, reapply only missing
+fixes, run scripts/test-auth.sh and scripts/test-share-completion.py. Remove
+individual deltas when upstream supplies equivalent APIs or fixes. Do not edit
+the Cargo registry cache. No runtime environment mutation is used.

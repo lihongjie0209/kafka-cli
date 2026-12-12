@@ -4523,6 +4523,8 @@ async fn verifiable_share_consumer(
         Some(path) => config::load_properties(path)?,
         None => std::collections::HashMap::new(),
     };
+    let completion_timeout =
+        share_duration_property(&properties, "request.timeout.ms")?.unwrap_or(request_timeout);
     let mut builder = ShareConsumer::builder()
         .bootstrap_servers(bootstrap)
         .group_id(&args.group_id)
@@ -4536,9 +4538,7 @@ async fn verifiable_share_consumer(
         } else {
             AcknowledgementMode::Explicit
         })
-        .request_timeout(
-            share_duration_property(&properties, "request.timeout.ms")?.unwrap_or(request_timeout),
-        );
+        .request_timeout(completion_timeout);
     if let Some(auth) = config::protocol_auth(&properties)? {
         builder = builder.auth(auth);
     }
@@ -4548,9 +4548,23 @@ async fn verifiable_share_consumer(
         builder = builder.max_poll_records(max);
     }
     let consumer = builder.build().await?;
-    consumer.subscribe(&[&args.topic]).await?;
-    let result = run_verifiable_share_consumer(&consumer, &args, &pattern, verbose).await;
-    let close_result = consumer.close().await.map_err(Error::from);
+    let result = match consumer.subscribe(&[&args.topic]).await {
+        Ok(()) => {
+            Box::pin(run_verifiable_share_consumer(
+                &consumer,
+                &args,
+                &pattern,
+                verbose,
+                completion_timeout,
+            ))
+            .await
+        }
+        Err(error) => Err(error.into()),
+    };
+    let close_result = consumer
+        .close_with_timeout(completion_timeout)
+        .await
+        .map_err(Error::from);
     drop(consumer);
     output::write_json_line(&verifiable_event(
         "shutdown_complete",
@@ -4564,22 +4578,83 @@ async fn run_verifiable_share_consumer(
     args: &VerifiableShareConsumerArgs,
     pattern: &[ShareAcknowledgeType],
     verbose: bool,
+    completion_timeout: Duration,
 ) -> Result<()> {
-    let mut total_acknowledged = 0_i64;
+    use crate::share_completion::ShareCompletions;
+
+    let mut completions = ShareCompletions::default();
+    let run_result = Box::pin(run_verifiable_share_loop(
+        consumer,
+        args,
+        pattern,
+        verbose,
+        completion_timeout,
+        &mut completions,
+    ))
+    .await;
+    // Each completion has an absolute deadline. Always emit its outcome before close.
+    let mut drain_result = Ok(());
+    while let Some(completion) = completions.next().await {
+        let result = emit_verifiable_share_completion(completion);
+        if drain_result.is_ok() {
+            drain_result = result;
+        }
+    }
+    run_result.and(drain_result)
+}
+
+async fn run_verifiable_share_loop(
+    consumer: &ShareConsumer,
+    args: &VerifiableShareConsumerArgs,
+    pattern: &[ShareAcknowledgeType],
+    verbose: bool,
+    completion_timeout: Duration,
+    completions: &mut crate::share_completion::ShareCompletions,
+) -> Result<()> {
+    use crate::share_completion::ShareAckBatch;
+
     let mut renew_indices = BTreeMap::<(String, i32, i64), usize>::new();
-    while args.max_messages < 0 || total_acknowledged < i64::from(args.max_messages) {
-        let records = tokio::select! {
-            _ = tokio::signal::ctrl_c() => {
-                output::write_json_line(&verifiable_event("shutdown_requested", serde_json::json!({})))?;
-                break;
+    'consume: while args.max_messages < 0
+        || completions.acknowledged() < i64::from(args.max_messages)
+    {
+        // Bound both the callback queue and the outstanding max-messages budget.
+        if completions.is_full()
+            || (!completions.is_empty()
+                && args.max_messages >= 0
+                && completions.acknowledged().saturating_add(
+                    i64::try_from(completions.pending_records()).unwrap_or(i64::MAX),
+                ) >= i64::from(args.max_messages))
+        {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {
+                    output::write_json_line(&verifiable_event("shutdown_requested", serde_json::json!({})))?;
+                    break;
+                }
+                Some(completion) = completions.next() => emit_verifiable_share_completion(completion)?,
             }
-            result = consumer.poll(Duration::from_secs(5)) => result?,
+            continue;
+        }
+        let poll = consumer.poll(Duration::from_secs(5));
+        tokio::pin!(poll);
+        let records = loop {
+            let pending = !completions.is_empty();
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {
+                    output::write_json_line(&verifiable_event("shutdown_requested", serde_json::json!({})))?;
+                    break 'consume;
+                }
+                Some(completion) = completions.next(), if pending => {
+                    emit_verifiable_share_completion(completion)?;
+                    if args.max_messages >= 0 && completions.acknowledged() >= i64::from(args.max_messages) { break 'consume; }
+                }
+                result = &mut poll => break result?,
+            }
         };
         if records.is_empty() {
             continue;
         }
         let mut partitions = BTreeMap::<(String, i32), BTreeSet<i64>>::new();
-        let mut ack_counts = BTreeMap::<String, i64>::new();
+        let mut ack_types = BTreeMap::new();
         for record in &records {
             partitions
                 .entry((record.topic.clone(), record.partition))
@@ -4607,7 +4682,7 @@ async fn run_verifiable_share_consumer(
                 let kind = pattern[index];
                 consumer.acknowledge(record, kind).await?;
                 let name = format!("{kind:?}").to_ascii_uppercase();
-                *ack_counts.entry(name).or_default() += 1;
+                ack_types.insert(key.clone(), name);
                 if kind == ShareAcknowledgeType::Renew {
                     renew_indices.insert(key, (index + 1) % pattern.len());
                 } else {
@@ -4620,39 +4695,27 @@ async fn run_verifiable_share_consumer(
             "records_consumed",
             serde_json::json!({"count": records.len(), "partitions": summaries}),
         ))?;
-        let commit = consumer.commit_sync().await;
-        let success = commit.is_ok();
-        let mut acknowledgement_fields = serde_json::Map::from_iter([
-            (
-                "count".into(),
-                serde_json::Value::from(if success { records.len() } else { 0 }),
-            ),
-            (
-                "partitions".into(),
-                if success {
-                    serde_json::Value::from(summaries)
-                } else {
-                    serde_json::Value::Array(Vec::new())
-                },
-            ),
-            ("success".into(), serde_json::Value::from(success)),
-        ]);
-        if let Err(error) = &commit {
-            acknowledgement_fields.insert("error".into(), error.to_string().into());
+        let batch = ShareAckBatch {
+            partitions,
+            ack_types: (!pattern.is_empty()).then_some(ack_types),
+        };
+        if args.acknowledgement_mode == VerifiableAcknowledgementMode::Sync {
+            let result = consumer.commit_sync_with_timeout(completion_timeout).await;
+            emit_verifiable_share_completion(completions.complete(batch, result))?;
+        } else {
+            // The handle owns an independently spawned broker request. Polling continues;
+            // callbacks are emitted only when the actual request completes.
+            completions.push(consumer.commit_async(), batch, completion_timeout)?;
         }
-        if !pattern.is_empty() && success {
-            acknowledgement_fields
-                .insert("ackTypeCounts".into(), serde_json::to_value(ack_counts)?);
-        }
-        output::write_json_line(&verifiable_event(
-            "offsets_acknowledged",
-            serde_json::Value::Object(acknowledgement_fields),
-        ))?;
-        commit?;
-        total_acknowledged += i64::try_from(records.len())
-            .map_err(|_| Error::Config("too many consumed records".into()))?;
     }
     Ok(())
+}
+
+fn emit_verifiable_share_completion(
+    completion: crate::share_completion::ShareCompletion,
+) -> Result<()> {
+    output::write_json_line(&verifiable_event("offsets_acknowledged", completion.fields))?;
+    completion.result
 }
 
 fn verifiable_partition_summaries(

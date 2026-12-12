@@ -97,6 +97,18 @@ type BrokerPendingAcks = HashMap<BrokerId, HashMap<BrokerAckKey, Vec<PendingAck>
 /// Acks with this sentinel are re-routed using fresh metadata in `poll()`.
 const UNROUTED_BROKER_ID: BrokerId = -2;
 
+fn is_share_authorization_error(error: &KrafkaError) -> bool {
+    matches!(
+        error,
+        KrafkaError::Broker {
+            code: ErrorCode::GroupAuthorizationFailed
+                | ErrorCode::TopicAuthorizationFailed
+                | ErrorCode::ClusterAuthorizationFailed,
+            ..
+        }
+    )
+}
+
 /// Wire value for the KIP-932 "gap" acknowledgement type.
 ///
 /// A gap tells the broker that the client is *not* taking delivery of an offset
@@ -275,6 +287,7 @@ struct ShareAcknowledgeContext {
     metadata: Arc<ClusterMetadata>,
     pool: Arc<ConnectionPool>,
     share_sessions: Arc<tokio::sync::Mutex<ShareSessionCache>>,
+    request_lock: Arc<tokio::sync::Mutex<()>>,
     group_id: String,
     member_id: String,
     current_ack_state_generation: Arc<AtomicU64>,
@@ -505,6 +518,8 @@ struct ShareConsumerInner {
     closed: AtomicBool,
     /// Per-broker share session cache.
     share_sessions: Arc<tokio::sync::Mutex<ShareSessionCache>>,
+    /// Serialize ShareFetch/ShareAcknowledge epoch use; buffered poll stays independent.
+    request_lock: Arc<tokio::sync::Mutex<()>>,
     /// Pending acknowledgements sharded by broker ID.
     ///
     /// Pre-routing at acknowledge time means `poll()` can hand each broker its
@@ -615,6 +630,7 @@ impl ShareConsumer {
     async fn new(config: ShareConsumerConfig) -> Result<Self> {
         let mut pool_config_builder = ConnectionConfig::builder()
             .client_id(&config.client_id)
+            .connect_timeout(config.request_timeout.min(Duration::from_secs(10)))
             .request_timeout(config.request_timeout);
 
         if let Some(ref auth) = config.auth {
@@ -666,6 +682,7 @@ impl ShareConsumer {
             heartbeat_interval_ms: AtomicI32::new(5000),
             closed: AtomicBool::new(false),
             share_sessions: Arc::new(tokio::sync::Mutex::new(ShareSessionCache::new())),
+            request_lock: Arc::new(tokio::sync::Mutex::new(())),
             pending_acks: Arc::new(RwLock::new(HashMap::new())),
             ack_state_generation: Arc::new(AtomicU64::new(0)),
             explicit_flush_retry_required: Arc::new(AtomicBool::new(false)),
@@ -839,6 +856,9 @@ impl ShareConsumer {
             Err(_elapsed) => Some(KrafkaError::timeout("share group heartbeat")),
         };
         if let Some(e) = heartbeat_err {
+            if is_share_authorization_error(&e) {
+                return Err(e);
+            }
             if let KrafkaError::Broker {
                 code: ErrorCode::FencedMemberEpoch,
                 ..
@@ -874,6 +894,9 @@ impl ShareConsumer {
             }
         }
 
+        // Async commits own independent background tasks. A broker session epoch
+        // must not be reused by a simultaneous fetch before its ack completes.
+        let _request_guard = self.0.request_lock.lock().await;
         let assignments = self.0.assignments.read().await.clone();
         if assignments.is_empty() || skip_fetch_due_to_buffer_cap {
             return Ok(Vec::new());
@@ -1111,6 +1134,7 @@ impl ShareConsumer {
         // block `apply_assignment()`'s writer, which in turn blocks the
         // heartbeat path and can get the member evicted from the group.
         let mut all_records: Vec<ConsumerRecord> = Vec::new();
+        let mut authorization_error = None;
         let mut gap_acks: Vec<PendingAck> = Vec::new();
         let topic_names_by_id: HashMap<[u8; 16], String> = {
             let guard = self.0.topic_ids.read().await;
@@ -1130,6 +1154,13 @@ impl ShareConsumer {
                                 ack_batches_by_broker.remove(&broker_id).unwrap_or_default();
 
                             if !response.error_code.is_ok() {
+                                let error = KrafkaError::broker(
+                                    response.error_code,
+                                    "ShareFetch authorization failed",
+                                );
+                                if is_share_authorization_error(&error) {
+                                    authorization_error = Some(error);
+                                }
                                 failed_piggyback_acks.extend(flatten_partition_acks(broker_acks));
                                 warn!(
                                     "ShareFetch to broker {broker_id} returned {:?}: {}",
@@ -1175,6 +1206,13 @@ impl ShareConsumer {
                                     );
 
                                     if !partition_response.error_code.is_ok() {
+                                        let error = KrafkaError::broker(
+                                            partition_response.error_code,
+                                            "ShareFetch partition authorization failed",
+                                        );
+                                        if is_share_authorization_error(&error) {
+                                            authorization_error = Some(error);
+                                        }
                                         failed_piggyback_acks.extend(partition_acks);
                                         warn!(
                                             "ShareFetch error for {topic_name}-{}: {:?}",
@@ -1291,6 +1329,9 @@ impl ShareConsumer {
                             failed_piggyback_acks
                                 .extend(drain_broker_acks(&mut ack_batches_by_broker, broker_id));
                             warn!("ShareFetch to broker {broker_id} failed: {e}");
+                            if is_share_authorization_error(&e) {
+                                authorization_error = Some(e);
+                            }
                         }
                         Err(e) => {
                             failed_piggyback_acks
@@ -1343,6 +1384,9 @@ impl ShareConsumer {
         failed_piggyback_acks.append(&mut gap_acks);
         self.restore_pending_acks(ack_state_generation, failed_piggyback_acks, false)
             .await;
+        if let Some(error) = authorization_error {
+            return Err(error);
+        }
 
         // Split *before* any acknowledgement bookkeeping. Acknowledging a
         // record that is then discarded would consume it permanently without
@@ -1657,8 +1701,20 @@ impl ShareConsumer {
         let metadata = self.0.metadata.clone();
         let pool = self.0.pool.clone();
         let share_sessions = self.0.share_sessions.clone();
+        let request_lock = self.0.request_lock.clone();
         let group_id = self.0.config.group_id.clone();
         let send_ack_state_generation = current_ack_state_generation.clone();
+
+        // Also restore drained acknowledgements if an async task is aborted,
+        // including cancellation before its first poll.
+        let mut guard = PendingAckGuard::new(
+            acks,
+            pending_acks.clone(),
+            current_ack_state_generation.clone(),
+            ack_state_generation,
+            explicit_flush_retry_required.clone(),
+            true,
+        );
 
         ShareCommitHandle::Task(tokio::spawn(async move {
             let restore_acks = |mut acks: Vec<PendingAck>| {
@@ -1682,14 +1738,16 @@ impl ShareConsumer {
                     metadata,
                     pool,
                     share_sessions,
+                    request_lock,
                     group_id,
                     member_id,
                     current_ack_state_generation: send_ack_state_generation,
                     ack_state_generation,
                 },
-                &acks,
+                guard.acks(),
             )
             .await;
+            let _ = guard.disarm();
 
             if let Some(error) = outcome.error {
                 // Only the acks their broker did not accept are re-queued.
@@ -2179,6 +2237,14 @@ impl ShareConsumer {
 
             let response = FindCoordinatorResponse::decode_versioned(version, &mut buf.as_ref())?;
 
+            let error = KrafkaError::broker(
+                response.error_code,
+                "Share coordinator discovery failed",
+            );
+            if is_share_authorization_error(&error) {
+                return Err(error);
+            }
+
             if response.error_code.is_ok() {
                 let coord_id = response.node_id;
                 let coord_addr = format!("{}:{}", response.host, response.port);
@@ -2396,6 +2462,7 @@ impl ShareConsumer {
                 metadata: self.0.metadata.clone(),
                 pool: self.0.pool.clone(),
                 share_sessions: self.0.share_sessions.clone(),
+                request_lock: self.0.request_lock.clone(),
                 group_id: self.0.config.group_id.clone(),
                 member_id,
                 current_ack_state_generation: self.0.ack_state_generation.clone(),
@@ -2414,11 +2481,14 @@ impl ShareConsumer {
             metadata,
             pool,
             share_sessions,
+            request_lock,
             group_id,
             member_id,
             current_ack_state_generation,
             ack_state_generation,
         } = context;
+
+        let _request_guard = request_lock.lock().await;
 
         let mut outcome = ShareAcknowledgeOutcome::default();
 
@@ -3054,6 +3124,7 @@ mod tests {
             heartbeat_interval_ms: AtomicI32::new(3000),
             closed: AtomicBool::new(false),
             share_sessions: Arc::new(tokio::sync::Mutex::new(ShareSessionCache::new())),
+            request_lock: Arc::new(tokio::sync::Mutex::new(())),
             pending_acks: Arc::new(RwLock::new(HashMap::new())),
             ack_state_generation: Arc::new(AtomicU64::new(0)),
             explicit_flush_retry_required: Arc::new(AtomicBool::new(false)),
@@ -3480,6 +3551,7 @@ mod tests {
                 metadata: consumer.0.metadata.clone(),
                 pool: consumer.0.pool.clone(),
                 share_sessions: consumer.0.share_sessions.clone(),
+                request_lock: consumer.0.request_lock.clone(),
                 group_id: consumer.0.config.group_id.clone(),
                 member_id: (**consumer.0.member_id.load()).clone(),
                 current_ack_state_generation: Arc::new(AtomicU64::new(1)),
