@@ -150,6 +150,20 @@ async fn protocol(
     Err(ProbeError::Wire)
 }
 
+fn read_times_if_requested(principal: &str) -> bool {
+    if std::env::args().nth(2).as_deref() != Some("--cache-times") {
+        return false;
+    }
+    let path = std::env::args_os()
+        .nth(3)
+        .expect("owned FILE argument required");
+    if let Err(error) = credential_ffi::print_file_times(std::path::Path::new(&path), principal) {
+        eprintln!("GSS_TIMES_FAILED {error:?}");
+        std::process::exit(1);
+    }
+    true
+}
+
 pub fn main() {
     let path = std::env::args_os()
         .nth(1)
@@ -165,12 +179,23 @@ pub fn main() {
             .copied()
             .expect("required fixture property missing")
     };
+    if read_times_if_requested(get("sasl.kerberos.principal")) {
+        return;
+    }
     let source = values.get("sasl.kerberos.ccache").map_or_else(
         || Source::Keytab(get("sasl.kerberos.keytab").into()),
         |cache| Source::Cache((*cache).into()),
     );
-    let request =
+    let mut request =
         AcquireRequest::new(get("sasl.kerberos.principal"), source).expect("invalid fixture input");
+    if let Some(value) = values.get("sasl.kerberos.ccache.renew") {
+        let enabled = value
+            .parse::<bool>()
+            .expect("invalid fixture renew boolean");
+        request = request
+            .with_cache_renewal(enabled)
+            .expect("invalid fixture renew source");
+    }
     let pool = Arc::new(Acquirer::new(2, 4).expect("worker setup failed"));
     let session = Arc::new(Session::new(request, Arc::clone(&pool)));
     let deadline = Instant::now() + Duration::from_secs(8);

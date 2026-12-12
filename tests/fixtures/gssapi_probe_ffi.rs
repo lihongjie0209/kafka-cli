@@ -31,6 +31,19 @@ struct Store {
     elements: *mut Pair,
 }
 unsafe extern "C" {
+    fn krb5_init_context(context: *mut *mut c_void) -> i32;
+    fn krb5_free_context(context: *mut c_void);
+    fn krb5_cc_resolve(context: *mut c_void, name: *const c_char, cache: *mut *mut c_void) -> i32;
+    fn krb5_cc_close(context: *mut c_void, cache: *mut c_void) -> i32;
+    fn kafka_cli_krb5_cache_tgt_times(
+        context: *mut c_void,
+        cache: *mut c_void,
+        principal: *const c_char,
+        now: *mut u32,
+        end: *mut u32,
+        until: *mut u32,
+        renewable: *mut i32,
+    ) -> i32;
     fn gss_inquire_cred(
         minor: *mut u32,
         cred: *mut c_void,
@@ -58,6 +71,51 @@ unsafe extern "C" {
         stored: *mut *mut c_void,
         actual_usage: *mut i32,
     ) -> u32;
+}
+
+pub fn print_file_times(path: &Path, principal: &str) -> Result<(), Error> {
+    let mut value = b"FILE:".to_vec();
+    value.extend_from_slice(path.as_os_str().as_encoded_bytes());
+    let value = CString::new(value).map_err(|_| Error::InvalidInput)?;
+    let principal = CString::new(principal).map_err(|_| Error::InvalidInput)?;
+    let (mut context, mut cache) = (ptr::null_mut(), ptr::null_mut());
+    let (mut now, mut end, mut until, mut renewable) = (0, 0, 0, 0);
+    // SAFETY: this read-only diagnostic has an exclusive private context on
+    // this one thread; all cache operations and teardown are sequential.
+    let code = unsafe {
+        let mut code = krb5_init_context(&raw mut context);
+        if code == 0 {
+            code = krb5_cc_resolve(context, value.as_ptr(), &raw mut cache);
+        }
+        if code == 0 {
+            code = kafka_cli_krb5_cache_tgt_times(
+                context,
+                cache,
+                principal.as_ptr(),
+                &raw mut now,
+                &raw mut end,
+                &raw mut until,
+                &raw mut renewable,
+            );
+        }
+        if !cache.is_null() {
+            krb5_cc_close(context, cache);
+        }
+        if !context.is_null() {
+            krb5_free_context(context);
+        }
+        code
+    };
+    if code != 0 {
+        return Err(Error::Kerberos {
+            operation: "probe_file_tgt_times",
+            code,
+        });
+    }
+    println!(
+        "GSS_TGT_TIMES {{\"now\":{now},\"end\":{end},\"renew_till\":{until},\"renewable\":{renewable}}}"
+    );
+    Ok(())
 }
 
 pub fn identity_lifetime(lease: &Lease, expected: &str) -> Result<u32, Error> {
