@@ -52,3 +52,12 @@ services:
       NODE_ID: 6
       SASL_PORT: 19692
       INTERNAL_PORT: 19693
+  other-cluster:
+    <<: *controller
+    profiles: [cross-cluster]
+    entrypoint: ["/bin/bash", "/fixture/other-cluster.sh"]
+    volumes: ["./other-cluster.sh:/fixture/other-cluster.sh:ro"]
+    environment:
+      <<: *environment
+      BROKER_PORT: ${WRONG_BROKER_PORT:-19792}
+      CONTROLLER_PORT: ${WRONG_CONTROLLER_PORT:-19793}

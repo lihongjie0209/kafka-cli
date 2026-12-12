@@ -14,7 +14,21 @@ pub(super) async fn execute(
         Command::Features(args) => features(&session, format, &args.action).await,
         Command::Cluster(args) => cluster(&session, format, &args.action).await,
         Command::Configs(args) => configs(&session, format, &args.action).await,
-        Command::Reassign(args) => reassign(&session, timeout, format, &args.action).await,
+        Command::Reassign(args) => {
+            if let Some(broker) = &args.broker_bootstrap_server {
+                Box::pin(controller_brokers::execute(
+                    &session,
+                    broker,
+                    args.broker_command_config.as_deref(),
+                    timeout,
+                    format,
+                    &args.action,
+                ))
+                .await
+            } else {
+                reassign(&session, timeout, format, &args.action).await
+            }
+        }
         Command::Acls(args) => acl_protocol::execute(&session, format, &args.action).await,
         _ => Err(Error::Usage(
             "command does not accept controller bootstrap".into(),
@@ -453,7 +467,7 @@ async fn reassign(
     }
     let (path, cancel, execute) = match action {
         ReassignAction::Execute { reassignment_json_file, additional, disallow_replication_factor_change, throttle, replica_alter_log_dirs_throttle, execute } => {
-            if *disallow_replication_factor_change || throttle.is_some() || replica_alter_log_dirs_throttle.is_some() { return Err(Error::Unsupported("replication-factor checks and broker throttle management require --bootstrap-server".into())); }
+            if *disallow_replication_factor_change || throttle.is_some() || replica_alter_log_dirs_throttle.is_some() { return Err(Error::Unsupported("replication-factor checks and throttle management require explicit --broker-bootstrap-server and optional --broker-command-config".into())); }
             if *execute && !additional {
                 let request = ListPartitionReassignmentsRequest::all();
                 let (_, mut bytes) = session.request(ApiKey::ListPartitionReassignments, 0, 0, |b,_| request.encode_v0(b)).await?;
@@ -464,10 +478,10 @@ async fn reassign(
             (reassignment_json_file, false, *execute)
         }
         ReassignAction::Cancel { reassignment_json_file, preserve_throttles, execute } => {
-            if *execute && !preserve_throttles { return Err(Error::Unsupported("controller cancellation requires --preserve-throttles; broker throttle cleanup requires --bootstrap-server".into())); }
+            if *execute && !preserve_throttles { return Err(Error::Unsupported("controller-only cancellation requires --preserve-throttles; cleanup needs explicit --broker-bootstrap-server".into())); }
             (reassignment_json_file, true, *execute)
         }
-        _ => return Err(Error::Unsupported("reassignment generation and completed-replica verification require broker metadata; use --bootstrap-server".into())),
+        _ => return Err(Error::Unsupported("reassignment generation and verification require explicit --broker-bootstrap-server and optional --broker-command-config; controller topology is never treated as broker topology".into())),
     };
     let plan = read_reassignment(path)?;
     if plan
@@ -476,7 +490,7 @@ async fn reassign(
         .any(|p| p.log_dirs.iter().any(|dir| dir != "any"))
     {
         return Err(Error::Unsupported(
-            "replica log-directory moves require --bootstrap-server".into(),
+            "replica log-directory moves require explicit --broker-bootstrap-server".into(),
         ));
     }
     let command = if cancel {

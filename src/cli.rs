@@ -2090,8 +2090,14 @@ pub struct AclMutationArgs {
 #[derive(Debug, Args)]
 pub struct ReassignArgs {
     /// Connect via a `KRaft` controller listener (routed as the admin bootstrap target).
-    #[arg(long, conflicts_with = "bootstrap_server")]
+    #[arg(long, global = true, conflicts_with = "bootstrap_server")]
     pub bootstrap_controller: Option<String>,
+    /// Explicit broker endpoint for metadata, throttles, RF checks and log-dir APIs.
+    #[arg(long, global = true, requires = "bootstrap_controller")]
+    pub broker_bootstrap_server: Option<String>,
+    /// Separate broker credentials; omitted means plaintext, never controller credentials.
+    #[arg(long, global = true, requires = "broker_bootstrap_server")]
+    pub broker_command_config: Option<PathBuf>,
     #[command(subcommand)]
     pub action: ReassignAction,
 }

@@ -498,6 +498,7 @@ pub async fn execute(cli: Cli) -> Result<()> {
                 timeout,
                 format,
                 &args.action,
+                None,
             ))
             .await
         }
@@ -15160,9 +15161,14 @@ struct ReassignmentStatus {
     complete: bool,
 }
 
+#[path = "controller_brokers.rs"]
+mod controller_brokers;
+#[path = "reassignment_transport.rs"]
+mod reassignment_transport;
+
 #[expect(
     clippy::too_many_lines,
-    reason = "the branches correspond directly to Kafka's reassignment actions"
+    reason = "the branches correspond directly to Kafka reassignment actions"
 )]
 async fn reassign(
     config: &rdkafka::ClientConfig,
@@ -15171,6 +15177,7 @@ async fn reassign(
     timeout: Duration,
     format: OutputFormat,
     action: &ReassignAction,
+    controller: Option<&crate::controller::Session>,
 ) -> Result<()> {
     match action {
         ReassignAction::Generate {
@@ -15187,6 +15194,7 @@ async fn reassign(
                 topics_to_move_json_file,
                 broker_list,
                 *disable_rack_aware,
+                controller,
             )
             .await
         }
@@ -15208,7 +15216,13 @@ async fn reassign(
                 );
             }
             let client = config::protocol_admin(bootstrap, timeout, command_config).await?;
-            let active = client.list_partition_reassignments(None, timeout).await?;
+            let verified_metadata = if controller.is_some() {
+                Some(Box::pin(reassignment_transport::metadata(&client, controller)).await?)
+            } else {
+                None
+            };
+            let active =
+                Box::pin(reassignment_transport::list(&client, controller, timeout)).await?;
             if !additional && reassignment_count(&active) != 0 {
                 return Err(Error::Usage(
                     "cannot execute while a partition reassignment is active; use --additional to add to the existing reassignment"
@@ -15216,23 +15230,47 @@ async fn reassign(
                 ));
             }
             if *disallow_replication_factor_change {
-                reject_replication_factor_changes(config, timeout, &plan)?;
+                if let Some(metadata) = &verified_metadata {
+                    validate_replication_factors(
+                        &plan,
+                        &reassignment_transport::replicas(metadata),
+                    )?;
+                } else {
+                    reject_replication_factor_changes(config, timeout, &plan)?;
+                }
             }
-            apply_reassignment_throttles(
-                config,
-                timeout,
-                &plan,
-                &active,
-                *throttle,
-                *replica_alter_log_dirs_throttle,
-            )?;
-            let result = client
-                .alter_partition_reassignments(reassignment_topics(&plan, false), timeout)
+            if let Some(controller) = controller {
+                Box::pin(reassignment_transport::set_throttles(
+                    &client,
+                    controller,
+                    &plan,
+                    &active,
+                    *throttle,
+                    *replica_alter_log_dirs_throttle,
+                ))
                 .await?;
-            let rows = reassignment_result_rows(&result, "STARTED");
+            } else {
+                apply_reassignment_throttles(
+                    config,
+                    timeout,
+                    &plan,
+                    &active,
+                    *throttle,
+                    *replica_alter_log_dirs_throttle,
+                )?;
+            }
+            let rows = Box::pin(reassignment_transport::alter(
+                &client,
+                controller,
+                reassignment_topics(&plan, false),
+                timeout,
+                "STARTED",
+            ))
+            .await?;
             let failures = rows.iter().filter(|row| row.error.is_some()).count();
             if failures == 0 {
-                let log_dir_rows = alter_reassignment_log_dirs(&client, &plan).await?;
+                let log_dir_rows =
+                    Box::pin(alter_reassignment_log_dirs(&client, &plan, controller)).await?;
                 drop(client);
                 let log_dir_failures = log_dir_rows
                     .iter()
@@ -15270,22 +15308,28 @@ async fn reassign(
                 );
             }
             let client = config::protocol_admin(bootstrap, timeout, command_config).await?;
-            let result = client
-                .alter_partition_reassignments(reassignment_topics(&plan, true), timeout)
-                .await?;
-            let brokers = client
-                .describe_cluster()
+            let brokers = Box::pin(reassignment_transport::metadata(&client, controller))
                 .await?
                 .brokers
                 .into_iter()
-                .map(|broker| broker.broker_id)
+                .map(|broker| broker.node_id)
                 .collect::<BTreeSet<_>>();
+            let rows = Box::pin(reassignment_transport::alter(
+                &client,
+                controller,
+                reassignment_topics(&plan, true),
+                timeout,
+                "CANCELLED",
+            ))
+            .await?;
             drop(client);
-            let rows = reassignment_result_rows(&result, "CANCELLED");
             let failures = rows.iter().filter(|row| row.error.is_some()).count();
             if failures == 0 {
                 if !preserve_throttles {
-                    clear_reassignment_throttles(config, timeout, &plan, &brokers)?;
+                    reassignment_transport::clear_throttles(
+                        controller, config, timeout, &plan, &brokers,
+                    )
+                    .await?;
                 }
                 write_reassignment_mutation_rows(format, "reassign.cancel", &plan, "CANCELLED")
             } else {
@@ -15302,20 +15346,37 @@ async fn reassign(
         } => {
             let plan = read_reassignment(reassignment_json_file)?;
             let client = config::protocol_admin(bootstrap, timeout, command_config).await?;
-            let running = client.list_partition_reassignments(None, timeout).await?;
-            let log_dirs_ongoing = reassignment_log_dirs_ongoing(&client, &plan).await?;
-            let brokers = client
-                .describe_cluster()
-                .await?
+            let running =
+                Box::pin(reassignment_transport::list(&client, controller, timeout)).await?;
+            let log_dirs_ongoing =
+                Box::pin(reassignment_log_dirs_ongoing(&client, &plan, controller)).await?;
+            let metadata = Box::pin(reassignment_transport::metadata(&client, controller)).await?;
+            let current = if controller.is_some() {
+                reassignment_transport::replicas(&metadata)
+            } else {
+                current_replicas(config, timeout, &plan)?
+            };
+            let brokers = metadata
                 .brokers
                 .into_iter()
-                .map(|broker| broker.broker_id)
+                .map(|broker| broker.node_id)
                 .collect::<BTreeSet<_>>();
             drop(client);
-            let current = current_replicas(config, timeout, &plan)?;
-            let statuses = reassignment_statuses(&plan, &running, &current);
-            if reassignment_count(&running) == 0 && !log_dirs_ongoing && !preserve_throttles {
-                clear_reassignment_throttles(config, timeout, &plan, &brokers)?;
+            let mut statuses = reassignment_statuses(&plan, &running, &current);
+            if log_dirs_ongoing {
+                for status in &mut statuses {
+                    status.complete = false;
+                }
+            }
+            if reassignment_count(&running) == 0
+                && !log_dirs_ongoing
+                && statuses.iter().all(|s| s.complete)
+                && !preserve_throttles
+            {
+                reassignment_transport::clear_throttles(
+                    controller, config, timeout, &plan, &brokers,
+                )
+                .await?;
             }
             output::write_value(format, "reassign.verify", &statuses, |rows| {
                 reassignment_table(rows)
@@ -15323,7 +15384,8 @@ async fn reassign(
         }
         ReassignAction::List => {
             let client = config::protocol_admin(bootstrap, timeout, command_config).await?;
-            let running = client.list_partition_reassignments(None, timeout).await?;
+            let running =
+                Box::pin(reassignment_transport::list(&client, controller, timeout)).await?;
             drop(client);
             let statuses = running
                 .into_iter()
@@ -15348,7 +15410,7 @@ async fn reassign(
     }
 }
 
-fn reassignment_count(running: &[krafka::admin::PartitionReassignmentInfo]) -> usize {
+fn reassignment_count(running: &[krafka::protocol::OngoingTopicReassignment]) -> usize {
     running.iter().map(|topic| topic.partitions.len()).sum()
 }
 
@@ -15411,7 +15473,7 @@ type ReassignmentMoveMap = BTreeMap<(String, i32), PartitionMove>;
 
 fn reassignment_move_map(
     plan: &ReassignmentFile,
-    running: &[krafka::admin::PartitionReassignmentInfo],
+    running: &[krafka::protocol::OngoingTopicReassignment],
     current: &BTreeMap<(String, i32), Vec<i32>>,
 ) -> Result<ReassignmentMoveMap> {
     let mut moves = ReassignmentMoveMap::new();
@@ -15479,7 +15541,7 @@ fn apply_reassignment_throttles(
     config: &rdkafka::ClientConfig,
     timeout: Duration,
     plan: &ReassignmentFile,
-    running: &[krafka::admin::PartitionReassignmentInfo],
+    running: &[krafka::protocol::OngoingTopicReassignment],
     inter_broker: Option<u64>,
     log_dirs: Option<u64>,
 ) -> Result<()> {
@@ -15560,6 +15622,7 @@ fn apply_reassignment_throttles(
 async fn reassignment_log_dirs_ongoing(
     client: &krafka::admin::AdminClient,
     plan: &ReassignmentFile,
+    controller: Option<&crate::controller::Session>,
 ) -> Result<bool> {
     let targets = plan
         .partitions
@@ -15570,11 +15633,22 @@ async fn reassignment_log_dirs_ongoing(
                 .iter()
                 .zip(&partition.log_dirs)
                 .filter(|(_, directory)| directory.as_str() != "any")
-                .map(|(broker, _)| (partition.topic.as_str(), partition.partition, *broker))
+                .map(|(broker, directory)| {
+                    (
+                        (partition.topic.as_str(), partition.partition, *broker),
+                        directory.as_str(),
+                    )
+                })
         })
-        .collect::<BTreeSet<_>>();
+        .collect::<BTreeMap<_, _>>();
     if targets.is_empty() {
         return Ok(false);
+    }
+    if let Some(controller) = controller {
+        return Box::pin(reassignment_transport::log_dirs_pending(
+            client, controller, &targets,
+        ))
+        .await;
     }
     let topics = reassignment_filters(plan)
         .into_iter()
@@ -15583,22 +15657,28 @@ async fn reassignment_log_dirs_ongoing(
             partitions: topic.partition_indexes,
         })
         .collect();
-    Ok(client
-        .describe_log_dirs(Some(topics))
-        .await?
-        .iter()
-        .any(|directory| {
-            directory.topics.iter().any(|topic| {
-                topic.partitions.iter().any(|partition| {
-                    partition.is_future_key
-                        && targets.contains(&(
-                            topic.name.as_str(),
-                            partition.partition_index,
-                            directory.broker_id,
-                        ))
-                })
-            })
-        }))
+    let directories = client.describe_log_dirs(Some(topics)).await?;
+    let mut achieved = BTreeSet::new();
+    let mut ongoing = false;
+    for directory in &directories {
+        for topic in &directory.topics {
+            for partition in &topic.partitions {
+                let key = (
+                    topic.name.as_str(),
+                    partition.partition_index,
+                    directory.broker_id,
+                );
+                if let Some(expected) = targets.get(&key) {
+                    if partition.is_future_key {
+                        ongoing = true;
+                    } else if directory.error.is_none() && directory.log_dir == *expected {
+                        achieved.insert(key);
+                    }
+                }
+            }
+        }
+    }
+    Ok(ongoing || achieved.len() != targets.len())
 }
 
 fn clear_reassignment_throttles(
@@ -15718,24 +15798,36 @@ fn broker_log_dir_plan(plan: &ReassignmentFile) -> BrokerLogDirPlan {
 async fn alter_reassignment_log_dirs(
     client: &krafka::admin::AdminClient,
     plan: &ReassignmentFile,
+    controller: Option<&crate::controller::Session>,
 ) -> Result<Vec<MutationRow>> {
     let moves = broker_log_dir_plan(plan);
     if moves.is_empty() {
         return Ok(Vec::new());
     }
-    let cluster = client.describe_cluster().await?;
+    let cluster = Box::pin(reassignment_transport::metadata(client, controller)).await?;
     let mut rows = Vec::new();
     for (broker_id, directories) in moves {
         let broker = cluster
             .brokers
             .iter()
-            .find(|broker| broker.broker_id == broker_id)
+            .find(|broker| broker.node_id == broker_id)
             .ok_or_else(|| Error::Usage(format!("broker {broker_id} was not described")))?;
-        let address = format!("{}:{}", broker.host, broker.port);
+        let address = if broker.host.contains(':') {
+            format!("[{}]:{}", broker.host, broker.port)
+        } else {
+            format!("{}:{}", broker.host, broker.port)
+        };
         let connection = client
             .pool()
             .get_connection_by_id(broker_id, &address)
             .await?;
+        if let Some(controller) = controller {
+            Box::pin(reassignment_transport::check_connection(
+                &connection,
+                controller,
+            ))
+            .await?;
+        }
         let directory_count = i32::try_from(directories.len())
             .map_err(|_| Error::Usage("too many replica log directories".into()))?;
         let mut response = connection
@@ -15874,7 +15966,7 @@ fn reassignment_filters(plan: &ReassignmentFile) -> Vec<ListPartitionReassignmen
 
 fn reassignment_statuses(
     plan: &ReassignmentFile,
-    running: &[krafka::admin::PartitionReassignmentInfo],
+    running: &[krafka::protocol::OngoingTopicReassignment],
     current: &BTreeMap<(String, i32), Vec<i32>>,
 ) -> Vec<ReassignmentStatus> {
     plan.partitions
@@ -15982,6 +16074,7 @@ async fn generate_reassignment(
     path: &Path,
     broker_list: &str,
     disable_rack_aware: bool,
+    controller: Option<&crate::controller::Session>,
 ) -> Result<()> {
     let input: TopicsToMoveFile = serde_json::from_reader(std::fs::File::open(path)?)?;
     let brokers = parse_partitions(Some(broker_list))?
@@ -16004,27 +16097,27 @@ async fn generate_reassignment(
             "topics-to-move JSON contains duplicate topics".into(),
         ));
     }
-    let metadata = base_consumer(config)?.fetch_metadata(None, timeout)?;
+    let _ = config;
+    let protocol = config::protocol_admin(bootstrap, timeout, command_config).await?;
+    let metadata = Box::pin(reassignment_transport::metadata(&protocol, controller)).await?;
+    drop(protocol);
     let known_brokers = metadata
-        .brokers()
+        .brokers
         .iter()
-        .map(rdkafka::metadata::MetadataBroker::id)
+        .map(|b| b.node_id)
         .collect::<Vec<_>>();
     if let Some(unknown) = brokers.iter().find(|id| !known_brokers.contains(id)) {
         return Err(Error::Usage(format!(
             "broker {unknown} is not in cluster metadata"
         )));
     }
-    let protocol = config::protocol_admin(bootstrap, timeout, command_config).await?;
-    let cluster = protocol.describe_cluster().await?;
-    drop(protocol);
     let broker_racks = brokers
         .iter()
         .map(|broker_id| {
-            cluster
+            metadata
                 .brokers
                 .iter()
-                .find(|broker| broker.broker_id == *broker_id)
+                .find(|broker| broker.node_id == *broker_id)
                 .map(|broker| {
                     (
                         *broker_id,
@@ -16046,20 +16139,23 @@ async fn generate_reassignment(
     let mut partitions = Vec::new();
     for selected in &input.topics {
         let topic = metadata
-            .topics()
+            .topics
             .iter()
-            .find(|topic| topic.name() == selected.topic)
+            .find(|topic| topic.name.as_deref() == Some(selected.topic.as_str()))
             .ok_or_else(|| Error::Usage(format!("topic {} not found", selected.topic)))?;
+        if !topic.error_code.is_ok() {
+            return Err(Error::Krafka(krafka::KrafkaError::broker(
+                topic.error_code,
+                format!("cannot describe topic {}", selected.topic),
+            )));
+        }
         let replication_factor = topic
-            .partitions()
+            .partitions
             .first()
-            .map_or(0, |partition| partition.replicas().len());
-        let assignments = striped_replica_assignment(
-            &broker_racks,
-            topic.partitions().len(),
-            replication_factor,
-        )?;
-        for (partition, replicas) in topic.partitions().iter().zip(assignments) {
+            .map_or(0, |partition| partition.replica_nodes.len());
+        let assignments =
+            striped_replica_assignment(&broker_racks, topic.partitions.len(), replication_factor)?;
+        for (partition, replicas) in topic.partitions.iter().zip(assignments) {
             if replication_factor > brokers.len() {
                 return Err(Error::Usage(format!(
                     "topic {} requires {replication_factor} distinct brokers, but only {} were supplied",
@@ -16069,7 +16165,7 @@ async fn generate_reassignment(
             }
             partitions.push(ReassignmentPartition {
                 topic: selected.topic.clone(),
-                partition: partition.id(),
+                partition: partition.partition_index,
                 log_dirs: vec!["any".into(); replicas.len()],
                 replicas,
             });

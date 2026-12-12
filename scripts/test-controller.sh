@@ -9,8 +9,8 @@ compose=(docker compose --project-name "$project" --file "$root/tests/fixtures/k
 fixture_dir=$(mktemp -d)
 cleanup() {
     result=$?
-    if [[ "$result" -ne 0 ]]; then "${compose[@]}" --profile auth logs --no-color >&2; fi
-    "${compose[@]}" --profile auth down --volumes --remove-orphans
+    if [[ "$result" -ne 0 ]]; then "${compose[@]}" --profile auth --profile cross-cluster logs --no-color >&2; fi
+    "${compose[@]}" --profile auth --profile cross-cluster down --volumes --remove-orphans
     rm -rf -- "$fixture_dir"
     exit "$result"
 }
@@ -119,9 +119,23 @@ for mechanism in SCRAM-SHA-256 SCRAM-SHA-512; do
             sleep 2
         done
         [[ "$brokers_ready" == true ]]
+        hybrid() {
+            cli reassign --bootstrap-controller 127.0.0.1:19193,127.0.0.1:19293,127.0.0.1:19393 --broker-bootstrap-server 127.0.0.1:19592 --broker-command-config "$fixture_dir/auth.properties" "$@"
+        }
+        broker_cli() { cli --bootstrap-server 127.0.0.1:19592 --command-config "$fixture_dir/auth.properties" "$@"; }
         cli --bootstrap-server 127.0.0.1:19592 --command-config "$fixture_dir/auth.properties" topics create --topic controller-move --replica-assignment '5'
+        printf '%s\n' '{"version":1,"topics":[{"topic":"controller-move"}]}' > "$fixture_dir/topics.json"
+        hybrid generate --topics-to-move-json-file "$fixture_dir/topics.json" --broker-list 5,6 | jq -e '.data.partitions | length == 1 and all(.[]; (.replicas | length) == 1 and all(.replicas[]; . == 5 or . == 6))'
+        printf '%s\n' '{"version":1,"partitions":[{"topic":"controller-move","partition":0,"replicas":[5,6]}]}' > "$fixture_dir/rf.json"
+        status=0
+        hybrid execute --reassignment-json-file "$fixture_dir/rf.json" --disallow-replication-factor-change --throttle 1048576 --execute > "$fixture_dir/rf.out" 2> "$fixture_dir/rf.err" || status=$?
+        ((status != 0))
+        rg -qi 'replication.factor' "$fixture_dir/rf.err"
+        broker_cli topics describe --topic controller-move | jq -e '.data | length == 1 and all(.[]; .replicas == [5])'
+        broker_cli configs describe --entity-type brokers --entity-name 5 | jq -e 'all(.data[]; .name != "leader.replication.throttled.rate")'
+        echo 'Supplemental broker generate and RF refusal passed before mutation.'
         printf '%s\n' '{"version":1,"partitions":[{"topic":"controller-move","partition":0,"replicas":[6]}]}' > "$fixture_dir/reassign.json"
-        cli reassign --bootstrap-controller 127.0.0.1:19393 execute --reassignment-json-file "$fixture_dir/reassign.json" --execute
+        hybrid execute --reassignment-json-file "$fixture_dir/reassign.json" --disallow-replication-factor-change --throttle 1048576 --execute
         migrated=false
         for ((attempt=0; attempt<60; attempt++)); do
             if cli --bootstrap-server 127.0.0.1:19592 --command-config "$fixture_dir/auth.properties" topics describe --topic controller-move | jq -e '.data | length == 1 and all(.[]; .replicas == [6] and .isr == [6])' >/dev/null; then
@@ -131,14 +145,117 @@ for mechanism in SCRAM-SHA-256 SCRAM-SHA-512; do
             sleep 2
         done
         [[ "$migrated" == true ]]
+        hybrid verify --reassignment-json-file "$fixture_dir/reassign.json" --preserve-throttles | jq -e 'all(.data[]; .complete and .replicas == [6])'
+        broker_cli configs describe --entity-type topics --entity-name controller-move | jq -e 'any(.data[]; .name == "leader.replication.throttled.replicas")'
+        hybrid verify --reassignment-json-file "$fixture_dir/reassign.json" | jq -e 'all(.data[]; .complete)'
+        broker_cli configs describe --entity-type topics --entity-name controller-move | jq -e 'all(.data[]; (.name | contains("replication.throttled")) | not)'
+        for broker_id in 5 6; do broker_cli configs describe --entity-type brokers --entity-name "$broker_id" | jq -e 'all(.data[]; (.name | contains("replication.throttled.rate")) | not)'; done
+        echo 'Supplemental broker verify completed actual migration and preserved/cleared real throttles.'
+        printf '%s\n' '{"version":1,"partitions":[{"topic":"controller-move","partition":0,"replicas":[6],"log_dirs":["/not-a-kafka-log-dir"]}]}' > "$fixture_dir/invalid-logdir.json"
+        status=0
+        hybrid execute --reassignment-json-file "$fixture_dir/invalid-logdir.json" --execute > "$fixture_dir/invalid-logdir.out" 2> "$fixture_dir/invalid-logdir.err" || status=$?
+        ((status != 0))
+        rg -q 'Kafka error code 57' "$fixture_dir/invalid-logdir.out"
+        hybrid verify --reassignment-json-file "$fixture_dir/invalid-logdir.json" | jq -e 'all(.data[]; .complete == false)'
+        python3 - <<'PY' | broker_cli produce --topic controller-move > /dev/null
+import sys
+for _ in range(128):
+    sys.stdout.write('x' * 65536 + '\n')
+PY
+        current_dir=$("${compose[@]}" exec -T broker6 /bin/bash -ec 'if [[ -d /tmp/broker-data/controller-move-0 ]]; then echo /tmp/broker-data; else echo /tmp/broker-extra; fi')
+        target_dir=/tmp/broker-extra
+        [[ "$current_dir" != /tmp/broker-extra ]] || target_dir=/tmp/broker-data
+        printf '{"version":1,"partitions":[{"topic":"controller-move","partition":0,"replicas":[6],"log_dirs":["%s"]}]}\n' "$target_dir" > "$fixture_dir/logdir.json"
+        hybrid verify --reassignment-json-file "$fixture_dir/logdir.json" --preserve-throttles | jq -e 'all(.data[]; .complete == false)'
+        hybrid execute --reassignment-json-file "$fixture_dir/logdir.json" --replica-alter-log-dirs-throttle 1 --execute
+        future_seen=false
+        for ((attempt=0; attempt<30; attempt++)); do
+            if broker_cli log-dirs --broker-list 6 --topic-list controller-move | jq -e 'any(.data[]; .is_future)' >/dev/null; then future_seen=true; break; fi
+            sleep 1
+        done
+        [[ "$future_seen" == true ]]
+        hybrid verify --reassignment-json-file "$fixture_dir/logdir.json" | jq -e 'all(.data[]; .complete == false)'
+        broker_cli configs describe --entity-type brokers --entity-name 6 | jq -e 'any(.data[]; .name == "replica.alter.log.dirs.io.max.bytes.per.second" and .value == "1")'
+        hybrid execute --reassignment-json-file "$fixture_dir/logdir.json" --additional --replica-alter-log-dirs-throttle 104857600 --execute
+        moved_dir=false
+        for ((attempt=0; attempt<60; attempt++)); do
+            if hybrid verify --reassignment-json-file "$fixture_dir/logdir.json" --preserve-throttles | jq -e 'all(.data[]; .complete)' >/dev/null; then moved_dir=true; break; fi
+            sleep 1
+        done
+        [[ "$moved_dir" == true ]]
+        "${compose[@]}" exec -T broker6 test -d "$target_dir/controller-move-0"
+        hybrid verify --reassignment-json-file "$fixture_dir/logdir.json" | jq -e 'all(.data[]; .complete)'
+        broker_cli configs describe --entity-type brokers --entity-name 6 | jq -e 'all(.data[]; .name != "replica.alter.log.dirs.io.max.bytes.per.second")'
+        echo "Supplemental broker log-dir move $current_dir -> $target_dir and throttle cleanup passed."
+        read -r WRONG_BROKER_PORT WRONG_CONTROLLER_PORT < <(python3 - <<'PY'
+import socket
+sockets = [socket.socket() for _ in range(2)]
+for sock in sockets: sock.bind(('127.0.0.1', 0))
+print(*(sock.getsockname()[1] for sock in sockets))
+PY
+)
+        export WRONG_BROKER_PORT WRONG_CONTROLLER_PORT
+        "${compose[@]}" --profile cross-cluster up --detach other-cluster
+        wrong_cli() { cli --bootstrap-server "127.0.0.1:$WRONG_BROKER_PORT" "$@"; }
+        wrong_ready=false
+        for ((attempt=0; attempt<60; attempt++)); do
+            if wrong_cli topics list > /dev/null 2>&1; then wrong_ready=true; break; fi
+            sleep 1
+        done
+        [[ "$wrong_ready" == true ]]
+        wrong_cli topics create --topic controller-move --replica-assignment 7 >/dev/null
+        wrong_cli configs alter --entity-type brokers --entity-name 7 --add-config leader.replication.throttled.rate=1048576 --execute
+        wrong_cli configs alter --entity-type topics --entity-name controller-move --add-config 'leader.replication.throttled.replicas=0:7' --execute
+        # Preserve a real in-flight migration in the controller cluster while
+        # each mismatched broker request is refused before any mutation.
+        broker_cli topics create --topic cross-active --replica-assignment 5
+        printf '%s\n' '{"version":1,"partitions":[{"topic":"cross-active","partition":0,"replicas":[6]}]}' > "$fixture_dir/cross-active.json"
+        broker_cli configs alter --entity-type brokers --entity-name 5 --add-config leader.replication.throttled.rate=4096 --execute
+        broker_cli configs alter --entity-type topics --entity-name controller-move --add-config 'leader.replication.throttled.replicas=0:6' --execute
+        "${compose[@]}" pause broker6
+        cli reassign --bootstrap-controller 127.0.0.1:19293 execute --reassignment-json-file "$fixture_dir/cross-active.json" --execute
+        cli reassign --bootstrap-controller 127.0.0.1:19293 list | jq -S '.data' > "$fixture_dir/controller-active.before"
+        jq -e 'any(.[]; .topic == "cross-active" and (.adding_replicas | index(6)) != null)' "$fixture_dir/controller-active.before"
+        wrong_cli reassign list | jq -S '.data' > "$fixture_dir/broker-active.before"
+        printf '%s\n' '{"version":1,"partitions":[{"topic":"controller-move","partition":0,"replicas":[5]}]}' > "$fixture_dir/reverse.json"
+        for action in generate execute verify cancel; do
+            args=(--reassignment-json-file "$fixture_dir/reverse.json")
+            case "$action" in
+                generate) args=(--topics-to-move-json-file "$fixture_dir/topics.json" --broker-list 7);;
+                execute) args+=(--throttle 512 --execute);;
+                cancel) args+=(--execute);;
+            esac
+            status=0
+            cli reassign --bootstrap-controller 127.0.0.1:19393 --broker-bootstrap-server "127.0.0.1:$WRONG_BROKER_PORT" "$action" "${args[@]}" > "$fixture_dir/cross.out" 2> "$fixture_dir/cross.err" || status=$?
+            ((status != 0))
+            rg -q 'different Kafka clusters' "$fixture_dir/cross.err"
+            hybrid verify --reassignment-json-file "$fixture_dir/reassign.json" --preserve-throttles | jq -e '.data | length == 1 and all(.[]; .replicas == [6] and .complete)'
+            cli reassign --bootstrap-controller 127.0.0.1:19293 list | jq -S '.data' > "$fixture_dir/controller-active.after"
+            cmp "$fixture_dir/controller-active.before" "$fixture_dir/controller-active.after"
+            wrong_cli reassign list | jq -S '.data' > "$fixture_dir/broker-active.after"
+            cmp "$fixture_dir/broker-active.before" "$fixture_dir/broker-active.after"
+            broker_cli configs describe --entity-type brokers --entity-name 5 | jq -e 'any(.data[]; .name == "leader.replication.throttled.rate" and .value == "4096")'
+            cli configs --bootstrap-controller 127.0.0.1:19293 describe --entity-type topics --entity-name controller-move | jq -e 'any(.data[]; .name == "leader.replication.throttled.replicas" and .value == "0:6")'
+            wrong_cli topics describe --topic controller-move | jq -e '.data | length == 1 and all(.[]; .replicas == [7] and .isr == [7])'
+            wrong_cli configs describe --entity-type brokers --entity-name 7 | jq -e 'any(.data[]; .name == "leader.replication.throttled.rate" and .value == "1048576")'
+            wrong_cli configs describe --entity-type topics --entity-name controller-move | jq -e 'any(.data[]; .name == "leader.replication.throttled.replicas" and .value == "0:7")'
+            echo "Cross-cluster $action refused before mutation; both replica sets and wrong-cluster throttle sentinels unchanged."
+        done
+        cli reassign --bootstrap-controller 127.0.0.1:19293 cancel --reassignment-json-file "$fixture_dir/cross-active.json" --preserve-throttles --execute
+        "${compose[@]}" unpause broker6
+        "${compose[@]}" --profile cross-cluster stop other-cluster
         cli reassign --bootstrap-controller 127.0.0.1:19193 list | jq -e '.data == []'
         echo 'Controller-routed reassignment moved a real partition from broker5 to broker6.'
         cli --bootstrap-server 127.0.0.1:19592 --command-config "$fixture_dir/auth.properties" topics create --topic controller-cancel --replica-assignment '5'
-        "${compose[@]}" stop broker6
+        for broker_id in 5 6; do broker_cli configs alter --entity-type brokers --entity-name "$broker_id" --add-config 'leader.replication.throttled.rate=1048576,background.threads=17' --execute; done
+        broker_cli configs alter --entity-type topics --entity-name controller-cancel --add-config 'leader.replication.throttled.replicas=0:5,retention.ms=1234567' --execute
+        "${compose[@]}" pause broker6
         printf '%s\n' '{"version":1,"partitions":[{"topic":"controller-cancel","partition":0,"replicas":[6]}]}' > "$fixture_dir/cancel.json"
-        cli reassign --bootstrap-controller 127.0.0.1:19393 execute --reassignment-json-file "$fixture_dir/cancel.json" --execute
+        hybrid execute --reassignment-json-file "$fixture_dir/cancel.json" --disallow-replication-factor-change --execute
         cli reassign --bootstrap-controller 127.0.0.1:19293 list | jq -e 'any(.data[]; .topic == "controller-cancel" and (.adding_replicas | index(6)) != null)'
-        cli reassign --bootstrap-controller 127.0.0.1:19193 cancel --reassignment-json-file "$fixture_dir/cancel.json" --preserve-throttles --execute
+        hybrid verify --reassignment-json-file "$fixture_dir/cancel.json" --preserve-throttles | jq -e 'all(.data[]; .complete == false and (.adding_replicas | index(6)) != null)'
+        hybrid cancel --reassignment-json-file "$fixture_dir/cancel.json" --execute
+        "${compose[@]}" unpause broker6
         cli reassign --bootstrap-controller 127.0.0.1:19293 list | jq -e '.data == []'
         cancelled=false
         for ((attempt=0; attempt<60; attempt++)); do
@@ -148,6 +265,17 @@ for mechanism in SCRAM-SHA-256 SCRAM-SHA-512; do
         [[ "$cancelled" == true ]]
         jq '.data[] | {topic, partition, replicas, isr}' "$fixture_dir/cancel-state.json"
         echo 'Controller cancellation reverted an active reassignment to broker5.'
+        cleanup_done=false
+        for ((attempt=0; attempt<60; attempt++)); do
+            if broker_cli configs describe --entity-type brokers --entity-name 6 | jq -e 'all(.data[]; .name != "leader.replication.throttled.rate")' >/dev/null; then cleanup_done=true; break; fi
+            sleep 1
+        done
+        [[ "$cleanup_done" == true ]]
+        for broker_id in 5 6; do broker_cli configs describe --entity-type brokers --entity-name "$broker_id" | jq -e 'any(.data[]; .name == "background.threads" and .value == "17")'; done
+        broker_cli configs describe --entity-type topics --entity-name controller-cancel | jq -e 'any(.data[]; .name == "retention.ms" and .value == "1234567")'
+        broker_cli configs describe --entity-type topics --entity-name controller-cancel | jq -e 'all(.data[]; (.name | contains("replication.throttled")) | not)'
+        echo 'Controller cancelled active migration and cleared throttles while broker6 was unavailable.'
+        "${compose[@]}" stop broker6
         fenced=false
         for ((attempt=0; attempt<60; attempt++)); do
             if cli --bootstrap-server 127.0.0.1:19592 --command-config "$fixture_dir/auth.properties" cluster list-endpoints --include-fenced-brokers > "$fixture_dir/brokers-before.json" && jq -e 'any(.data[]; .id == 6 and .fenced)' "$fixture_dir/brokers-before.json" >/dev/null; then fenced=true; break; fi

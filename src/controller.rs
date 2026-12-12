@@ -1,6 +1,10 @@
 //! Direct controller listener sessions. Discovery uses `DescribeCluster` v1 with
 //! `endpoint_type=CONTROLLER`, never the broker-only `Metadata` API.
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{
+    path::Path,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use crate::{
     commands::{
@@ -24,6 +28,8 @@ pub enum Session {
         pool: Box<ConnectionPool>,
         bootstrap: Vec<String>,
         timeout: Duration,
+        identity: Mutex<Option<(String, Vec<String>)>>,
+        brokers: Mutex<Vec<(i32, String)>>,
     },
 }
 
@@ -239,16 +245,26 @@ impl Session {
             )),
             bootstrap,
             timeout,
+            identity: Mutex::new(None),
+            brokers: Mutex::new(Vec::new()),
         })
     }
 
     async fn discover(&self) -> Result<Cluster> {
         let Self::Controller {
-            pool, bootstrap, ..
+            pool,
+            bootstrap,
+            identity,
+            ..
         } = self
         else {
             return Err(Error::Config("expected controller session".into()));
         };
+        let bootstrap = identity
+            .lock()
+            .map_err(|_| Error::Config("controller identity lock poisoned".into()))?
+            .as_ref()
+            .map_or_else(|| bootstrap.clone(), |(_, addresses)| addresses.clone());
         let mut last = None;
         let mut attempts = bootstrap.iter().map(|address| async {
                 let connection = pool.get_connection(address).await?;
@@ -265,7 +281,10 @@ impl Session {
             }).collect::<FuturesUnordered<_>>();
         while let Some(result) = attempts.next().await {
             match result {
-                Ok(cluster) => return Ok(cluster),
+                Ok(cluster) => {
+                    self.bind_cluster(&cluster)?;
+                    return Ok(cluster);
+                }
                 Err(
                     error @ Error::Krafka(
                         krafka::KrafkaError::Auth { .. } | krafka::KrafkaError::Config { .. },
@@ -275,6 +294,52 @@ impl Session {
             }
         }
         Err(last.unwrap_or_else(|| Error::Config("no controller endpoints".into())))
+    }
+
+    fn bind_cluster(&self, cluster: &Cluster) -> Result<()> {
+        let Self::Controller { identity, .. } = self else {
+            return Ok(());
+        };
+        let mut identity = identity
+            .lock()
+            .map_err(|_| Error::Config("controller identity lock poisoned".into()))?;
+        if let Some((expected, _)) = identity.as_ref()
+            && expected != &cluster.id
+        {
+            return Err(Error::Config(
+                "controller endpoint changed Kafka cluster identity; refusing request".into(),
+            ));
+        }
+        *identity = Some((
+            cluster.id.clone(),
+            cluster
+                .nodes
+                .iter()
+                .map(|(_, address)| address.clone())
+                .collect(),
+        ));
+        drop(identity);
+        Ok(())
+    }
+
+    pub(crate) fn set_broker_membership(&self, membership: Vec<(i32, String)>) -> Result<()> {
+        let Self::Controller { brokers, .. } = self else {
+            return Err(Error::Config("expected controller session".into()));
+        };
+        *brokers
+            .lock()
+            .map_err(|_| Error::Config("broker membership lock poisoned".into()))? = membership;
+        Ok(())
+    }
+
+    pub(crate) fn broker_membership(&self) -> Result<Vec<(i32, String)>> {
+        let Self::Controller { brokers, .. } = self else {
+            return Err(Error::Config("expected controller session".into()));
+        };
+        Ok(brokers
+            .lock()
+            .map_err(|_| Error::Config("broker membership lock poisoned".into()))?
+            .clone())
     }
 
     pub(crate) async fn cluster_id(&self) -> Result<String> {
@@ -300,7 +365,25 @@ impl Session {
                             "active controller was not returned by DescribeCluster".into(),
                         )
                     })?;
-                Ok(pool.get_connection(address).await?)
+                let connection = pool.get_connection(address).await?;
+                // Validate the exact TCP connection used for the mutation too:
+                // discovery and pool acquisition may straddle a reconnect.
+                let version = connection
+                    .negotiate_api_version(ApiKey::DescribeCluster, 1, 1)
+                    .await
+                    .ok_or_else(|| {
+                        Error::Unsupported("controller requires DescribeCluster v1".into())
+                    })?;
+                let bytes = connection
+                    .send_request(ApiKey::DescribeCluster, version, |buf| {
+                        buf.put_u8(0);
+                        buf.put_i8(2);
+                        buf.put_u8(0);
+                        Ok(())
+                    })
+                    .await?;
+                self.bind_cluster(&decode_cluster(bytes)?)?;
+                Ok(connection)
             }
         }
     }
@@ -397,6 +480,83 @@ fn require(bytes: &Bytes, size: usize) -> Result<()> {
 mod tests {
     use super::*;
     #[tokio::test]
+    async fn changed_cluster_on_write_connection_blocks_mutation() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+        let address = listener.local_addr().expect("address");
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().expect("accept");
+            socket
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .expect("timeout");
+            let mut discovery = 0;
+            for key in [18, 60, 60] {
+                let mut size = [0; 4];
+                socket.read_exact(&mut size).expect("size");
+                let mut request =
+                    vec![0; usize::try_from(i32::from_be_bytes(size)).expect("length")];
+                socket.read_exact(&mut request).expect("request");
+                assert_eq!(i16::from_be_bytes([request[0], request[1]]), key);
+                let mut out = bytes::BytesMut::new();
+                out.extend_from_slice(&request[4..8]);
+                if key == 18 {
+                    out.put_i16(0);
+                    out.put_u8(3);
+                    for (api, version) in [(60, 1), (64, 0)] {
+                        out.put_i16(api);
+                        out.put_i16(version);
+                        out.put_i16(version);
+                        out.put_u8(0);
+                    }
+                    out.put_i32(0);
+                    out.put_u8(0);
+                } else {
+                    out.put_u8(0);
+                    let mut body = response(2, "127.0.0.1", 1).to_vec();
+                    let at = body.len() - 11;
+                    body[at..at + 4].copy_from_slice(&i32::from(address.port()).to_be_bytes());
+                    discovery += 1;
+                    if discovery == 2 {
+                        let at = body
+                            .windows(7)
+                            .position(|s| s == b"cluster")
+                            .expect("cluster ID");
+                        body[at..at + 7].copy_from_slice(b"foreign");
+                    }
+                    out.extend_from_slice(&body);
+                }
+                socket
+                    .write_all(&i32::try_from(out.len()).expect("length").to_be_bytes())
+                    .expect("size");
+                socket.write_all(&out).expect("response");
+            }
+            let mut byte = [0];
+            match socket.read(&mut byte) {
+                Ok(0) => {}
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) => {}
+                result => panic!("unexpected mutation after identity change: {result:?}"),
+            }
+        });
+        let session = Session::connect(&address.to_string(), true, Duration::from_secs(3), None)
+            .await
+            .expect("session");
+        let error = session
+            .request(ApiKey::UnregisterBroker, 0, 0, |b, _| {
+                b.put_i32(6);
+                b.put_u8(0);
+                Ok(())
+            })
+            .await
+            .expect_err("foreign cluster must block mutation");
+        assert!(error.to_string().contains("changed Kafka cluster identity"));
+        drop(session);
+        server.join().expect("mock");
+    }
+    #[tokio::test]
     async fn authentication_and_tls_failures_open_only_one_connection() {
         use std::io::{Read, Write};
         for protocol in ["SASL_PLAINTEXT", "SSL"] {
@@ -480,7 +640,7 @@ mod tests {
                 .set_read_timeout(Some(Duration::from_secs(3)))
                 .expect("read timeout");
             let mut previous_mutation = None;
-            for key in [18, 60, 64, 60, 64] {
+            for key in [18, 60, 60, 64, 60, 60, 64] {
                 let mut size = [0; 4];
                 socket.read_exact(&mut size).expect("frame length");
                 let mut request =
