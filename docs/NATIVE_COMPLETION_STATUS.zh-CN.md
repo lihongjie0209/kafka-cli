@@ -10,10 +10,12 @@
 | 队列 | 当前进度 | 结束条件 |
 | --- | --- | --- |
 | N04 OAuth/GSSAPI | 双SDK原生刷新/凭据接口开发中；curl0.4.50实际MSRV1.88检查通过 | 真服务登录、刷新、错误、双client隔离/释放，禁止外部kinit或Java运行时替代 |
-| N06 全JDK charset | 基础115、多字节41、ISCII及15状态编码已交，172 canonical；`ebc28cc`状态编码6515870差分通过；Auto与有界Result收口未完成 | 有效/畸形/别名与状态转换实际差分、无静默fallback，资产校验失败返回错误 |
+| N06 全JDK charset | 173 canonical均已有原生decoder；`ebc28cc`状态编码6515870及`e337e73` Auto526116实际差分通过；有界Result/资产校验收口未完成 | 有效/畸形/别名与状态转换实际差分、无静默fallback，资产校验失败返回错误 |
 | N09 实验版本opt-in | 4.4生产31..33已完成；官方实际支持配置启用metadata34（4.5-IV0） | 原生显式opt-in、默认仍拒绝、官方reader/真启动，不把实验版本宣称生产稳定 |
-| N14 有限故障/授权 | A/B混合group/topic权限已实测合入`b145f74`；C coordinator故障、D KIP848 rebalance继续 | 官方实际差分、逐项状态/副作用、同预算重新发现、真实epoch和分配/commit收敛 |
-| 安全回归 | N14拦截JAAS配置错误回显秘密，交鉴权Agent最小修复 | CLI和SDK拒绝路径不泄漏唯一秘密哨兵；保留公开getter显式取值语义 |
+| N14 有限故障/授权 | A–D已交付：`b145f74`/`490cf24`/`d98f66c`，真实混合权限、coordinator切换、KIP848 epoch与68记录提交 | 指定4.4有限场景通过，不外推任意版本/权限组合；普通mutation timeout结果可能unknown |
+| N17 server-stop | 纯OS实现已落地，首轮owned真实broker三次停止通过，最终freeze进行中 | 预览/筛选/信号/空PATH、PID身份防护与旧内核边界；绝不对其他fixture发信号 |
+| N18 Trogdor客户端 | 原版client/agent-client REST动作可原生实现，独立模块开发中 | 真Agent/Coordinator NoOp任务生命周期/错误/清理；工作进程及任意Java workload执行不伪称原生 |
+| 安全回归 | `0509309`已修JAAS及大小写敏感属性错误泄漏；独立CLI/SDK和清理测试通过 | 根树后续门禁继续；公开getter显式取值语义保留，不解析任意Java LoginModule |
 
 ## 已新增且有指定场景证据
 
