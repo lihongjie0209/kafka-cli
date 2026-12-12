@@ -1,5 +1,10 @@
 # kafka-cli 与 Apache Kafka 原版工具功能对比报告
 
+> 当前开发状态优先见 [NATIVE_COMPLETION_STATUS.zh-CN.md](NATIVE_COMPLETION_STATUS.zh-CN.md)。
+> 下文是上一轮冻结证据报告，尚未全量重排为本轮37入口矩阵；旧33入口、“JMX/shell范围外”、
+> “任意locale未实现”、JKS格式白名单及“本轮完成”不代表当前开发树。N04/N06/N09/N14仍在推进，
+> 不能据此报告宣称全部完成。§11保留历史原文。
+
 ## v0.2.0 发行基线补充
 
 本轮发布修复增加console consumer的有限超时连接确认/同预算重连，以及Share pending ack期间的

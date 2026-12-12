@@ -1,5 +1,8 @@
 # 原生能力最后一轮交付队列
 
+> 历史规划收口记录，不是本轮全部完成声明。当前N04/N06/N09/N14仍在推进，
+> 新增原生能力和准确进度见 [NATIVE_COMPLETION_STATUS.zh-CN.md](NATIVE_COMPLETION_STATUS.zh-CN.md)。
+
 基准：产品代码`a57cc57`，源码归档`39c281f`（2026-12-12）。本轮规划实现与本地验收已完成，
 各项以固定提交的真实证据为准，不以CI配置或codec存在推断通过；
 SDK缺接口不是放弃理由。运行时为Rust二进制，Java/Python及broker插件仅作测试资产，
