@@ -439,4 +439,34 @@ mod tests {
         }
         assert!(credentials(Some("missing-separator")).is_err());
     }
+
+    #[test]
+    fn captured_real_registry_stub_and_every_truncation() {
+        let hex = include_str!("../tests/fixtures/jmx_registry_reply.hex").trim();
+        let bytes = hex
+            .as_bytes()
+            .chunks_exact(2)
+            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+            .collect::<Vec<_>>();
+        let decode = |bytes: &[u8]| -> Result<Remote> {
+            let mut decoder = serial::Decoder::new(
+                bytes
+                    .get(5..)
+                    .ok_or_else(|| serial::invalid("header truncation"))?,
+            );
+            decoder.value(0)?;
+            let stub = decoder.value(0)?;
+            assert_eq!(
+                stub.class(),
+                "javax.management.remote.rmi.RMIServerImpl_Stub"
+            );
+            remote(&stub)
+        };
+        let reference = decode(&bytes).unwrap();
+        assert_eq!(reference.host, "127.0.0.1");
+        assert!(reference.port > 0);
+        for end in 0..bytes.len() {
+            assert!(decode(&bytes[..end]).is_err(), "prefix {end}");
+        }
+    }
 }
