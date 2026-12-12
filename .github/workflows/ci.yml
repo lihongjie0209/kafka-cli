@@ -262,3 +262,5 @@ jobs:
       - run: cargo test --locked --features bundled --test kafka_3_integration -- --ignored --nocapture
       - name: Compare legacy magic 0 and 1 files with official Kafka
         run: python3 tests/fixtures/verify_legacy.py --kafka-home "$KAFKA_36_HOME" --binary target/debug/kafka
+      - name: Verify legacy ACL versions and authorization
+        run: python3 scripts/test-acl-legacy.py target/debug/kafka "$KAFKA_36_HOME"
