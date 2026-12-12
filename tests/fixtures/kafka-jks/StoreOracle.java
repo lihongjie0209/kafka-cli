@@ -46,5 +46,16 @@ class StoreOracle {
                 unicode.store(out, "密碼🔑".toCharArray());
             }
         }
+        KeyStore multi = KeyStore.getInstance("JKS");
+        multi.load(null, storePass);
+        for (String name : new String[]{"client", "ec-client", "wrong-client"}) {
+            KeyStore source = KeyStore.getInstance("JKS");
+            try (InputStream in = Files.newInputStream(root.resolve(name + ".jks"))) { source.load(in, storePass); }
+            String alias = name.equals("client") ? "rsa-client" : name.equals("ec-client") ? "ec-client" : "untrusted";
+            String password = name.equals("client") ? "rsa-key-password" : name.equals("ec-client") ? "ec-key-password" : "rogue-key-password";
+            multi.setKeyEntry(alias, source.getKey("TLS-🔑", keyPass), password.toCharArray(), source.getCertificateChain("TLS-🔑"));
+            if (name.equals("client")) multi.setCertificateEntry("cert-only", source.getCertificate("TLS-🔑"));
+        }
+        try (OutputStream out = Files.newOutputStream(root.resolve("multi-key.jks"))) { multi.store(out, storePass); }
     }
 }

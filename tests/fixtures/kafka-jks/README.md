@@ -15,6 +15,8 @@ ssl.keystore.type=JKS
 ssl.keystore.location=/private/client.jks
 ssl.keystore.password=<keystore-password>
 ssl.key.password=<private-key-password>
+# Required when the keystore contains more than one private key:
+ssl.keystore.alias=<private-key-entry-alias>
 ```
 
 The same properties work with SASL_SSL. The key password defaults to the
@@ -43,8 +45,12 @@ the same normalized configuration, while contradictory sources are errors.
 ## Read-only scope and bounds
 
 - Genuine Sun JKS magic `FEEDFEED`, versions 1 and 2. TrustedCertificateEntry
-  accepts X.509; keystores accept exactly one PrivateKeyEntry with a nonempty
-  chain. Multiple keys are rejected, not selected by incidental iteration order.
+  accepts X.509. A single PrivateKeyEntry with a nonempty chain remains the
+  default. Multiple keys require explicit `ssl.keystore.alias`; selection is
+  case-insensitive and never depends on incidental iteration order. Missing
+  aliases and certificate-only aliases fail. Only the selected private key is
+  decrypted, using `ssl.key.password` (or the store password when omitted).
+  Alias metadata is consumed locally and is not an unknown librdkafka property.
 - Sun KeyProtector OID `1.3.6.1.4.1.42.2.17.1.1`, legacy SHA-1 format compatibility
   through existing ring. Common PKCS#8 v0 RSA and named-curve EC identities are
   supported; other algorithms/attributes are explicitly rejected. TLS backends
@@ -133,3 +139,26 @@ tests also cover wrong passwords, v1 trusted entries, integrity tampering,
 valid-integrity malformed key DER, truncation, oversized counts/blobs, duplicate
 aliases, unsupported formats, modified UTF and a randomized bounded-input corpus.
 This is a finite corpus, not a claim of exhaustive fuzzing.
+
+## Explicit multi-key selection
+
+`MultiKeyOracle.java` loads the existing encrypted Sun JKS test oracles and
+writes an encrypted two-key store. Java independently retrieves each alias and
+exports SHA256 fingerprints of the private PKCS#8 and certificate DER, without
+writing plaintext key bytes. Rust tests compare the selected RSA/EC material to
+those fingerprints, including case variants, distinct key passwords, missing
+aliases, certificate-only aliases and wrong passwords. This extends explicit
+selection; it does not claim Java KeyManager's automatic multi-key negotiation.
+
+```sh
+java tests/fixtures/kafka-jks/MultiKeyOracle.java tests/fixtures/kafka-jks /tmp/jks-alias-oracle
+bash scripts/test-jks.sh /path/to/kafka --alias-only
+```
+
+The separate real alias fixture checks RSA and EC selections through admin,
+produce, consume and Rust protocol configs (2 successful combinations), plus 28
+negative checks for absent selection, missing/certificate aliases, another key's
+password, wrong store/key passwords and an untrusted selected certificate. It
+uses fresh Java-generated multi-key stores and mandatory client authentication.
+In this fixture, an acknowledged record precedes describe so a controller's
+CreateTopics response is not mistaken for broker metadata visibility.

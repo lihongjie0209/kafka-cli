@@ -226,6 +226,15 @@ pub(crate) fn protocol_auth(values: &HashMap<String, String>) -> Result<Option<A
 }
 
 fn validate_auth_selection(values: &HashMap<String, String>) -> Result<()> {
+    if values.contains_key("ssl.keystore.alias")
+        && !values
+            .get("ssl.keystore.type")
+            .is_some_and(|kind| kind.eq_ignore_ascii_case("JKS"))
+    {
+        return Err(Error::Config(
+            "ssl.keystore.alias requires an explicit JKS keystore".into(),
+        ));
+    }
     for prefix in ["ssl.truststore", "ssl.keystore"] {
         if values.contains_key(&format!("{prefix}.password"))
             && !values
@@ -346,6 +355,7 @@ fn is_jks_property(key: &str, material: &JksMaterial) -> bool {
                 "ssl.keystore.type"
                     | "ssl.keystore.location"
                     | "ssl.keystore.password"
+                    | "ssl.keystore.alias"
                     | "ssl.key.password"
             ))
 }
@@ -388,8 +398,11 @@ fn jks_material(values: &HashMap<String, String>) -> Result<JksMaterial> {
                     "JKS keystore conflicts with explicit PEM identity".into(),
                 ));
             }
-            material.identity =
-                Some(store.identity(values.get("ssl.key.password").unwrap_or(password))?);
+            let key_password = values.get("ssl.key.password").unwrap_or(password);
+            material.identity = Some(match values.get("ssl.keystore.alias") {
+                Some(alias) => store.identity_with_alias(key_password, Some(alias))?,
+                None => store.identity(key_password)?,
+            });
         } else {
             if values.contains_key("ssl.ca.location") || values.contains_key("ssl.ca.pem") {
                 return Err(Error::Config(
@@ -631,6 +644,51 @@ mod tests {
         assert!(auth.scram_token_auth());
         assert!(!auth.tls_config().unwrap().use_native_roots());
         assert!(!format!("{native:?} {auth:?}").contains("TOKEN-HMAC-MARKER"));
+    }
+
+    #[test]
+    fn explicit_jks_alias_selects_only_requested_key_in_both_transports() {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(
+                include_str!("../tests/fixtures/kafka-jks/multi-key.b64")
+                    .lines()
+                    .collect::<String>(),
+            )
+            .unwrap();
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        file.write_all(&bytes).unwrap();
+        let mut values = HashMap::from([
+            ("security.protocol".into(), "SSL".into()),
+            ("ssl.keystore.type".into(), "JKS".into()),
+            (
+                "ssl.keystore.location".into(),
+                file.path().to_str().unwrap().into(),
+            ),
+            (
+                "ssl.keystore.password".into(),
+                "alias-store-password".into(),
+            ),
+            ("ssl.key.password".into(), "rsa-key-password".into()),
+            ("ssl.keystore.alias".into(), "RSA-CLIENT".into()),
+        ]);
+        let native = build_client_config(&values).unwrap();
+        assert!(native.get("ssl.keystore.alias").is_none());
+        assert!(native.get("ssl.key.pem").unwrap().contains("PRIVATE KEY"));
+        let auth = protocol_auth(&values).unwrap().unwrap();
+        assert!(!format!("{native:?} {auth:?}").contains("rsa-key-password"));
+        for alias in ["missing", "cert-only", "EC-CLIENT"] {
+            values.insert("ssl.keystore.alias".into(), alias.into());
+            assert!(build_client_config(&values).is_err());
+            assert!(protocol_auth(&values).is_err());
+        }
+        values.remove("ssl.keystore.alias");
+        assert!(build_client_config(&values).is_err());
+        assert!(protocol_auth(&values).is_err());
+        values.insert("ssl.keystore.alias".into(), "RSA-CLIENT".into());
+        values.insert("ssl.keystore.type".into(), "PEM".into());
+        assert!(build_client_config(&values).is_err());
+        assert!(protocol_auth(&values).is_err());
     }
 
     #[test]

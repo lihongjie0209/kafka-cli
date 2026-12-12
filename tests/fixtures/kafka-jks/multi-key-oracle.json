@@ -1,0 +1,4 @@
+[
+  {"alias":"rsa-client","key_sha256":"5b4de8863c6478f009d3c9097a92720fd16e22c9449391d761e64570575f6539","cert_sha256":"534456d82b87968fad18fedaa2fd4a6228cf4ce1e1e7447a7ca4ae84b8a8d78e"},
+  {"alias":"ec-client","key_sha256":"32d603128fffce1a0ca9c5973b750d82a1a96f81180cbec26e0d51c1e2385ddc","cert_sha256":"0be1cc4709ffd378d725635ba52714bc5e1749cc3438dc3557d3db8bafe8ed11"}
+]

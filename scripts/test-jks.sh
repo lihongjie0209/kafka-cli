@@ -2,6 +2,8 @@
 # Client certificates through librdkafka and the Rust protocol transport.
 set -euo pipefail
 binary=$(realpath "${1:?usage: test-jks.sh KAFKA_BINARY}")
+mode=${2:-}
+[[ -z $mode || $mode == --alias-only ]] || { echo 'unknown fixture mode' >&2; exit 2; }
 [[ -x $binary ]] || { echo 'Build the native kafka binary first' >&2; exit 1; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 fixture=$(mktemp -d)
@@ -95,7 +97,7 @@ negative() {
         echo "FAIL $label: expected prompt nonzero exit, got $status" >&2
         return 1
     fi
-    if rg -q 'mtls-fixture-password|jks-store-password|jks-key-password|wrong-jks-password|PRIVATE KEY|密碼|鍵' "$fixture/negative.log" \
+    if rg -q 'mtls-fixture-password|jks-store-password|jks-key-password|rsa-key-password|ec-key-password|rogue-key-password|wrong-jks-password|PRIVATE KEY|密碼|鍵' "$fixture/negative.log" \
         || rg -Fq '\u5bc6' "$fixture/negative.log" || rg -Fq '\u9375' "$fixture/negative.log"; then
         echo "FAIL $label: secret in output" >&2
         return 1
@@ -117,6 +119,40 @@ paths() {
     negative "$label/consume" consume --topic "$topic" --partition 0 --offset earliest --max-messages 1 --timeout-ms 10000
     negative "$label/protocol" configs describe --entity-type broker-loggers --entity-name 1
 }
+if [[ $mode == --alias-only ]]; then
+    for identity in rsa ec; do
+        properties multi-key server-ca jks-store-password "$identity-key-password"
+        [[ $identity == rsa ]] && alias=RSA-CLIENT || alias=eC-cLiEnT
+        printf 'ssl.keystore.alias=%s\n' "$alias" >> "$config"
+        topic="jks-alias-$identity"
+        cli topics create --topic "$topic" --partitions 1 --replication-factor 1 > /dev/null
+        printf 'jks-alias-record\n' | cli produce --topic "$topic" --sync > /dev/null
+        # The acknowledged record also confirms broker metadata application;
+        # CreateTopics alone need not make a new topic immediately describable.
+        cli topics describe --topic "$topic" | jq -e '.errors == [] and (.data | length) == 1' > /dev/null
+        cli consume --topic "$topic" --partition 0 --offset earliest --max-messages 1 --timeout-ms 10000 | rg -q jks-alias-record
+        cli configs describe --entity-type broker-loggers --entity-name 1 | jq -e '.errors == [] and (.data | length) > 0' > /dev/null
+        echo "PASS JKS alias/$identity admin produce consume protocol"
+    done
+    properties multi-key server-ca jks-store-password rsa-key-password
+    paths multi-key/missing-selection
+    for alias in missing cert-only EC-CLIENT; do
+        properties multi-key server-ca jks-store-password rsa-key-password
+        printf 'ssl.keystore.alias=%s\n' "$alias" >> "$config"
+        paths "multi-key/$alias"
+    done
+    properties multi-key server-ca jks-store-password wrong-jks-password
+    printf 'ssl.keystore.alias=rsa-client\n' >> "$config"
+    paths multi-key/wrong-selected-key-password
+    properties multi-key server-ca wrong-jks-password rsa-key-password
+    printf 'ssl.keystore.alias=rsa-client\n' >> "$config"
+    paths multi-key/wrong-store-password
+    properties multi-key server-ca jks-store-password rogue-key-password
+    printf 'ssl.keystore.alias=untrusted\n' >> "$config"
+    paths multi-key/untrusted-selected-client
+    echo 'PASS JKS alias matrix: 2 positive combinations and 28 negative checks'
+    exit 0
+fi
 for identity in missing client ec-client unicode-client; do
     if [[ $identity == missing ]]; then
         bootstrap="localhost:$plain_tls_port"

@@ -19,7 +19,13 @@ fn invalid(reason: &str) -> Error {
 
 pub struct Store {
     pub certs: Vec<Vec<u8>>,
-    keys: Vec<(Vec<u8>, Vec<Vec<u8>>)>,
+    keys: Vec<KeyEntry>,
+}
+
+struct KeyEntry {
+    alias: String,
+    protected: Vec<u8>,
+    chain: Vec<Vec<u8>>,
 }
 
 pub type Identity = (Vec<Vec<u8>>, Zeroizing<Vec<u8>>);
@@ -194,7 +200,7 @@ impl Store {
         for _ in 0..count {
             let tag = input.u32()?;
             let alias = input.utf()?.to_lowercase();
-            if !aliases.insert(alias) {
+            if !aliases.insert(alias.clone()) {
                 return Err(invalid("duplicate alias"));
             }
             input.take(8)?; // Signed Java epoch milliseconds; never used for allocation.
@@ -206,7 +212,11 @@ impl Store {
                     for _ in 0..count {
                         chain.push(input.cert(version)?);
                     }
-                    store.keys.push((key, chain));
+                    store.keys.push(KeyEntry {
+                        alias,
+                        protected: key,
+                        chain,
+                    });
                 }
                 2 => store.certs.push(input.cert(version)?),
                 _ => return Err(invalid("unsupported entry type")),
@@ -217,10 +227,31 @@ impl Store {
     }
 
     pub(crate) fn identity(&self, password: &str) -> Result<Identity> {
-        if self.keys.len() != 1 {
-            return Err(invalid("keystore requires exactly one private key entry"));
-        }
-        let (protected, chain) = &self.keys[0];
+        self.identity_with_alias(password, None)
+    }
+
+    pub(crate) fn identity_with_alias(
+        &self,
+        password: &str,
+        alias: Option<&str>,
+    ) -> Result<Identity> {
+        let entry = if let Some(alias) = alias {
+            let alias = alias.to_lowercase();
+            self.keys
+                .iter()
+                .find(|entry| entry.alias == alias)
+                .ok_or_else(|| invalid("selected alias does not identify a private key entry"))?
+        } else {
+            if self.keys.len() != 1 {
+                return Err(invalid(
+                    "keystore requires exactly one private key entry or explicit ssl.keystore.alias",
+                ));
+            }
+            &self.keys[0]
+        };
+        let KeyEntry {
+            protected, chain, ..
+        } = entry;
         if chain.is_empty() {
             return Err(invalid("private key has no certificate chain"));
         }
@@ -352,6 +383,58 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn multi_key_selection_matches_java_private_keys_and_certificates() {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(
+                include_str!("../tests/fixtures/kafka-jks/multi-key.b64")
+                    .lines()
+                    .collect::<String>(),
+            )
+            .unwrap();
+        let store = Store::parse(&bytes, "alias-store-password").unwrap();
+        let expected: serde_json::Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/kafka-jks/multi-key-oracle.json"
+        ))
+        .unwrap();
+        assert!(store.identity("rsa-key-password").is_err());
+        for row in expected.as_array().unwrap() {
+            let alias = row["alias"].as_str().unwrap();
+            let password = if alias == "rsa-client" {
+                "rsa-key-password"
+            } else {
+                "ec-key-password"
+            };
+            for selection in [alias.to_owned(), alias.to_uppercase()] {
+                let (chain, key) = store
+                    .identity_with_alias(password, Some(&selection))
+                    .unwrap();
+                let hex = |bytes: &[u8]| {
+                    ring::digest::digest(&ring::digest::SHA256, bytes)
+                        .as_ref()
+                        .iter()
+                        .map(|byte| format!("{byte:02x}"))
+                        .collect::<String>()
+                };
+                assert_eq!(hex(&key), row["key_sha256"].as_str().unwrap());
+                assert_eq!(hex(&chain[0]), row["cert_sha256"].as_str().unwrap());
+                assert!(
+                    store
+                        .identity_with_alias("wrong", Some(&selection))
+                        .is_err()
+                );
+            }
+        }
+        for alias in ["missing", "cert-only", "", "PASSWORD-SECRET-MARKER"] {
+            let error = store
+                .identity_with_alias("PASSWORD-SECRET-MARKER", Some(alias))
+                .unwrap_err();
+            assert!(!error.to_string().contains("PASSWORD-SECRET-MARKER"));
+        }
+        assert!(Store::parse(&bytes, "wrong").is_err());
     }
 
     fn signed(entries: &[u8], count: u32, password: &str) -> Vec<u8> {
