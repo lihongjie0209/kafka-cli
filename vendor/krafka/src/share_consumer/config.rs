@@ -85,6 +85,8 @@ pub struct ShareConsumerConfig {
     pub(crate) fetch_min_bytes: i32,
     /// Maximum bytes to fetch.
     pub(crate) fetch_max_bytes: i32,
+    /// Optional requested TCP receive-buffer size, in bytes.
+    pub(crate) recv_buffer_size: Option<usize>,
     /// Maximum records returned to the application per `poll()`. Must be >= 1.
     /// Defaults to 500.
     pub(crate) max_poll_records: i32,
@@ -139,6 +141,7 @@ impl Default for ShareConsumerConfig {
             acknowledgement_mode: AcknowledgementMode::Implicit,
             fetch_min_bytes: 1,
             fetch_max_bytes: 52_428_800, // 50 MiB
+            recv_buffer_size: None,
             max_poll_records: 500,
             max_buffered_records: 500,
             max_records: 5000,

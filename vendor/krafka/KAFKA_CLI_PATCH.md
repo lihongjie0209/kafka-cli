@@ -60,3 +60,10 @@ fixes, run scripts/test-auth.sh, scripts/test-share-completion.py and
 scripts/test-share-partial.py. Remove
 individual deltas when upstream supplies equivalent APIs or fixes. Do not edit
 the Cargo registry cache. No runtime environment mutation is used.
+
+Share performance configuration delta (independent of acknowledgement completion):
+`ShareConsumerBuilder::fetch_max_bytes` forwards a validated positive value to
+the existing ShareFetch MaxBytes field. `recv_buffer_size` forwards a positive
+u32-bounded size to the existing ConnectionConfig TCP receive-buffer setting;
+the existing socket constructor applies SO_RCVBUF. Default SDK behavior remains
+50 MiB fetch and OS-default receive buffer when these setters are unused.

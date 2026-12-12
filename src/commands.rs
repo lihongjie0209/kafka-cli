@@ -4170,6 +4170,13 @@ async fn share_consumer_perf_test(
     for (key, value) in parse_pairs(&args.properties)? {
         properties.insert(key, value);
     }
+    // Original ShareConsumerPerformance applies these CLI values after loading
+    // command properties, including their defaults.
+    properties.insert("fetch.max.bytes".into(), args.fetch_size.to_string());
+    properties.insert(
+        "receive.buffer.bytes".into(),
+        args.socket_buffer_size.to_string(),
+    );
     let base_client_id = properties
         .get("client.id")
         .cloned()
@@ -4318,6 +4325,16 @@ async fn build_share_perf_consumer(
     let auth = config::protocol_auth(properties)?;
     if let Some(auth) = auth {
         builder = builder.auth(auth);
+    }
+    let fetch_max_bytes = share_i32_property(properties, "fetch.max.bytes")?;
+    if let Some(bytes) = fetch_max_bytes {
+        builder = builder.fetch_max_bytes(bytes);
+    }
+    let receive_buffer_bytes = share_i32_property(properties, "receive.buffer.bytes")?;
+    if let Some(bytes) = receive_buffer_bytes {
+        let bytes = usize::try_from(bytes)
+            .map_err(|_| Error::Config("receive.buffer.bytes must be positive".into()))?;
+        builder = builder.recv_buffer_size(bytes);
     }
     let max_poll_records = share_i32_property(properties, "max.poll.records")?;
     if let Some(value) = max_poll_records {

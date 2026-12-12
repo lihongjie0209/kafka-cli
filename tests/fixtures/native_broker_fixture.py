@@ -9,10 +9,11 @@ import tempfile
 import time
 
 class BrokerFixture:
-    def __init__(self,binary,kafka_home,keep=False,log_dirs=1):
+    def __init__(self,binary,kafka_home,keep=False,log_dirs=1,extra_properties=""):
         self.binary=Path(binary).resolve(); self.home=Path(kafka_home).resolve()
         self.root=Path(tempfile.mkdtemp(prefix="kafka-native-operations-"))
         self.keep=keep; self.log_dirs=log_dirs; self.broker=None; self.used=set(); self.passed=False
+        self.extra_properties=extra_properties
     def port(self):
         while True:
             with socket.socket() as sock:
@@ -33,7 +34,7 @@ class BrokerFixture:
             self.endpoint=f"127.0.0.1:{self.port()}"; controller=self.port()
             self.directories=[self.root/f"data-{i}" for i in range(self.log_dirs)]
             config=self.root/"server.properties"
-            config.write_text(f"process.roles=broker,controller\nnode.id=1\ncontroller.quorum.voters=1@127.0.0.1:{controller}\ncontroller.listener.names=CONTROLLER\nlisteners=PLAINTEXT://{self.endpoint},CONTROLLER://127.0.0.1:{controller}\nadvertised.listeners=PLAINTEXT://{self.endpoint}\nlistener.security.protocol.map=PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT\nlog.dirs={','.join(map(str,self.directories))}\noffsets.topic.replication.factor=1\n")
+            config.write_text(f"process.roles=broker,controller\nnode.id=1\ncontroller.quorum.voters=1@127.0.0.1:{controller}\ncontroller.listener.names=CONTROLLER\nlisteners=PLAINTEXT://{self.endpoint},CONTROLLER://127.0.0.1:{controller}\nadvertised.listeners=PLAINTEXT://{self.endpoint}\nlistener.security.protocol.map=PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT\nlog.dirs={','.join(map(str,self.directories))}\noffsets.topic.replication.factor=1\n"+self.extra_properties)
             self.cli("format","storage","format","--config",config,"--cluster-id","MkU3OEVBNTcwNTJENDM2Qk","--release-version","4.3-IV0")
             with (self.root/"broker.log").open("wb") as log:
                 self.broker=subprocess.Popen(self.java_args("kafka.Kafka",config),stdout=log,stderr=subprocess.STDOUT)

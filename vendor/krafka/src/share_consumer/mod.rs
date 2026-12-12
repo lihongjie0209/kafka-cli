@@ -724,6 +724,7 @@ impl ShareConsumer {
         }
 
         let mut pool_config = pool_config_builder.build()?;
+        pool_config.recv_buffer_size = config.recv_buffer_size;
         pool_config.init_tls().await?;
 
         let pool = Arc::new(ConnectionPool::new(pool_config));
@@ -3146,6 +3147,19 @@ impl ShareConsumerBuilder {
         self
     }
 
+    /// Set the maximum bytes requested by ShareFetch (positive, KIP-74 semantics).
+    pub fn fetch_max_bytes(mut self, bytes: i32) -> Self {
+        self.config.fetch_max_bytes = bytes;
+        self
+    }
+
+    /// Request this positive TCP receive-buffer size on each connection.
+    /// The operating system can cap or adjust the requested size.
+    pub fn recv_buffer_size(mut self, bytes: usize) -> Self {
+        self.config.recv_buffer_size = Some(bytes);
+        self
+    }
+
     /// Set the request timeout.
     pub fn request_timeout(mut self, timeout: Duration) -> Self {
         self.config.request_timeout = timeout;
@@ -3222,6 +3236,16 @@ impl ShareConsumerBuilder {
 
     /// Build the share consumer.
     pub async fn build(self) -> Result<ShareConsumer> {
+        if self.config.fetch_max_bytes <= 0 {
+            return Err(KrafkaError::config("fetch_max_bytes must be positive"));
+        }
+        if self
+            .config
+            .recv_buffer_size
+            .is_some_and(|bytes| bytes == 0 || u32::try_from(bytes).is_err())
+        {
+            return Err(KrafkaError::config("recv_buffer_size must fit a positive u32"));
+        }
         if self.config.bootstrap_servers.is_empty() {
             return Err(KrafkaError::config("bootstrap.servers is required"));
         }

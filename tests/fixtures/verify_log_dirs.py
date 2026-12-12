@@ -97,6 +97,9 @@ class Proxy(socketserver.ThreadingTCPServer):
             self.events.append({"case":self.case,"mode":self.mode,"version":version,"directories":directories,"original":base64.b64encode(payload).decode(),"changed":base64.b64encode(out).decode()})
         return bytes(out)
 
+    def observe_request(self,api,version,payload):
+        """Optional test hook; production clients and frames are untouched."""
+
 class Handler(socketserver.BaseRequestHandler):
     def handle(self):
         proxy=self.server; identity=id(self)
@@ -107,6 +110,7 @@ class Handler(socketserver.BaseRequestHandler):
             with socket.create_connection((host,int(port)),timeout=10) as upstream:
                 while True:
                     request=frame(self.request); api,version=struct.unpack_from(">hh",request)
+                    proxy.observe_request(api,version,request)
                     upstream.sendall(len(request).to_bytes(4,"big")+request)
                     response=frame(upstream)
                     response=proxy.transform(api,version,response)
