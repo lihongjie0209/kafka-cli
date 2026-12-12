@@ -2,54 +2,42 @@
 
 ## 当前能力修订（2026-12-12）
 
-本节以已合入主分支 `0a1759f` 及对应本地验收为准，优先于下方历史统计和旧详细节。v0.1.2 发布包不包含本轮新增实现；Agent 分支尚未合入的成果不计作已交付。入口仍为33/44，不能将入口覆盖率作为功能完成率。
+代码基准为已合入 master `e9db915`，包括原生 API75 分页 `8826325`
+（开发提交 `e49b00e`，CI配置 `26a549f`）及经典 Streams reset
+`e3e6d40` / `2d3af7d`。本次只整理文档，未重新运行产品测试或查询远程 CI。
+**真实本地证据、仅已配置的 CI、已发布二进制是三种不同状态**：
+v0.1.2 release 仍为旧代码，不包含本轮实现。当前 master 最终回归数字待父工作区整合，
+不沿用旧400测试、352 library或约80%覆盖率作为当前结果。
 
-| 能力组 | 当前主分支 | 剩余能力 | 性质 / 下一步 |
-|---|---|---|---|
-| Topics、offsets、删除记录、选主、log dirs、API版本 | 常用路径实现并覆盖Kafka3/4；三broker掉队/恢复、过滤、迁移、限流和选主实测 | 多版本、故障和权限组合继续扩展 | 可实现，主要是验证深度 |
-| Consumer/Share/Streams groups、Streams reset | 主动作已实现 | 真实Streams topology复杂矩阵、regex方言边界 | 可实现或明确方言差异 |
-| Configs、features、cluster、quorum | 独立controller DescribeCluster引导已合入；四controller voter增删、默认broker配置、SCRAM写入、真实副本迁移通过 | controller TLS/SASL/failover/cancel/unregister后续分支已报告通过，待提交合并；controller-only generate/verify仍缺broker数据 | 前者待集成；后者需要额外broker连接/输入，不能从controller端点伪造broker topology |
-| Controller quota/SCRAM查询 | API49/51写入可用 | Kafka4.3.1 controller未公布API48；API50虽公布但真实拒绝 | 服务端版本/endpoint能力边界；使用broker查询，不应承诺任意controller可完成 |
-| ACL | 常见资源、过滤和角色快捷操作；Share topic/group真实拒绝已测 | 新资源/操作枚举、deny快捷组合、controller ACL | 当前librdkafka接口缺口，可用公开协议补齐；不是Kafka整体不可实现 |
-| TLS、SASL | 默认/bundled各7正向组合、80负向检查、SCRAM512 TLS token生命周期通过 | mTLS、JKS导入、旧Kafka鉴权矩阵、token-based SASL登录 | 可实现；mTLS配置已有但未实测，JKS需要转换或独立解析 |
-| Console producer/consumer/share | 内置reader/formatter及主要配置已实现 | 任意Java reader/formatter/deserializer类加载 | 纯原生进程无法直接加载Java字节码；可重写等价原生插件，或引入JVM桥接 |
-| Producer/Consumer/Share performance | 核心payload、吞吐、事务、统计可用 | Java metrics全集、SimpleDateFormat与Java regex全方言 | 可实现原生近似/兼容层；Java客户端内部指标不宜伪造为完全同义 |
-| Verifiable producer/consumer | 核心事件链已实现 | 版本/故障矩阵 | 可实现，验证任务 |
-| Verifiable Share async | 有界8批回调、broker确认计数、退出drain、超时和ACL失败事件已合入并实测 | 多broker部分成功的逐partition/offset结果正在分支开发 | 可实现，当前vendor结果接口需要扩展，仍评为部分支持 |
-| Replica verification | 实际RF=2消息校验零lag、多broker恢复通过 | 人为offset/CRC不一致、异常退出恢复 | 可实现，需隔离故障fixture |
-| Storage | 二进制checkpoint、双SCRAM、static/standalone/initial真启动和官方reader验证已合入 | 多controller初始化/加入既有quorum；version-mapping/deps实际实现及streams默认值正在分支修复 | 可实现，属于磁盘格式实现，不依赖librdkafka能力 |
-| Dump log | 五类专用decoder、官方16fixtures、gzip/Xerial Snappy/LZ4/Zstd、CRC/截断、snapshot版本验证已合入 | magic0/1官方12组差分分支已通过，待提交；schema未穷尽类型版本 | 可实现，离线格式解析；保持未知版本显式错误 |
-| 发布质量 | 完整CI依赖、解压/33别名检查、readelf静态断言、CentOS7启动配置已提交 | 新代码三平台正式打包与旧环境实际执行 | 必须CI执行验证；不能以workflow存在宣称通过 |
+详细逐动作分级与复现资产见 [CAPABILITY_EVIDENCE_AUDIT.md](CAPABILITY_EVIDENCE_AUDIT.md)。
+其中 V 仅限已归档版本/场景，T 为实现未验证，G 为可实现缺口，S 为服务端限制，
+J 为 JVM-only 差异；协议/schema支持不等于真实运行验收。§11保留历史变更及当时统计，
+不能用历史残差描述否定当前实现，也不能将旧CI结果移用于新提交。
 
-最新主分支合并回归：352 library + 48 CLI + 15 offline tests 全部通过。当前修订不宣称下方旧400测试/约80%覆盖率仍代表本轮状态；覆盖率需重新测量。
+| 能力组 | 已合入实现与真实本地证据 | 保留边界 |
+|---|---|---|
+| Topics | `2d5e6c3` guard后由`8826325`实现显式limit的API75 v0分页，4.3.1完整cursor/字段差分，真实3.6.2拒绝 | 默认路径仍librdkafka；旧/未知版本明确Unsupported；不证明所有版本/权限组合 |
+| DeleteRecords / replica / log dirs | `58ae9f5` -1 highwater；`9ae9a6c`全串topic规范化；`d2db311`空/失败目录与顶层故障；均有真实数据+原版/帧代理证据 | 逐partition/目录错误可按原版exit0，须检查行内错误；Rust/Java regex全方言仍不同 |
+| Groups / Streams / transactions | `433b210`/`7f43b18`/`1237c7b`真实Streams应用恢复与管理；`35d2a0b`/`0835a96`真实abort/fencing/orphan恢复；经典reset `e3e6d40`/`2d3af7d` 15组策略+stale force四组合 | Streams API89 v1完整图未真机验证；经典入口与Streams协议应用恢复不可混同；保留reset安全差异 |
+| Controller / quorum / reassignment | 独立controller安全/切换、四voter增删、broker输入身份隔离、真实跨broker/logdir迁移与重启；见审计E3/E9 | broker-dependent操作需显式broker输入；4.3.1 controller API48缺失，API50公布但实际拒绝查询 |
+| ACL / auth | 协议fallback补USER/token/新操作，3.6.2旧版与4.3.1真实授权；mTLS、token登录及组合；`d204a2d`/`0f79985`原生JKS与内存身份 | JKS有限格式/算法；Java插件、GSSAPI/其他未验证机制及全动作鉴权笛卡尔积不宣称覆盖 |
+| Share / performance | 真async有界8批回调/drain和多broker部分结果；`72bb81e`真实fetch/socket选项；`5af8747`日期quoting/时区/毫秒与真实native统计 | locale/week全历法、Java regex、Java-only sensors保留；native统计不冒充Java同名同义指标 |
+| Storage / dump-log | 真二进制checkpoint官方reader+三种启动+SCRAM；多controller/加入/重启/多数派写；mapping/deps与streams默认值官方差分；五类decoder、magic0/1压缩/损坏和版本corpus | finite release/schema/corpus边界；未知版本显式失败；schema-only case不是官方reader差分 |
+| CI / 发布 | 当前master配置包含上述专项fixture和三平台交付检查 | 配置已合入不等于本轮CI已跑；旧v0.1.2不含新代码，后续发布和最终回归待整合 |
 
-### 客户端限制的正确区分
-
-- **librdkafka未暴露 ≠ Kafka不能做**：controller引导、新ACL枚举、部分quota/Share API可经稳定公开wire protocol实现。本项目已用独立协议路径补齐多项。
-- **服务端endpoint限制**：controller listener不提供任意broker API，不能借由DescribeCluster获取另一种endpoint topology。需按版本协商并选择broker/controller连接；参见 [KIP-919](https://cwiki.apache.org/confluence/spaces/KAFKA/pages/255068731/KIP-919%2BAllow%2BAdminClient%2Bto%2BTalk%2BDirectly%2Bwith%2Bthe%2BKRaft%2BController%2BQuorum%2Band%2Badd%2BController%2BRegistration) 和 [协议定义](https://kafka.apache.org/protocol.html)。
-- **Java运行时语义**：任意Java插件、Java客户端内部metrics、JMX不属于librdkafka的原生能力；需要原生替代实现或明确引入JVM桥接，不能通过增加参数实现。
-- **产品范围**：Connect/Broker启动器、run-class、Trogdor和完整metadata-shell不是物理不可实现，而是现有原生客户端CLI的范围外产品。保留11个入口范围外，不应写成全部“Rust做不到”。
-
-建议继续优先完成可实现且影响实际运维的缺口：Share逐项结果 → controller后续合并 → magic0/1及storage映射 → ACL协议扩展 → 异常副本fixture → 统一版本/鉴权回归和发布。Java插件/指标逐字等价与范围外服务入口不作为追求100%入口数字的任务。
-
----
-
-以下为历史审计正文，涉及旧实现或统计时以本节修订为准。
-
-报告日期：2026-08-06
-
-**维护约定**：每次新增或实质变更命令入口后，必须同步更新本报告（入口表、仪表盘计数、详细对比节、逐入口验收表、变更记录与测试现状），不得只改代码/README。
-
-本地对照源码：推荐浅克隆 Apache Kafka 至仓库旁目录（默认 `/root/code/kafka`），见 `docs/KAFKA_SOURCE_REFERENCE.md` 与 `scripts/fetch-kafka-source.sh`。
+librdkafka未暴露C接口不构成永久不可实现：本项目已通过Rust公开协议补齐多项。
+服务端endpoint/API限制必须与客户端缺口分开。任意Java类加载、JVM内部sensors为永久差异；
+Connect/Broker启动器、run-class、JMX、Trogdor与完整metadata-shell属于既定范围外产品。
+运行功能由Rust二进制完成，Java/Python仅用于测试oracle和开发资产生成。
 
 ## 1. 结论摘要
 
 本项目当前是一个可用的 Rust Kafka 管理与数据 CLI，但还不能称为 Apache Kafka 全部 Bash 工具的完整复刻。
 
 - Apache Kafka 对比基准：`trunk`（本机浅克隆 `/root/code/kafka` 当前为 `89ccd6a`；报告历史段落中的旧提交哈希仍可能指向当时审计点）。
-- 本项目审计实现基准：`master` 工作树；本轮新增 `dump-log`、`storage`，并已覆盖 verifiable-consumer / replica-verification。
+- 本项目实现基准：master `e9db915`；逐动作证据索引见独立审计，不以新增入口名称推断验收。
 - Kafka 原版 `bin/` 目录有 44 个 `.sh` 入口；本项目识别其中 **33** 个兼容名称，入口覆盖率为 **33/44（75.0%）**。这个数字只表示入口名称，不表示选项或行为已完全兼容。
-- 按本报告的功能口径，33 个兼容入口中 **17** 个达到核心功能“已支持”，**16** 个为“部分支持”；另有 **11** 个原版入口**有意不实现**（JVM 服务 / Connect / 测试框架等）。因此不能把 75% 的入口覆盖率解释成完整功能覆盖率，更不能宣称 100% 兼容。
+- 33个入口按动作分别列已验证、实现未验证、可实现缺口、服务端限制和JVM-only差异；不继续使用旧17/16入口评级推算完成率。11个原版入口在范围外，不宣称100%兼容。
 - 已覆盖的核心领域包括 Topic、Consumer/Share/Streams Group、配置、ACL、分区迁移、console/verifiable/perf 工具、replica verification、dump-log、KRaft storage format/info，以及 cluster/transactions/quorum 等管理路径。
 - **明确不在范围内**：Connect 五件套、`kafka-server-start/stop`、`kafka-run-class`、`kafka-jmx`、`trogdor`、完整交互式 `kafka-metadata-shell`（见 §3.2）。
 - 当前网络栈以 `rdkafka`（librdkafka）为主；`krafka` 仍用于部分 Admin/Fetch/Share 协议路径。
@@ -58,9 +46,9 @@
 
 | 状态 | 含义 |
 |---|---|
-| 已支持 | 核心动作和主要输入语义已实现，并有自动化测试覆盖 |
-| 部分支持 | 命令可用，但缺少原版的一部分资源类型、选项、输出细节或高级模式 |
-| 未支持 | 没有对应命令入口或实质实现 |
+| V / V历史 | 指定真实场景已验证 / 历史弱证据，按独立审计的范围使用 |
+| T / G | 已有执行路径但该场景未验证 / 可原生实现的确定缺口 |
+| S / J | 服务端版本/endpoint限制 / JVM-only插件或内部状态差异 |
 | 有意差异 | 本项目为了安全或机器可读输出而采用不同默认行为 |
 
 ### 2.1 审计方法与统计口径
@@ -69,23 +57,23 @@
 
 1. Apache Kafka 基准提交的 `bin/*.sh`，以及脚本实际转发到的 Java `*CommandOptions`/`OptionSpec` 定义。
 2. 本项目 `src/cli.rs` 的 clap 命令树、`src/commands.rs` 的执行路径、`src/ffi.rs` 的 librdkafka 调用。
-3. `tests/cli.rs`、Kafka 3.6.2/4.3.1 集成测试（含 `kafka_full_integration` 完整 testcontainers 矩阵）与 GitHub Actions 结果。
+3. `tests/cli.rs`、Kafka 3.6.2/4.3.1 集成测试（含 `kafka_full_integration` 完整 testcontainers 矩阵）与固定提交的本地验收资产。新增GitHub Actions仅核对配置，不声称本轮运行结果。
 
 “入口覆盖”只统计可识别的脚本名称；“动作覆盖”统计 list/create/alter 等一级动作；“选项覆盖”必须同时具备解析和有效执行语义。仅能解析、没有后端效果的参数不算支持。本报告不以输出逐字符一致为目标，表格/JSON 属于本项目自己的输出契约。
 
 ### 2.2 覆盖度仪表盘
 
-可靠性修补：CI 显式执行 `kafka_4_depth_integration` 的 13 个 ignored 测试；正式 Release 复用完整 CI，只有质量检查与全部平台打包成功才发布。归档解压后验证版本、帮助命令和 33 个兼容脚本。新增三 broker KRaft fixture（`tests/fixtures/kafka-multi/compose.yml`）与 `scripts/test-multi-broker.sh`，覆盖 RF=3 下 broker 停止、under-replicated 过滤、重启后的 ISR 恢复；配置和 workflow 静态校验通过，真实运行结果须以对应测试执行为准。
+当前仪表盘仅列可从本次代码和证据核验的事实。新增测试wrapper/CI步骤存在，
+不等于已执行；主工作区最终回归待整合，旧测试总数与覆盖率不再作为当前指标。
 
-| 维度 | 结果 | 解读 |
-|---|---:|---|
-| Kafka `.sh` 入口 | 33 / 44（75.0%） | 11 个入口有意不实现（JVM 服务/Connect/Trogdor/完整 metadata-shell） |
-| 入口功能评级 | 17 已支持 / 16 部分支持 / 11 未支持（范围外） | “已支持”表示核心动作与主要语义可用，不表示输出逐字符一致 |
-| 已覆盖入口的一级动作 | 80+ | 33 个入口均有真实执行路径；storage 含 5 个子命令；不代表参数/输出逐字符兼容 |
-| librdkafka 2.12 Admin operation | 21 / 21 个应调用操作 | 22 个实际枚举中，旧 `AlterConfigs` 被 `IncrementalAlterConfigs` 替代 |
-| 普通自动化测试 | 400 个通过 | 337 library + 48 CLI + 13 offline_tools + 2 full_integration（offline/inventory）；Kafka 3/4 集成、`kafka_4_depth`（13）、`kafka_full_integration` live（6）默认 ignored，由 CI/本地 Docker 运行；含集成后 `cargo llvm-cov --include-ignored` 行覆盖约 80% |
-| 已验证 broker | Kafka 3.6.2、Kafka 4.3.1 | 当前基准在两者全绿；均为单 broker 代表性路径，不等于完整兼容矩阵 |
-| 静态发布目标 | glibc、x86_64 musl、aarch64 musl | musl 只在 CI 构建；ARM64 交叉编译后经 QEMU 启动验证 |
+| 维度 | 当前状态 | 解读 |
+|---|---|---|
+| Kafka脚本入口 | 33 / 44（75.0%） | 名称覆盖，不是动作、参数或语义完成率；11个范围外 |
+| 动作证据 | 33入口逐动作分级 | 见独立审计V/T/G/S/J，避免单一“已支持”掩盖同入口未验收动作 |
+| C Admin调用清单 | §12接口库存 | 调用存在不等于所有参数、版本、故障已实测 |
+| 当前测试通过总数/覆盖率 | 待父工作区最终回归整合 | 本次文档任务未执行cargo测试，不相加不同提交的历史数字 |
+| 真实broker证据 | 3.6.2 / 4.3.1指定场景，含多broker/controller | 不外推为所有Kafka release或鉴权/版本笛卡尔积通过 |
+| 静态交付 | glibc、x86_64 musl、aarch64 musl配置 | 本轮CI仅配置已合入；旧Release与新master分开，不在本地构建musl |
 
 原版动作数 75 的构成：Topics 5、Consumer Groups 6、Share Groups 5、Streams Groups 5、Transactions 6、Features 6、Client Metrics 4、Delegation Tokens 4、Metadata Quorum 3、Configs 2、ACLs 3、Reassignment 5、Cluster 3，其余 18 个入口各 1。Console producer/consumer/share-consumer、E2E Latency、Producer Performance、普通/Share Consumer Performance、Verifiable Producer/Consumer/Share Consumer、Replica Verification、通用 Groups list 与 Streams Application Reset 属于单动作命令；本项目额外把 API versions 也放入 cluster 子命令。
 
@@ -95,45 +83,45 @@
 
 | Apache Kafka 脚本 | Rust 入口 | 状态 | 说明 |
 |---|---|---|---|
-| `kafka-topics.sh` | `kafka topics` | 已支持 | list、describe、create、alter、delete |
-| `kafka-console-producer.sh` | `kafka produce` | 部分支持 | 行输入、sync/async、key、JSON、headers、partition、reader config 及主要 producer 调优参数；未复刻可插拔 reader class |
-| `kafka-producer-perf-test.sh` | `kafka producer-perf-test` | 部分支持 | 三种 payload、限速、key 分布、warmup、事务、延迟分位数及 metrics；完整 Java metrics 和 Java regex 全方言仍有边界 |
-| `kafka-e2e-latency.sh` | `kafka e2e-latency` | 已支持 | 同步生产/消费、自动建 topic、key/value/header 校验、平均与分位延迟、named/legacy 参数；错误堆栈与个别 optional arg 为有意差异 |
-| `kafka-verifiable-producer.sh` | `kafka verifiable-producer` | 已支持 | JSON Lines systest 事件、异步 delivery、限速、acks、重复 key、value prefix、create time 与配置优先级；异常类名非 Java FQCN 为有意差异 |
-| `kafka-console-consumer.sh` | `kafka consume` | 部分支持 | topic/include/group/partition/offset/from-beginning/max-messages/timeout/isolation、formatter config 和 StringDeserializer；未复刻任意 Java formatter/deserializer class 加载 |
-| `kafka-console-share-consumer.sh` | `kafka share-consume` | 部分支持 | KIP-932 ShareFetch/ShareAcknowledge、accept/release/reject、超时、formatter、delivery count 与配置优先级；未复刻任意 Java formatter/deserializer class 和全部 Java consumer property |
-| `kafka-share-consumer-perf-test.sh` | `kafka share-consumer-perf-test` | 部分支持 | 多 Share Consumer、记录/字节吞吐、超时、周期/逐 consumer/汇总 CSV 和 native metrics；fetch/socket 旋钮与 Java metrics 集合未完全等价 |
-| `kafka-consumer-perf-test.sh` | `kafka consumer-perf-test` | 部分支持 | topic/include、记录/字节吞吐、rebalance/fetch 时间、周期/汇总十列 CSV 和 native metrics；Java metrics 集合、完整日期格式与 rebalance 回调精度不完全等价 |
-| `kafka-verifiable-share-consumer.sh` | `kafka verifiable-share-consumer` | 部分支持 | JSON Lines systest 事件、verbose record、max-messages、offset reset、sync/async/auto 及循环 accept/release/reject/renew pattern；async completion 当前由同步提交实现 |
-| `kafka-verifiable-consumer.sh` | `kafka verifiable-consumer` | 已支持 | JSON Lines systest 事件、assignment/revocation、records/commits、classic 与 KIP-848 protocol、static membership 与 reset policy |
-| `kafka-replica-verification.sh` | `kafka replica-verification` | 部分支持 | 按 broker 拉取 replica 数据、batch offset/CRC 校验、max lag 周期报告；原版多线程 barrier 改为异步并发 Fetch |
-| `kafka-dump-log.sh` | `kafka dump-log` | 部分支持 | `.log`/`.index`/`.timeindex`、`.txnindex`、producer `.snapshot`、控制记录（ABORT/COMMIT/LeaderChange 等）、StringDecoder；coordinator 专用 decoder 未实现 |
-| `kafka-storage.sh` | `kafka storage` | 部分支持 | `random-uuid`、`info`、`format`（`meta.properties` + `__cluster_metadata-0/` + `kafka-cli-bootstrap.residual.json`）；**不写** Kafka 保留的二进制 `bootstrap.checkpoint` 文件名；完整 RecordsSnapshotWriter / SCRAM 未实现 |
-| `kafka-consumer-groups.sh` | `kafka groups` | 已支持 | list、批量 describe/delete/reset-offsets、delete-offsets，以及 reset CSV 导入导出；regex 方言与 protocol-epoch 边界见详细节 |
-| `kafka-groups.sh` | `kafka all-groups` | 已支持 | list；group-type、protocol、consumer、share、streams 过滤，覆盖全部 Kafka group 类型 |
-| `kafka-share-groups.sh` | `kafka share-groups` | 已支持 | list、describe、delete、reset-offsets、delete-offsets，覆盖 Share Group 状态、成员、assignment 与 offset 管理 |
-| `kafka-streams-groups.sh` | `kafka streams-groups` | 已支持 | list、describe、delete、reset-offsets、delete-offsets，覆盖 Streams task assignment、offset lag、内部 topic 与 Kafka 4.4 topology description |
-| `kafka-streams-application-reset.sh` | `kafka streams-application-reset` | 已支持 | input/intermediate topic offset reset、active member 检查与 force remove、内部 topic 推断/显式删除、dry-run 和 CSV reset plan |
-| `kafka-configs.sh` | `kafka configs` | 部分支持 | topic、broker（含 default）、group、SCRAM、client quota、broker logger、client metrics；提供 `--bootstrap-controller` 参数路由；纯 controller listener 会话未验证完整，不能视为完整支持 |
-| `kafka-client-metrics.sh` | `kafka client-metrics` | 已支持 | list、describe、alter、delete、自动生成 Kafka UUID 名称及全部 subscription 配置参数 |
-| `kafka-features.sh` | `kafka features` | 部分支持 | describe、upgrade、downgrade、disable、version-mapping、feature-dependencies；提供 `--bootstrap-controller` 参数路由；纯 controller listener 会话未验证完整，不能视为完整支持 |
-| `kafka-transactions.sh` | `kafka transactions` | 已支持 | list、describe、describe-producers、abort、find-hanging、forceTerminateTransaction；保留 coordinator 与指定 broker 语义 |
-| `kafka-metadata-quorum.sh` | `kafka metadata-quorum` | 部分支持 | describe status/replication、add-controller、remove-controller；完整 DescribeQuorum v2 与动态 voter API；提供 `--bootstrap-controller` 参数路由；纯 controller listener 会话未验证完整，不能视为完整支持 |
-| `kafka-delegation-tokens.sh` | `kafka delegation-tokens` | 已支持 | create、renew、expire、describe；owner/requester/renewer、标准 Base64 HMAC 与 `-1` 时间语义 |
-| `kafka-get-offsets.sh` | `kafka offsets` | 已支持 | 常规 OffsetSpec 使用 librdkafka ListOffsets；分层存储 `-4/-5/-6` 使用 ListOffsets v11 协议 fallback；过滤与逐 partition 语义已对齐；表格/JSON 输出为有意差异 |
-| `kafka-acls.sh` | `kafka acls` | 部分支持 | librdkafka Admin API；list/add/remove、常见资源和 producer/consumer 快捷角色 |
-| `kafka-reassign-partitions.sh` | `kafka reassign` | 部分支持 | generate/execute/verify/cancel/list；execute 限流/安全参数及 verify/cancel throttle 生命周期；提供 `--bootstrap-controller` 参数路由；纯 controller listener 会话未验证完整，不能视为完整支持 |
-| `kafka-delete-records.sh` | `kafka delete-records` | 已支持 | JSON 文件；原生入口支持预览，兼容脚本按原版立即执行 |
-| `kafka-leader-election.sh` | `kafka leader-election` | 已支持 | preferred/unclean、单分区、JSON 文件批量选择或全部分区；兼容脚本按原版立即执行 |
-| `kafka-log-dirs.sh` | `kafka log-dirs` | 已支持 | broker/topic 过滤与目录、大小、lag 展示 |
-| `kafka-broker-api-versions.sh` | `kafka api-versions` | 已支持 | 全 broker 或指定 broker 的 API version 范围 |
-| `kafka-cluster.sh` | `kafka cluster` | 部分支持 | cluster ID、endpoints（含 fenced broker）、API versions、unregister；提供 `--bootstrap-controller` 参数路由；纯 controller listener 会话未验证完整，不能视为完整支持 |
+| `kafka-topics.sh` | `kafka topics` | V / S | list/describe/create/alter/delete；显式partition limit走Rust API75完整分页，默认librdkafka，旧版本明确拒绝 |
+| `kafka-console-producer.sh` | `kafka produce` | V历史 / J | 行输入、sync/async、key、JSON、headers、partition、reader config 及主要 producer 调优参数；未复刻可插拔 reader class |
+| `kafka-producer-perf-test.sh` | `kafka producer-perf-test` | V / T / J | 三种 payload、限速、key 分布、warmup、事务、延迟分位数及 metrics；完整 Java metrics 和 Java regex 全方言仍有边界 |
+| `kafka-e2e-latency.sh` | `kafka e2e-latency` | V历史 | 同步生产/消费、自动建 topic、key/value/header 校验、平均与分位延迟、named/legacy 参数；错误堆栈与个别 optional arg 为有意差异 |
+| `kafka-verifiable-producer.sh` | `kafka verifiable-producer` | V历史 | JSON Lines systest 事件、异步 delivery、限速、acks、重复 key、value prefix、create time 与配置优先级；异常类名非 Java FQCN 为有意差异 |
+| `kafka-console-consumer.sh` | `kafka consume` | V / J | topic/include/group/partition/offset/from-beginning/max-messages/timeout/isolation、formatter config 和 StringDeserializer；未复刻任意 Java formatter/deserializer class 加载 |
+| `kafka-console-share-consumer.sh` | `kafka share-consume` | V / S / J | KIP-932 ShareFetch/ShareAcknowledge、accept/release/reject、超时、formatter、delivery count 与配置优先级；未复刻任意 Java formatter/deserializer class 和全部 Java consumer property |
+| `kafka-share-consumer-perf-test.sh` | `kafka share-consumer-perf-test` | V / G / J | 多consumer、吞吐/CSV/native metrics；fetch/socket已真实请求及setsockopt验收，完整Java sensors/locale/week不等价 |
+| `kafka-consumer-perf-test.sh` | `kafka consumer-perf-test` | V / G / J | topic/include、记录/字节吞吐、rebalance/fetch 时间、周期/汇总十列 CSV 和 native metrics；Java metrics 集合、完整日期格式与 rebalance 回调精度不完全等价 |
+| `kafka-verifiable-share-consumer.sh` | `kafka verifiable-share-consumer` | V / T | JSON事件、sync/async/auto；真async有界回调/drain、多broker逐partition部分结果已实测 |
+| `kafka-verifiable-consumer.sh` | `kafka verifiable-consumer` | V历史 / T / J | JSON Lines systest 事件、assignment/revocation、records/commits、classic 与 KIP-848 protocol、static membership 与 reset policy |
+| `kafka-replica-verification.sh` | `kafka replica-verification` | V / G | 按 broker 拉取 replica 数据、batch offset/CRC 校验、max lag 周期报告；原版多线程 barrier 改为异步并发 Fetch |
+| `kafka-dump-log.sh` | `kafka dump-log` | V / T / J | 日志/伴生索引/snapshot、五类专用decoder、magic0/1及压缩/损坏官方corpus；未覆盖版本保持显式失败 |
+| `kafka-storage.sh` | `kafka storage` | V / S | 真二进制checkpoint、feature/voter/SCRAM引导、官方reader和真实启动、quorum加入、原生mapping/deps；有限release范围 |
+| `kafka-consumer-groups.sh` | `kafka groups` | V历史 / V / G | list/describe/delete/reset/delete-offsets；逐分区错误保留、原版允许exit0；regex/epoch/完整故障组合有边界 |
+| `kafka-groups.sh` | `kafka all-groups` | V历史 / T | list及type/protocol过滤有执行路径；Classic/Consumer/Share代表实测，活跃Streams的本入口过滤未独立验收 |
+| `kafka-share-groups.sh` | `kafka share-groups` | V历史 / T | list、describe、delete、reset-offsets、delete-offsets，覆盖 Share Group 状态、成员、assignment 与 offset 管理 |
+| `kafka-streams-groups.sh` | `kafka streams-groups` | V / T / S | 真实Streams应用的成员/task/offset、恢复/重放与管理；完整topology要求API89 v1，尚无真机完整图 |
+| `kafka-streams-application-reset.sh` | `kafka streams-application-reset` | V / T | 15组真实策略、完整CSV scope拒绝、真实stale force四组合；force dry-run也驱逐；allowlist提前拒绝是安全差异 |
+| `kafka-configs.sh` | `kafka configs` | V / S | 普通/default/logger/quota/SCRAM资源及纯controller真实路径；按endpoint区分可写与不可查询API |
+| `kafka-client-metrics.sh` | `kafka client-metrics` | V历史 | list、describe、alter、delete、自动生成 Kafka UUID 名称及全部 subscription 配置参数 |
+| `kafka-features.sh` | `kafka features` | V / T / S | 六动作与broker/controller describe/dry-run；实际跨release升降级及全部离线future映射仍非真机验收 |
+| `kafka-transactions.sh` | `kafka transactions` | V / T | 六动作；真实open事务abort、存活producer fencing、coordinator丢失orphan恢复及故障拒绝 |
+| `kafka-metadata-quorum.sh` | `kafka metadata-quorum` | V / S | describe status/replication、真实多controller add/remove、observer加入/catchup/重启/多数派写入 |
+| `kafka-delegation-tokens.sh` | `kafka delegation-tokens` | V / S | 四动作真实issuer生命周期、token SCRAM登录/mTLS/controller；token身份管理请求服务端拒绝 |
+| `kafka-get-offsets.sh` | `kafka offsets` | V历史 / T / S | 常规 OffsetSpec 使用 librdkafka ListOffsets；分层存储 `-4/-5/-6` 使用 ListOffsets v11 协议 fallback；过滤与逐 partition 语义已对齐；表格/JSON 输出为有意差异 |
+| `kafka-acls.sh` | `kafka acls` | V / S | C Admin与Rust协议fallback；USER/token/新操作、broker/controller和旧版授权；shortcut+deny按原版拒绝 |
+| `kafka-reassign-partitions.sh` | `kafka reassign` | V / S | generate/execute/verify/cancel/list、真实跨broker/logdir迁移/重启与throttle；controller需broker输入完成依赖数据的动作 |
+| `kafka-delete-records.sh` | `kafka delete-records` | V | JSON、非负及-1 highwater实际删除；预览/兼容立即执行与逐partition错误exit0差分 |
+| `kafka-leader-election.sh` | `kafka leader-election` | V / T / S | preferred/unclean、单分区、JSON 文件批量选择或全部分区；兼容脚本按原版立即执行 |
+| `kafka-log-dirs.sh` | `kafka log-dirs` | V | broker/topic过滤；真实空/非空/失败目录保留，顶层/传输错误非零；目录行内错误可exit0 |
+| `kafka-broker-api-versions.sh` | `kafka api-versions` | V | 全 broker 或指定 broker 的 API version 范围 |
+| `kafka-cluster.sh` | `kafka cluster` | V / S | broker/controller真实ID、fenced endpoints及unregister；旧controller版本能力不足明确拒绝 |
 
 兼容入口可以通过软链接名称调用，支持带或不带 `.sh` 后缀。对原版使用 `--create`、`--describe` 等动作 flag 的部分脚本，会自动改写为 Rust 子命令。原版 mutation 动作会同时保留“立即执行”语义，不会被静默降级为预览；`kafka-cluster.sh` 接受原版 `cluster-id` 名称及 `-b/-c/-i` 短参数，同时保留 `id` 作为原生别名。
 
 ### 3.2 有意不实现 / 无法等价复刻的原版脚本
 
-以下 **11** 个入口**不会**作为本项目目标能力交付。它们依赖 JVM 运行时、完整 Broker/Connect 进程模型或大规模交互式元数据文件系统，与“原生静态客户端 CLI”定位冲突。
+以下 **11** 个入口在当前产品范围外：完整JVM服务/Connect进程、JMX/RMI工具或交互元数据浏览器属于独立产品，并非全部在Rust中物理不可实现。
 
 | 类别 | 脚本 | 不实现原因 |
 |---|---|---|
@@ -141,41 +129,32 @@
 | Connect 辅助 | `connect-plugin-path.sh`、`connect-internal-topics.sh` | 依赖 Connect 插件类路径与 JVM 类加载 |
 | Broker 进程 | `kafka-server-start.sh`、`kafka-server-stop.sh` | 启动/停止 Kafka broker 进程 |
 | JVM 基础设施 | `kafka-run-class.sh` | 通用 Java classpath runner |
-| JMX | `kafka-jmx.sh` | 依赖 Java JMX/RMI 客户端栈；纯 Rust 无稳定等价协议栈 |
+| JMX | `kafka-jmx.sh` | 独立JMX/RMI运维工具在本产品范围外，不以现有客户端缺接口证明Rust不可能实现 |
 | 故障注入测试 | `trogdor.sh` | Trogdor 代理/协调器测试框架 |
 | 交互元数据 shell | `kafka-metadata-shell.sh` | 完整交互式 KRaft metadata image 浏览器（文件系统 + 多命令 shell）；体量接近独立产品 |
 
-**部分实现说明（已有入口，但能力有边界）**：
-
-| 入口 | 已实现 | 明确未实现 / 弱实现 |
-|---|---|---|
-| `dump-log` | `.log`/`.index`/`.timeindex`、`.txnindex` v0、producer `.snapshot` v1、控制记录类型命名与 EndTxn/LeaderChange 前缀、StringDecoder | offsets/transaction/cluster/remote/share 专用 decoder；KRaft control 记录完整 Java JSON 细节 |
-| `storage` | `random-uuid`；`info`；`format` 写 meta.properties + `__cluster_metadata-0/` + `kafka-cli-bootstrap.residual.json`（**永不**占用二进制 `bootstrap.checkpoint` 名） | 完整 RecordsSnapshotWriter 二进制 KRaft 快照；`--add-scram`；动态 quorum 完整 topology 物化 |
-| `replica-verification` 等 | 见 §3.1 | 多 broker 不一致集成矩阵、Java metrics 全集等 |
-
-若未来需要 Connect/Broker 运维，应使用官方 Kafka 发行包或专用编排工具，而不是扩展本 CLI。
+**已有入口的边界**：storage与dump-log已包含真实磁盘格式/专用decoder实现，
+不再是残差JSON或占位入口；有限release/schema版本仍须保留。replica故障已由真实RF2
+数据与代理验收，尚未穷尽所有版本/压缩/并发组合。Java插件、内部sensors等见§5。
 
 ## 4. 已覆盖命令的详细对比
 
 ### 4.1 Topics
 
-已支持：
+list、describe、create、alter、delete保留原生及兼容脚本入口；支持手工assignment、
+默认partition/RF sentinel、if-exists、topic UUID、internal/ISR/leader/override过滤。
+常用生产消费、多broker副本/ISR/掉队恢复有真实证据，全Java regex方言不承诺。
 
-- list、describe、create、alter、delete。
-- topic 名称和 Java 风格整串正则匹配。
-- create 的 partitions、replication factor、手工 replica assignment、重复 `--config`、`--if-not-exists`；未指定 partition 数或 replication factor 时均使用 librdkafka `-1` sentinel 交给 broker 默认值决定，手工 assignment 与这两个计数参数按原版互斥。
-- alter 增加 partition 数量、手工 assignment、`--if-exists`，topic 参数支持整串正则并对全部匹配 topic 发出请求。
-- delete 的正则选择和 `--if-exists`。
-- describe 过滤：under-replicated、unavailable、under-min-ISR、at-min-ISR、topics-with-overrides、exclude-internal。
-- describe 通过 librdkafka `DescribeTopics` 返回 topic UUID，支持按 `--topic-id` 选择、非零 ID 覆盖同时提供的 topic 名、零 ID 回退 topic 名，以及 `--if-exists`；表格/JSON 包含 replication factor 和非默认有效配置。
-- 接受并校验 `--partition-size-limit-per-response`，完整结果由 librdkafka 自动获取。
-- unavailable 判定会核对 leader 是否仍在 live broker 集合中。
+显式 `--partition-size-limit-per-response` 经 `8826325` 改为Rust公开API75 v0：
+每页实际发送limit并遍历cursor至结束，排序合并完整结果；默认无显式limit仍走librdkafka。
+统一认证与总timeout覆盖discovery/metadata/pages/configs，不按页重置。
+真实4.3.1所选3+4个partition在limit1/2下分别7/4个请求，Java limit1也为7；
+完整字段与默认输出一致，alias/空PATH及过滤实际验证。真实3.6.2默认describe成功，
+显式limit明确Unsupported且不发API75；未来未知版本同样明确拒绝。
+重复/空非终cursor、截断、超大数组、授权错误与慢页总预算均有真实帧代理验收，
+错误无panic/无部分JSON。见 [分页证据](../tests/fixtures/TOPIC_PARTITION_LIMIT.md)。
 
-缺少或有差异：
-
-- librdkafka 2.12 C Admin API 未暴露 `partition-size-limit-per-response` 请求旋钮，因此该兼容参数不会强制指定单次响应的 partition 上限；结果集合不受影响。
-- Kafka 4.4 原版 `--delete-config` 只打印“自 4.0 起不再支持”的弃用警告，不再执行配置删除；本项目不提供这个无效果占位参数，topic 配置删除由 `configs alter --delete-config` 实际执行。
-- 表格列名和排版不是原版逐字符复制。
+表格/JSON为本项目输出契约；原版废弃且无效果的topics delete-config由configs实际修改替代。
 
 ### 4.2 Console Producer
 
@@ -215,23 +194,16 @@ Producer 配置遵循原版三层优先级：显式 CLI 选项覆盖 `--command-
 
 ### 4.5 Configs
 
-已支持：
+支持topic/broker/default/group/logger/client-metrics配置、user/client/IP复合quota、
+双SCRAM凭据、selector、分组config解析、add-config-file及预览/execute。
+broker default空资源名由Rust协议路径表达，不能据C setter限制声称无法实现。
+纯controller DescribeCluster引导、安全/切换、默认配置写读回与SCRAM真实登录已验收，
+见 [controller证据](../tests/fixtures/kafka-controller/VALIDATION.zh-CN.md)。
 
-- topic、broker、group 的 describe 和增量 add/delete config；broker 支持命名实体和 `--entity-default` 默认实体。
-- describe 可省略 entity-name 枚举该类型的全部实体；默认只显示动态 override，原版 `--all` 显示继承、静态和默认配置。多实体输出包含 entity type/name 与 config source。
-- 原版复数 entity type（`topics`、`brokers`、`groups`、`users`）以及兼容的单数别名。
-- user SCRAM credential describe、upsert 和 delete，支持 SCRAM-SHA-256、SCRAM-SHA-512、iterations 与 password。
-- user、client、IP quota 的 describe/alter/delete；支持重复 entity-type/entity-name 的 user+client 复合实体，以及 users/clients/ips 的 default entity。quota 值按 Kafka Double 语义解析，删除前会与现有配置核对。
-- 接受原版 `--topic`、`--client`、`--user`、`--broker`、`--broker-logger`、`--ip`、`--client-metrics`、`--group` 及四类 `--*-defaults` 专用 selector；user/client 复合 quota 支持一个命名实体与另一个默认实体。兼容入口也会按第 N 个 type 对应第 N 个 name/default 的原版顺序语义处理通用 selector。
-- broker-logger 与 client-metrics 的 describe/alter/delete；broker logger 请求路由到指定 broker，client metrics 支持省略名称枚举全部 subscription，并把写请求路由到 controller。
-- SCRAM 预览只显示 mechanism 和 iterations，不回显 password。
-- alter 支持原版 `--add-config-file` Java properties 文件，并与 `--add-config` 互斥；普通 config 预览统一使用表格/JSON，而非手工文本。
-- `--add-config` 支持原版逗号分隔列表及方括号分组值，例如 `cleanup.policy=[compact,delete],retention.ms=60000`；括号内逗号/等号保留，重复 key 按 Java Properties 语义由后值覆盖，非法括号会在请求前拒绝。
-- `--delete-config` 按原版支持单次逗号分隔多个 key 并逐项 trim；重复实体类型、非整数 broker/broker-logger ID 以及 add-config 非法 key 字符会在任何 broker 请求前拒绝。
-- IP entity name 在 Admin 请求前按原版验证为合法 IP 或可解析主机名；alter 显式空 `--entity-name` 会拒绝并提示使用 `--entity-default`。
-- 原生子命令支持预览与 `--execute`；兼容脚本的原版 `--alter` 动作立即执行。
-
-支持 `--bootstrap-controller` 作为 admin bootstrap 路由（与 `--bootstrap-server` 互斥）。Java Admin 的独立 controller bootstrap 会话语义仍不完全等价：当前实现把 controller 地址当作 bootstrap 目标走 `protocol_admin`，纯 controller listener 上 Metadata 初始化失败时返回真实连接错误。Client quotas 使用 Kafka DescribeClientQuotas/AlterClientQuotas API 48/49；broker-logger/client-metrics 与 broker default entity 使用 DescribeConfigs/IncrementalAlterConfigs 32/44，client-metrics 枚举还使用 ListConfigResources 74。librdkafka 2.12 没有 quota 和高级配置资源的公开 C API；broker default entity还必须使用空 ConfigResource name，而 `rd_kafka_ConfigResource_new` 在 name 长度为 0 时返回 NULL。因此这些路径由项目协议客户端完成版本协商、目标 broker/controller 路由和逐资源错误处理。SCRAM upsert 依赖启用 OpenSSL 的 librdkafka；bundled 与 musl 构建均启用 vendored OpenSSL。
+按实际endpoint能力区分：4.3.1 controller的API49 quota写、API51 SCRAM写有实际证据；
+API48未公布，API50虽公布但查询实际拒绝，查询改用broker端点。
+broker logger等broker依赖操作需对应broker连接；不是所有API都能由controller完成。
+认证组合有限，不宣称每资源×动作×机制全部覆盖；敏感password不在预览回显。
 
 ### 4.6 Get Offsets
 
@@ -241,27 +213,36 @@ earliest-local/`-4`、latest-tiered/`-5`、earliest-pending-upload/`-6` 也已�
 
 ### 4.7 ACLs
 
-已支持：list/add/remove；Topic、Group、Cluster、Transactional ID；单次命令可重复指定 topic/group/transactional-id，list 可重复指定 principal，并对重叠查询结果去重；Literal/Prefixed，以及查询和删除使用的 Any/Match；allow/deny principal 与各自 host 的笛卡尔积；常见 operations；producer、consumer、idempotent 快捷角色。add 与原版一样拒绝只适用于过滤器的 Any/Match；显式 operation 会按 Kafka `AclEntry.supportedOperations` 与各 resource type 预校验。add 执行前按资源查询已有 binding，只把缺失项交给 CreateAcls，重复执行返回 `ALREADY_EXISTS` 计数而不会创建重复记录。consumer-only 角色拒绝 cluster/transactional-id，producer+consumer 时允许这些 producer 资源。remove 指定 principal 时按 permission、host、operation 精确删除且 operation 默认 All；未指定 principal 时使用全 ACL entry filter，删除资源过滤器匹配的全部条目。原生子命令使用预览与 `--execute`；兼容脚本 `--add` 立即执行，`--remove --force` 接受原版 force 语义。Create、Describe 和 Delete 均通过 librdkafka Admin API 执行。
+list/add/remove包含librdkafka常用路径及Rust公开协议fallback，补USER、
+DelegationToken、TwoPhaseCommit/CreateTokens/DescribeTokens等枚举；
+新资源受实际协商版本限制，不再以C枚举缺失拒绝全部能力。
+真实4.3.1 broker/controller及3.6.2旧版本有CRUD/授权、prefix/host/deny证据，
+合法空列表与未授权假空分开验证；未知枚举/未来版本明确失败。
+见 [native ACL](../tests/fixtures/ACL_NATIVE_AUDIT.md)、
+[legacy ACL](../tests/fixtures/ACL_LEGACY_AUDIT.md)。
 
-缺少或有差异：
-
-- 未支持 Kafka 4.4 的 `--user-principal` 资源语义。
-- librdkafka 2.12 的 ACL ResourceType 不包含 Delegation Token；使用 `--delegation-token` 时会明确返回不支持，而不会切换到另一套协议实现。
-- librdkafka 2.12 的 ACL operation enum 不包含 Kafka 4.4 的 TwoPhaseCommit/CreateTokens/DescribeTokens；这些名称会返回明确能力错误。
-- 未支持 `--bootstrap-controller`（ACL 走 librdkafka Admin，无独立 controller bootstrap 会话）。
-- 原版 remove 会交互确认或使用 `--force`；本项目不做交互确认：原生形式使用 `--execute`，兼容入口接受 `--force`，未提供 force 时保持预览。
-- 快捷角色当前只允许 allow principal/host，不允许 deny 组合。
-- ACL FFI 使用窄范围 RAII 封装管理 Admin queue、options、event 和 native binding 生命周期。
+producer/consumer快捷角色与deny组合原版即禁止，本项目同样拒绝，不列缺陷。
+TwoPhaseCommit ACL创建不证明2PC事务执行；混合响应单元测试不自动成为真broker证据。
+remove预览/force及结构化输出有意不同于逐字Java文本。
 
 ### 4.8 Partition Reassignment
 
-已支持：generate、execute、verify、cancel、list；topics-to-move 与 reassignment JSON；broker list；rack-aware/disable-rack-aware；log directory relocation。原生子命令提供预览与 `--execute`，兼容脚本的原版 `--execute`/`--cancel` 动作立即执行。execute 支持原版 `--additional` 的全局活动迁移保护、`--disallow-replication-factor-change` 的逐分区复制因子校验、`--throttle` 的 topic/broker leader/follower replication throttle，以及 `--replica-alter-log-dirs-throttle` 的 broker log-dir throttle。throttle 通过 librdkafka `IncrementalAlterConfigs` 写入，并把已有迁移和新增计划合并计算 source/destination replicas。verify 在全局 partition reassignment 与目标 log-dir move 均结束后自动清理 throttle；cancel 成功后也会清理；两者均支持 `--preserve-throttles` 跳过清理。
+generate/execute/verify/cancel/list及rate/logdir throttle生命周期已有真实多broker证据，
+包含跨broker数据迁移、物理目标目录、future/部分目录结果、重启后完成、
+ongoing取消回原assignment和离线broker清理哨兵。完成后才清理限流，
+preserve与cleanup分别验收，不以同副本no-op代替迁移。
 
-支持 `--bootstrap-controller` 作为 admin bootstrap 路由。生成算法目标与原版一致，但不承诺在相同输入下产生逐字节相同 assignment。
+controller路径的generate/RF/verify/throttle/logdir所需broker数据，通过显式broker输入提供，
+独立凭据和clusterID一致性校验已实测；不能从controller endpoint伪造broker topology。
+见 [broker input与部分目录](../tests/fixtures/CONTROLLER_BROKER_INPUT.md)。
 
 ### 4.9 Delete Records
 
-offset JSON file、请求校验、执行和结果输出均已实现。原生 `kafka delete-records` 先预览并要求 `--execute`；`kafka-delete-records.sh` 兼容入口会自动进入执行路径，与原版命令本身即执行的语义一致。
+支持JSON计划、原生预览/execute、兼容脚本原版立即执行；`58ae9f5`补官方
+offset=-1 high-watermark sentinel，小于-1拒绝。
+真实4.3.1生产后native/Java删除，earliest/latest由[0,3]变[3,3]，独立Java读回；
+预览不改变状态，混合partition错误对照原版可exit0且必须看行内error。
+见 [sentinel证据](../tests/fixtures/DELETE_RECORDS_SENTINEL.md)。
 
 ### 4.10 Leader Election
 
@@ -271,7 +252,12 @@ offset JSON file、请求校验、执行和结果输出均已实现。原生 `ka
 
 ### 4.11 Log Dirs
 
-已支持 broker list、topic list、log directory、partition size、offset lag 和错误展示。原生形式可直接运行 `kafka log-dirs`；兼容入口也接受原版必需的 `kafka-log-dirs.sh --describe` 动作 flag。
+broker/topic过滤返回目录/容量/副本信息。`d2db311`保留真实空目录与失败目录，
+不再仅展平partition而丢失目录层；目录行可使用null partition字段。
+真实双目录先全空再写入确认消息，原版差分覆盖API35 v1–v4；
+目录KafkaStorageException保留且与原版exit0一致，顶层错误、截断、断连非零，
+不输出误导空成功。见 [log dirs验收](../tests/fixtures/LOG_DIRS_ACCEPTANCE.md)。
+controller迁移的future/部分目录与重启证据另见§4.8。
 
 ### 4.12 Broker API Versions
 
@@ -279,9 +265,12 @@ offset JSON file、请求校验、执行和结果输出均已实现。原生 `ka
 
 ### 4.13 Cluster
 
-已支持 cluster ID、broker endpoints、API versions、unregister broker。Cluster ID 和默认 broker endpoints 通过 librdkafka `DescribeCluster` Admin API 获取；`list-endpoints --include-fenced-brokers` 协商 Kafka DescribeCluster v2，输出原版兼容的 STATE 与 ENDPOINT_TYPE 列，并在旧 broker 不支持 v2 时明确报错。
-
-支持 `--bootstrap-controller` 作为 admin bootstrap 路由。`cluster-id`、`-b/--bootstrap-server`、`-c/--command-config`、废弃的 `--config` 别名、unregister 的 `-i/--id` 已与原版对齐。原生 unregister 仍要求 `--execute`；`kafka-cluster.sh unregister` 兼容入口按原版立即执行。
+broker默认ID/endpoints仍走librdkafka DescribeCluster；fenced包含使用协议v2，
+原生api-versions扩展与兼容cluster-id/id及短参数保留。
+纯controller独立会话已真实验证ID、endpoints、unregister、fenced注册集合变化及故障切换，
+不再是依赖Metadata初始化的未验证占位。
+3.6.2旧controller缺DescribeCluster v1时明确Unsupported；不能从broker成功外推controller。
+见审计E3/E4。
 
 ### 4.14 Client Metrics
 
@@ -291,35 +280,50 @@ Client Metrics 使用 Kafka ListConfigResources API 74、DescribeConfigs API 32 
 
 ### 4.15 Features
 
-已支持原版全部六个动作：describe、upgrade、downgrade、disable、version-mapping 和 feature-dependencies。describe 读取 broker supported feature、集群 finalized feature、epoch，并支持 `--node-id` 直连指定 broker；metadata.version level 会转换为 Kafka release/IV 名称。upgrade/downgrade 支持重复 `--feature name=level`、废弃的 `--metadata`、`--release-version`、安全/`--unsafe` downgrade 和 broker-side `--dry-run`；disable 支持重复 feature、安全/unsafe downgrade 语义。更新通过 controller 路由的 UpdateFeatures v0/v1 执行，并保留逐 feature 错误。
+describe/指定node、upgrade/downgrade/disable及本地version-mapping/feature-dependencies
+均有执行路径。broker/controller describe与UpdateFeatures dry-run有真实证据；
+跨release finalized level实际改变、安全/unsafe downgrade、disable后的运行尚非完整验收。
 
-version-mapping 和 feature-dependencies 不要求 broker。其 metadata level 7–32、Kafka 3.3-IV3 到 4.4-IV1、六个 production feature 的 bootstrap/default level，以及 eligible.leader.replicas.version level 1 对 metadata.version level 23 的依赖，均按本报告 Kafka 4.4 基准源码固化并有单元测试。Kafka 后续增加 metadata version 或 feature 时需要同步更新该离线映射。
-
-`--bootstrap-controller` 已作为 admin bootstrap 目标路由：与 `--bootstrap-server` 互斥，不再在执行前硬性返回 “native client does not expose” 占位错误。请求走同一 `protocol_admin`/`krafka` 客户端栈；若地址仅为纯 controller listener，连接/Metadata 阶段可能仍失败，错误来自真实客户端路径。`--bootstrap-server` 模式下 UpdateFeatures 仍会发现并直连 controller。输出统一使用 `comfy-table`/JSON。
+features_local表和storage_tool映射是不同实现，不能把storage专用官方4.3.1 corpus
+移作features全部future版本正确性的证据。4.4-IV1等离线表/schema存在不证明真实4.4集群。
+storage的release/streams.version默认值官方差分见§4.33。
 
 ### 4.16 Transactions
 
-已支持原版全部六个动作：list、describe、describe-producers、abort、find-hanging 和 forceTerminateTransaction。list 会逐 broker 请求 ListTransactions 并保留原版 Coordinator 列，支持 duration-filter 以及 Kafka 4.1/KIP-1152 的 transactional-id-pattern；旧 broker 无法表达 pattern 时明确报错。describe 通过 FindCoordinator 与 DescribeTransactions 输出 coordinator、producer、状态、timeout、开始时间、持续时间及 topic-partition。
+list、describe、describe-producers、find-hanging、abort、forceTerminateTransaction均原生实现。
+`35d2a0b`/`0835a96`补真实4.3.1恢复验收：open事务与前后消息、
+正确start-offset marker推进LSO/read_committed并隐藏aborted payload，
+非法offset不清open状态；对存活Rust producer真实fencing、非零退出和终态/epoch读回；
+仅隔离测试broker coordinator日志丢失后，Rust/Java检出相同orphan并abort恢复。
+这不是空list或missing-ID测试。
 
-describe-producers 支持 leader 默认路由和 `--broker-id` 指定副本，输出六个原版 producer state 列。abort 支持 Kafka 3.0+ 的 start-offset 自动定位 producer state，也支持旧 broker 所需的 producer-id、producer-epoch、coordinator-epoch 完整组合；负 coordinator epoch 按原版保守归零，最终通过 WriteTxnMarkers 写入 ABORT marker。find-hanging 支持 topic/partition、broker replica 范围和最大事务 timeout，按原版将 DescribeProducers 候选与 List/DescribeTransactions coordinator 状态交叉核对。forceTerminateTransaction 使用 librdkafka transactional producer 初始化来 fence 同 transactional ID 的旧 producer，与 Kafka 4.4 AdminClient 内部复用 fenceProducers 的语义一致。
-
-结果集统一使用 `comfy-table`/JSON。当前 Kafka 4.3.1 集成覆盖空 transaction list、指定 broker producer state 和 find-hanging 搜索；真正悬挂事务、显式 abort marker 与 fencing 的破坏性闭环仍需专门的隔离集成 fixture。
+API65/66断连必须非零且不假报hanging；无open candidate无需coordinator RPC仍可空成功。
+真实TransactionalIdNotFound race保留原版no-owner语义。
+见 [恢复证据](../tests/fixtures/TRANSACTIONS_RECOVERY.md)；
+单隔离broker故障不外推所有多broker/版本/鉴权组合。
 
 ### 4.17 Metadata Quorum
 
-已支持原版三个动作：`describe --status`、`describe --replication [--human-readable]`、`add-controller` 和 `remove-controller`。这里 add/remove 被统计为两个一级动作，因此入口共三个一级动作。DescribeQuorum 会协商 v0–v2，并按 Kafka 4.4 schema 解码 v1 timestamps 以及 v2 directory ID、error message、node/controller endpoints；不会用 v0 数据伪造新列。status 输出 cluster ID、leader/epoch/high watermark、最大 follower lag/lag time、当前 voters 和 observers；replication 输出原版七列，human-readable timestamp 会检查未来时间与 epoch 前时间，避免时钟漂移产生错误结果。
+describe status/replication、DescribeQuorum v2、Add/RemoveRaftVoter API80/81已有原生路径，
+broker发现controller和纯controller独立会话均有真实证据。
+四voter→三voter、observer加入/catchup、storage新节点格式化后observer→voter、
+重启及依赖新voter的多数派实际metadata写入均已验收，不再只dry-run/codec。
+见审计E3/E9及 [quorum fixture](../tests/fixtures/verify_storage_quorum.py)。
 
-动态 voter 修改直接使用 Kafka AddRaftVoter API 80 v0/v1 和 RemoveRaftVoter API 81 v0，并连接当前 controller。add-controller 从原版同一 `--command-config` 读取 node.id、process.roles、metadata.log.dir/log.dirs、meta.properties directory.id、controller.listener.names、listeners/advertised.listeners；advertised listener 覆盖 bind listener，空 host 规范化为 localhost。remove-controller 支持 `-i/-d`、Kafka Base64 UUID 校验和 dry-run。所有输出使用 `comfy-table`/JSON。
-
-支持 `--bootstrap-controller`：作为 bootstrap 目标传入同一协议客户端，不再预置 Unsupported 桩。纯 controller listener 仍可能在连接阶段失败（krafka 初始化可能依赖 Metadata），残差为真实客户端错误而非静默忽略。`--bootstrap-server` 模式会发现并连接 controller，describe 与动态 voter API 均有真实执行路径。Kafka 4.3.1 集成覆盖 status、replication v2 和 remove dry-run；真实 add/remove 会改变单节点测试集群 voter set，因此只在 codec/config 单元测试覆盖，后续需要专用多 controller fixture。
+端点版本、授权、动态quorum配置和多数派约束仍是服务端条件；
+旧controller拒绝不能误报为完整兼容。
 
 ### 4.18 Delegation Tokens
 
-已支持原版全部四个动作：create、renew、expire 和 describe，兼容入口会把原版 `--create/--renew/--expire/--describe` action flag 改写为原生子命令。所有动作与原版一样要求 `--command-config`，避免在没有安全身份配置时误导用户。principal 使用 `principalType:name` 校验；create 支持单 owner、重复 renewer 和 max-life-time-period，describe 支持重复 owner filter；owner override 需要并实际协商 CreateDelegationToken v3，不会在旧 broker 上静默丢弃。
+create/describe/renew/expire、owner/requester/renewer、v3 owner协商、标准Base64 HMAC、
+period=-1及时间字段均有执行路径。真实issuer生命周期、token SCRAM登录、
+过期后新连接拒绝、mTLS组合和独立controller token认证见
+[token证据](../tests/fixtures/kafka-token/README.md)、
+[token+mTLS](../tests/fixtures/kafka-token/TOKEN_MTLS.md)、
+[controller token](../tests/fixtures/kafka-token/CONTROLLER_TOKEN.md)。
 
-create/describe 保留 Kafka 4 v3 的 OWNER 与 REQUESTER 差异、renewers、token ID、标准 Base64 HMAC 及三类时间；renew/expire 接受标准 Base64 HMAC。三个 period 参数均接受原版 `-1` sentinel，并拒绝小于 -1 的值；renew 的 `-1` 使用原始协议字段，避免被 Rust `Duration` 错误转换为零。输出通过 `comfy-table`/JSON，日期按原版分钟精度展示，同时 renew/expire JSON 保留毫秒 timestamp。
-
-Kafka 的 delegation token 管理只在安全模式可用。当前 Kafka 4.3.1 PLAINTEXT 集成确认 describe 请求到达 broker 并被安全边界拒绝；完整 create→describe→renew→expire 数据闭环仍需新增 SASL 测试集群，因此认证矩阵是剩余测试缺口，不是命令动作或协议字段缺失。
+token-authenticated session管理请求被实际服务端拒绝；PLAINTEXT安全拒绝不是唯一验收，
+也不将被拒绝的管理操作标成实现缺失。不承诺expire立即断开已存在连接或所有auth/API组合。
 
 ### 4.19 Groups
 
@@ -343,25 +347,33 @@ Kafka 4.3.1 集成测试会创建真实 ShareConsumer 和 Share Group，验证 l
 
 ### 4.21 Streams Groups
 
-已支持原版全部五个动作：list、describe、delete、reset-offsets 和 delete-offsets。兼容入口 `kafka-streams-groups.sh` 会将原版 action flag 改写为原生子命令；原版 mutation 保持立即执行，原生入口为 delete/delete-offsets 增加 `--execute` 保护，reset-offsets 保留原版明确的 dry-run/execute 选择。
+list、describe state/members/offsets、delete、reset-offsets、delete-offsets及内部topic管理
+已由 `433b210`/`7f43b18`/`1237c7b` 的真实4.3.1 Streams协议应用验收：
+两个subtopology、实际repartition/changelog、Stable/Empty成员和task/commit/lag，
+清本地状态后从changelog恢复计数；停止→earliest reset/内部topic删除→重启重放输出，
+并读回offset和内部topics消失/重建。active/inactive offset删除保留真实逐partition结果，
+与Java exit0语义一致，不再掩盖partition错误。
 
-- list 只返回 Streams 类型 group，支持 Empty、NotReady、Stable、Assigning、Reconciling、Dead 状态过滤。
-- describe 支持重复 group 或 all-groups，以及 members、state、offsets、topology 四种视图；成员视图解码 active/standby/warmup task assignment，offsets 视图结合 committed offset 与 watermark 计算 lag，topology 在 Kafka 4.4 API v1 上输出 subtopology、source、repartition source、state changelog topic 和 copartition group。
-- delete 支持重复 group/all-groups，并可删除单组或全部组的内部 topic；执行前验证目标是 Streams Group 且处于可删除状态。
-- reset-offsets 支持重复 group/all-groups、input-topic/all-input-topics、CSV 导入导出，以及 earliest/latest/absolute/shift/current/datetime/duration 目标；可在执行 reset 时删除指定或全部内部 topic。
-- delete-offsets 支持单 group、重复 input topic 或 all-input-topics，并按 topic 返回结构化结果。
-
-StreamsGroupDescribe 是 Kafka 4.4 新增的 API 89，librdkafka 2.12 还没有公开对应接口。本项目因此为该 API 实现 v0/v1 协议编解码：v0 读取状态、成员和 task assignment，v1 增加完整 topology description；通用的 group 删除、offset 查询/修改/删除、topic metadata、水位和内部 topic 删除仍复用 rdkafka/librdkafka Admin API。所有非流式结果通过 `comfy-table` 或 JSON envelope 输出。
-
-验证边界需要明确：Kafka 4.3.1 真机集成已实际发送 API 89 请求，并验证 broker 对不存在 group 返回可解析的 `GROUP_ID_NOT_FOUND`，因此覆盖了真实请求 header、group ID 数组、nullable topology 和响应 header；Kafka 3.6.2 覆盖旧 broker 上的空列表兼容路径。由于当前测试集群是 Kafka 4.3.1，Kafka 4.4 才提供的 v1 topology 由对齐 Kafka 4.4 schema 的 codec 单元测试覆盖；目前也没有在集成测试中启动真实 Kafka Streams 应用。因此五个动作都有执行路径，但真实成员/task/topology 及 mutation 闭环仍是该入口最重要的集成测试缺口。
+真实4.3.1只公布API89 v0。完整topology图要求v1，明确Unsupported，
+v1 schema/codec仍为实现未真机验证，不能以应用本地DSL图冒充broker返回完整图。
+见 [Streams恢复证据](../tests/fixtures/STREAMS_RECOVERY.md)。
 
 ### 4.22 Streams Application Reset
 
-已支持 Kafka 4.4 原版单动作工具的主要执行语义：`--application-id`、逗号分隔的 `--input-topics`/`--intermediate-topics`/`--internal-topics`，以及互斥的 earliest（默认）、latest、absolute offset、shift-by、datetime、ISO-8601 duration 和三列 CSV reset plan。输入 topic offset 会按各 partition 的 log start/end 边界调整；intermediate topic 始终 seek 到 log end。offset 写入使用 librdkafka `AlterConsumerGroupOffsets`，内部 topic 删除使用 librdkafka Admin API；结果统一输出 `comfy-table` 表格或 JSON envelope。
+经典入口已合入产品 `e3e6d40` 与fixture `2d3af7d`。
+真实classic consumer建立commit和membership，官方4.3.1 StreamsResetter独立差分：
+15组earliest/latest/absolute/clamp/shift/datetime/duration/CSV策略，
+逐次dry-run/execute读回全部offset与topic；CSV完整scope（外部topic、非法partition、
+intermediate行）在写offset/删topic前拒绝。
+真实stale member需先确认三个partition assignment再SIGSTOP；native/Java
+dry-run/execute四组合均完成驱逐与相应状态验证。
+见 [经典reset证据](../tests/fixtures/CLASSIC_STREAMS_RESET.md)。
 
-执行前会检查 application ID 对应 group 是否仍有 active member；默认拒绝，`--force` 通过协调器 LeaveGroup 请求移除成员后继续。该 force 行为在 dry-run 下也会发生，与 Kafka 原版一致。不存在的 group 被视为 inactive，仍可建立 reset 计划。未显式提供 internal topic 时，按照 Kafka `StreamsResetter.matchesInternalTopicFormat` 的 application ID 前缀和 changelog/repartition/subscription/FK-join 后缀规则推断，同时排除用户声明的 input/intermediate topic；显式列表必须属于可推断集合。只有 offset reset 成功后才删除内部 topic，逐资源错误进入结构化结果并以部分失败退出。
-
-兼容入口 `kafka-streams-application-reset.sh` 保留原版无 `--dry-run` 时立即执行的不可逆语义，并接受原版默认 `localhost:9092`、废弃的 `--config-file` 和 `--intermediate-topics`。输出排版及错误文案不做逐字符复制；当前实现也不输出 Java 工具的弃用 warning。Kafka 3.6.2 集成验证 dry-run 规划，Kafka 4.3.1 集成验证 offset 预览、内部 topic 推断与实际删除，以及 active group 的 `--force --dry-run` LeaveGroup 路径。
+保留安全/行为差异：force dry-run也先驱逐成员，只有offset/topic不变；
+force非法计划不保证membership不变。internal allowlist无效时Rust提前验证、零offset/topic副作用，
+Java先commit再报错且topics未删；不复制其部分副作用。
+重复CSV/负offset原生拒绝，而Java分别last-wins/clamp，不宣称这两项相同。
+本fixture是classic成员管理策略验收，不借§4.21真实Streams协议应用恢复冒称任意经典拓扑恢复。
 
 ### 4.23 Console Share Consumer
 
@@ -373,37 +385,48 @@ Kafka 4.3.1 集成测试先为 Share group 配置 `share.auto.offset.reset=earli
 
 ### 4.24 Verifiable Share Consumer
 
-已对齐 Kafka 4.4 `VerifiableShareConsumer` 的单动作接口：必需 topic/group ID、`--max-messages`、`--verbose`、`--acknowledgement-mode auto|async|sync`、`--ack-pattern` 和 `--offset-reset-strategy`。兼容入口为 `kafka-verifiable-share-consumer.sh`；输出采用原版系统测试所需的 JSON Lines 事件，包括 `startup_complete`、`offset_reset_strategy_set`、`record_data`、`records_consumed`、`offsets_acknowledged`、`shutdown_requested` 和 `shutdown_complete`。partition 汇总稳定排序并包含 count/offsets，verbose 事件保留 topic、partition、offset、key 与 value。
+JSON Lines事件、verbose记录/partition summary、offset reset和ack pattern保留。
+async已是真有界8批回调：按broker完成结果计数，退出drain、超时/ACL失败和
+sync/async/auto多broker两partition成功一失败均有真实数据与帧代理证据，
+不是同步commit伪异步。见 [completion](../tests/fixtures/SHARE_COMPLETION_ACL.md)
+及 [partial fixture](../scripts/test-share-partial.py)。
 
-ack pattern 按 record offset 循环选择 `accept`、`release`、`reject`、`renew`；与原版一致，pattern 只能用于 sync/async，并拒绝仅含 renew 的无限续期模式。显式 pattern 走 ShareAcknowledge，offset reset 在启动 consumer 前通过 Share Group 的 `share.auto.offset.reset` 增量配置完成。认证、client ID、request timeout 与 max.poll.records 复用 Share Consumer 配置映射。
-
-该入口评级为部分支持：`krafka 0.14` 目前只公开同步 acknowledgement completion，因此 CLI 接受原版 async 模式并保持事件契约，但底层完成等待仍同步执行；auto 模式在退出前也会同步完成当前批次，以避免 max-messages 到达时丢失 acknowledgement。原版 Java client 的全部 consumer property 仍未全部映射。Kafka 4.3.1 CI 会创建真实 Share Group、设置 earliest、消费预置消息，并断言 verbose data、partition summary、ACCEPT 计数及完整 shutdown 事件链。
+每种pattern与所有Share服务端版本/Java consumer property组合未穷尽；任意Java插件不加载。
 
 ### 4.25 Share Consumer Performance
 
-已对齐 Kafka 4.4 `ShareConsumerPerformance` 的主要执行与输出契约：必需 topic 和 `--num-records`，兼容废弃的 `--messages`；默认 group/client ID；`--threads` 创建多个 Share Consumer 并为 client ID 追加序号；按 key+value 原始字节累计吞吐；`--timeout` 按每个 consumer 最后一次收到记录的时间退出；支持 reporting interval、detailed stats、per-consumer stats、hide header、command properties/config、废弃 consumer.config 和 print metrics。停止后先取得 metrics snapshot、同步提交 acknowledgement，再输出 group 汇总并关闭所有 consumer，与 Java 工具的生命周期顺序一致。
+支持多consumer/thread、记录/key+value字节吞吐、idle timeout、周期/逐consumer/汇总CSV、
+配置优先级、native connection metrics及退出ack/close。
+`72bb81e`将fetch-size真实写入ShareFetch MaxBytes、socket-buffer-size传入TCP SO_RCVBUF，
+真实4.3.1三组native/Java各消费20条，代理读请求和strace成功setsockopt共同证明生效。
+内核可限制/加倍buffer，KIP-74首批可超过fetch上限，不能宣称严格response ceiling。
+见 [选项验收](../tests/fixtures/SHARE_PERF_OPTIONS.md)。
 
-默认输出保留原版性能服务依赖的七列 CSV：start/end time、总 MB、MB/s、records/s、总 records 和 fetch time；周期输出追加 `for share consumer N`，逐 consumer 汇总保留原版文本前缀。该输出是性能测试机读协议，不属于管理结果表，因此没有改成 `comfy-table`。日期格式原生覆盖默认 `yyyy-MM-dd HH:mm:ss:SSS` 及相同 token 集合；Java `SimpleDateFormat` 的全部 quoting/locale/timezone 语法不宣称等价。
-
-该入口评级为部分支持：`krafka 0.14` 的公开 Share Consumer builder 尚未暴露 `fetch.max.bytes` 和 socket receive buffer，因此 `--fetch-size`/`--socket-buffer-size` 当前完成输入校验但不能下推到 transport；`--print-metrics` 输出连接创建/关闭/错误、活跃连接和请求数，而不是 Java client 的完整 `MetricName` 集合。Kafka 4.3.1 CI 使用两个 Share Consumer 共同消费四条真实消息，断言总记录数精确为 4、逐 consumer 输出、连接 metrics、commit/close 和最终 CSV 汇总。
+日期与consumer perf共用原生formatter：quoting、常见时区/毫秒已有官方差分；
+locale/week全历法仍不完整。native metrics不冒充Java sensors，全部Java properties不保证映射。
 
 ### 4.26 Consumer Performance
 
-已按 Kafka 4.4 `ConsumerPerformance` 实现普通消费者性能入口：`--topic` 与 `--include` 严格二选一，`--num-records` 与废弃的 `--messages` 严格二选一；支持随机默认 group、显式 group、`--from-latest`、fetch size、socket receive buffer、reporting interval、detailed stats、timeout、hide header、date format、command config/property、废弃 consumer.config 和 print metrics。配置优先级与原版一致：显式性能参数覆盖 command property，command property 覆盖配置文件；fetch/socket 参数实际映射到 librdkafka 的 `max.partition.fetch.bytes` 与 `socket.receive.buffer.bytes`，数据量按 key+value 原始字节计算。
+topic/include、fetch/socket配置、记录/字节吞吐、rebalance/fetch时间、
+周期/十列汇总CSV、timeout及native metrics有真实消费证据。
+`5af8747`日期formatter与JDK SimpleDateFormat完成七时区1456个指定case：
+literal quoting/apostrophe/percent、负epoch、毫秒S/SS/SSS、Z/X/common English z与DST边界。
+locale/week全历法和任意Java token/regex方言保留；未知unsupported字段显式失败。
 
-默认汇总与 detailed stats 均保留原版十列 CSV 契约：开始/结束时间、数据量与 MB/s、记录数与 records/s、rebalance 时间、fetch 时间及扣除 rebalance 后的 fetch 吞吐。该 CSV 是 Kafka 性能测试的机读输出，不改用 `comfy-table`；管理结果仍统一通过表格类库展示。topic 模式和 librdkafka 正则订阅均有真实 broker 测试，Kafka 3.6.2 验证 topic 消费，Kafka 4.3.1 验证 include、精确记录数及 metrics 输出。
-
-该入口评级为部分支持：`--print-metrics` 当前输出本次运行测得的 records、bytes 与 assignment 指标，不等价于 Java consumer 的完整 `MetricName` 集合；日期格式只覆盖本项目已实现的常见 `SimpleDateFormat` token，不承诺 quoting、locale、timezone 的全部行为；rebalance 时间由 librdkafka assignment 状态变化推断，而非 Java rebalance listener 回调的逐时刻完全等价实现。核心消费、配置、超时、统计与 CSV 语义已落地，但上述差异必须保留在兼容性声明中。
+真实native/Java producer/consumer各200条/6400 payload bytes；
+`native-librdkafka.*`来自实际异步stats快照，短运行可能无快照并报告不可用，
+不填假零。Java bytes-consumed与native rxmsg_bytes/wire bytes定义不同，
+rebalance为native assignment观测，不声称Java callback逐时刻一致。
+见 [perf证据](../tests/fixtures/PERF_NATIVE_AUDIT.md)。
 
 ### 4.27 Producer Performance
 
-已按 Kafka 4.4 `ProducerPerformance` 实现原版单动作入口。topic、正数 num-records 和 fractional throughput 均保留；payload 严格要求 record-size、UTF-8 payload-file、payload-monotonic 三选一，payload delimiter 使用正则并处理默认 `\\n`、内部空记录和末尾 delimiter。随机 payload、文件随机选择与 random key 复用同一个原版顺序的 `SplittableRandom` 状态，默认 seed 0 的序列已与 Java 实际输出做单元测试对齐；key distribution 支持 none、range、random 及正数 record-key-range 校验。
-
-执行路径使用 `rdkafka`/librdkafka `BaseProducer` 和自定义 `ProducerContext` delivery callback，不会因逐条 await 把性能测试串行化。callback 只统计成功 delivery 的 payload bytes 和端到端 latency，最多采样 500,000 条延迟，并输出原版周期统计及最终 records/sec、MB/sec、平均/最大延迟和 50/95/99/99.9 percentile 文本。warmup 记录不进入第二条 steady-state summary；异步队列满时 poll 后重试；throughput `-1` 禁用限速，其他有限正数按累计目标速率节流。
-
-事务可由 transactional-id、transaction-duration-ms 或 producer property 任一方式启用；显式 transactional-id 覆盖 property，未提供 ID 时生成 Kafka URL-safe UUID 风格 ID，默认 transaction duration 为 3000ms。实现调用 init/begin/commit transaction，结束时提交未满 transaction、flush 全部 delivery，再打印统计/metrics。bootstrap-server 覆盖 property/config；command property 覆盖 command config；废弃 producer-props/producer.config 与新参数严格互斥。Kafka 3.6.2 测试覆盖 monotonic payload 和 metrics，Kafka 4.3.1 测试覆盖事务、record-size、range key 与 metrics。
-
-该入口评级为部分支持：`--print-metrics` 当前输出本次运行测得的 records、bytes 和 delivery errors，不等价于 Java producer 的完整 `MetricName` 集合；payload delimiter 由 Rust regex 执行，与 Java `Pattern` 的 look-around、反向引用等完整方言不等价；错误堆栈和浮点格式只保持信息/字段兼容，不做 JVM 逐字符复制。性能输出属于 Kafka 原版服务消费的文本契约，因此不改为 `comfy-table`；管理命令的结果集继续统一使用表格类库。
+random/file/monotonic payload、Java顺序随机源、key分布、fractional throttle、
+warmup/steady-state、事务producer及延迟分位数均有实现。
+真实native/Java消息与payload计数见§4.26；native-librdkafka统计来自真实callback，
+明确采样时间/缺失状态，不将Java内部sensors伪造为同名同义指标。
+事务异常恢复另由§4.16独立fixture验证，不将普通perf smoke等同全部事务语义。
+Java Scanner/regex全集与Java-only sensors仍有边界。
 
 ### 4.28 End-to-End Latency
 
@@ -429,29 +452,52 @@ ack pattern 按 record offset 循环选择 `accept`、`release`、`reject`、`re
 
 ### 4.31 Replica Verification
 
-已按 Kafka 4.4 `ReplicaVerificationTool` 实现原版单动作入口。支持 `--broker-list`（兼容脚本会改写到全局 bootstrap）、fetch-size、max-wait-ms、topics-include 正则、time（-1 latest / -2 earliest / 绝对时间戳）和 report-interval-ms。实现按 broker 并发 Fetch（`replica_id=-2` debugging consumer）、解析 v2 record batch 的 last offset 与 CRC，比较各 replica 在 high watermark 之下的一致性，并按原版文本格式输出启动行与 max lag 摘要。offset 不匹配时立即退出；checksum 不匹配时打印诊断并继续，与原版一致。
+每broker Fetch（replica_id=-2）、batch offset/CRC比较与max-lag报告有真实RF2/ISR2数据。
+`1162d75`完成offset mismatch非零Result传播/清理、有效CRC差异诊断继续、
+magic/length/overflow错误无panic验收；`9ae9a6c`补原版TopicFilter整串matches、
+逗号并集/空格/首尾引号规范化，实际Fetch选择与Java一致。
+见 [faults](../tests/fixtures/REPLICA_FAULTS.md)、
+[topic selection](../tests/fixtures/REPLICA_TOPIC_SELECTION.md)。
 
-该入口评级为部分支持：核心校验与报告语义已实现，原版多线程 barrier 改为异步并发 Fetch；Fetch 使用 krafka 协议路径，鉴权矩阵与 krafka 已知限制一致；单 broker RF=1 集成可验证启动与 lag 报告，完整多 replica 不一致场景依赖多 broker fixture。
+Rust异步并发替代Java线程barrier；Rust/Java regex方言仍非全等。
+offset故障中原版JVM System.exit触发shutdown join挂起，oracle-only强制清理明确记录，
+不写成原版优雅exit1；Rust错误退出/清理必须无需强杀。
 
 ### 4.32 Dump Log
 
-已按 Kafka 4.4 `DumpLogSegments` 实现本地段文件转储。支持 `--files`（逗号分隔）、`--print-data-log`、`--deep-iteration`、`--skip-record-metadata`、`--max-bytes`、`--max-message-size`、`--verify-index-only`、`--index-sanity-check`，以及仅 `StringDecoder` 的 key/value decoder class。`.log` 输出 batch 级 baseOffset/lastOffset/count/producer/compression/crc 与 deep 记录行；`.index` 输出 offset/position 并可对照 `.log` 校验；`.timeindex` 输出 timestamp/offset；`.txnindex` 按 AbortedTxn v0（34 字节 version-prefixed 记录）打印 producerId/first/last/lastStableOffset；producer `.snapshot`（无 epoch 横线的 offset.snapshot 命名）按 ProducerSnapshot v1 打印 producer 表。KRaft `offset-epoch.snapshot` 仍走 record-batch dump 路径。不需要 bootstrap-server。
+原生解析magic2与magic0/1、gzip/Xerial Snappy/LZ4/Zstd（依格式适用）、
+CRC/截断/畸形长度、offset/time/txn索引、producer/KRaft snapshot及control记录。
+offsets/transaction/cluster/remote/share五类专用decoder已实现，官方代表fixture差分，
+不再是Unsupported占位。magic0/1官方12组压缩/损坏差分已合入`76d8f65`。
 
-控制记录已按 Kafka `ControlRecordType` 解析 key 中的 type id：`ABORT`/`COMMIT` 打印 `endTxnMarker` 与 `coordinatorEpoch`；`LEADER_CHANGE` 打印 leaderId 前缀；`SNAPSHOT_HEADER`/`SNAPSHOT_FOOTER`/`KRAFT_VERSION`/`KRAFT_VOTERS` 打印命名字段或 version 前缀。完整 Java `*JsonConverter` 输出不做逐字符复刻。
-
-该入口评级为部分支持：offsets/transaction/cluster-metadata/remote-log/share-group-state 专用 decoder 明确 unsupported；producer snapshot 仅支持 v1；控制记录 JSON 细节为有意简化。
+版本矩阵`46111dd`覆盖78个官方record/version cases，加一个schema-only
+UnregisterControllerRecord，共238项指定正常/截断/未知/legacy checks；
+此扩展矩阵不覆盖Share全族，schema-only不计官方Java reader差分。
+未知版本显式错误、长度分配有界/无panic；仍不宣称所有未来schema/版本已验证。
+schema固定Apache Kafka提交`89ccd6a1260130e1a5ea83a0aa98a7d397482ace`，
+生成脚本/步骤与Apache2来源说明随资产保留，运行不依赖Java/Python。
+仅内置StringDecoder，不加载任意Java decoder。
+CLI五类帮助仍有`not implemented natively`过期文案（审计G7），本次不改代码。
+见 [offline说明](../tests/fixtures/README.offline.md)。
 
 ### 4.33 Storage
 
-已按 Kafka 4.4 `StorageTool` 实现子命令：`random-uuid`、`info`、`format`、`version-mapping`、`feature-dependencies`（后两者指向/别名离线 features 表）。`format` 要求 KRaft `process.roles`，写入 v1 `meta.properties`（version/cluster.id/node.id/directory.id），支持 `--ignore-formatted` 与 controller quorum 参数校验。对 **controller 的 metadata 目录** 额外写入：
-- `__cluster_metadata-0/` 元数据分区目录（KRaft 布局占位）
-- `kafka-cli-bootstrap.residual.json`（`partial-native-bootstrap-v1` 残差标记）
+random-uuid、info与format由Rust二进制执行；format写真正Kafka二进制bootstrap.checkpoint，
+不以residual JSON/文件存在作为完成。feature/voter/SCRAM引导记录复用实际编码，
+官方reader解析并真实启动static/standalone/initial三类节点，双SCRAM登录有证据。
+重复user/mechanism、弱iterations、非法salt/base64等负路径及写入失败保护已覆盖，
+避免误导已格式化状态。
 
-**安全约束**：Kafka 保留名 `bootstrap.checkpoint` 仅允许 **二进制** BatchFileReader 内容。本工具**绝不**用该名写入 JSON/文本；若目录中已存在文本形态的 `bootstrap.checkpoint`，`format` 会拒绝并要求清理。Kafka 在该文件缺失时会回退默认 bootstrap 元数据。完整 `RecordsSnapshotWriter` 快照未生成。`--add-scram` 明确 unsupported。纯 broker `format` 只写 `meta.properties`。
-
-`dump-log` 对文本/JSON 的 `bootstrap.checkpoint` 或 `kafka-cli-bootstrap.residual.json` 输出残差诊断，而不是按 record batch 解析（避免 “invalid bytes at offset 0”）。
-
-该入口评级为部分支持：生产 controller 引导仍可能需要官方 `kafka-storage` 生成完整 snapshot；动态 quorum 初始 voter 物化、SCRAM 引导记录未实现；`info` 覆盖 meta.properties 一致性检查。
+`9febc43`三controller同voter初始化、Rust format新节点加入既有quorum，
+observer→voter/catchup/重启及依赖新voter的多数派实际写入；
+`0f9c5a4`原生version-mapping/feature-dependencies并与官方4.3.1差分，
+streams.version默认值自4.2-IV1（metadata29）起适用。
+支持production format至4.3-IV0、保守默认3.6-IV2；experimental4.4 format拒绝，
+不能把未来离线映射表当实际启动验收。
+见 [offline reader/启动](../tests/fixtures/README.offline.md)、
+[mapping oracle](../tests/fixtures/verify_storage_mapping.py)、
+[quorum fixture](../tests/fixtures/verify_storage_quorum.py)。
+有限版本边界继续披露；不依赖运行时Java/Python或官方storage代执行。
 
 ## 5. 全局行为差异
 
@@ -474,155 +520,119 @@ JSON 输出是本项目扩展，不属于原版 Bash 输出兼容。所有管理
 
 1. `rdkafka`：主要 API。它是 librdkafka 的安全 Rust 封装，并非另一套 Kafka 实现；普通 Consumer/Producer/Verifiable Consumer Performance、metadata 与 watermark 查询也直接使用该路径。
 2. `rdkafka-sys`：只包装 `rdkafka` 尚未暴露的 librdkafka Admin API，例如 leader election、部分 group offset/config API。
-3. `krafka`：当前仍用于 API versions、unregister、部分 reassignment/log-dir 协议路径，以及 librdkafka 无法表达的 tiered OffsetSpec、全类型 Groups 列表、Share Group Admin API、Console/Verifiable/Performance Share Consumer 数据面、Replica Verification 的 per-broker Fetch（`replica_id=-2`）、StreamsGroupDescribe API 89、Kafka 4.4 Assigning/Reconciling group state 与 consumer protocol epoch。ACL 已完成迁移。为确保认证、重试、协议协商和错误行为一致，应继续迁移可由 librdkafka 表达的路径，必要协议 fallback 则保留清晰边界。
+3. `krafka`：当前仍用于 API versions、unregister、部分 reassignment/log-dir 协议路径，以及 librdkafka 无法表达的 tiered OffsetSpec、全类型 Groups 列表、Share Group Admin API、Console/Verifiable/Performance Share Consumer 数据面、Replica Verification 的 per-broker Fetch（`replica_id=-2`）、StreamsGroupDescribe API 89、Kafka 4.4 Assigning/Reconciling group state 与 consumer protocol epoch。ACL常用C路径之外保留新枚举/错误校验的Rust协议fallback；显式topics分页也走Rust API75。为确保认证、重试、协议协商和错误行为一致，应继续迁移可由 librdkafka 表达的路径，必要协议 fallback 则保留清晰边界。
 
-认证审计发现，`krafka 0.14.0` 的内部 transport 具备 SCRAM-over-TLS，但公开 `AuthConfig` API 不能从 Kafka properties 构造“SCRAM + 自定义 TLS 配置”；本项目因此不会通过访问私有字段伪装支持。当前独立协议路径明确支持 PLAINTEXT、SSL、SASL_PLAINTEXT 的 PLAIN/SCRAM 和 SASL_SSL 的 PLAIN；SASL_SSL + SCRAM 仍是已知缺口。librdkafka 路径不受此限制。
+共享认证路径已原生支持实测TLS、mTLS、PLAIN/SCRAM含SASL_SSL、
+token SCRAM以及真正JKS内存身份，不能沿用旧SDK公开setter缺失的永久不支持结论。
+见 [auth](../tests/fixtures/kafka-auth/README.md)、
+[JKS边界](../tests/fixtures/kafka-jks/README.md)。
+JKS仅Sun v1/v2、受支持RSA/命名曲线EC/有限PKCS#8等格式；
+JCEKS/PKCS12、任意算法、GSSAPI/自定义Java插件不能由此推断已支持。
+显式inline/encrypted PEM在Rust协议路径仍有拒绝边界，按fixture说明使用PEM文件或JKS。
 
 不建议全量直接使用 `rdkafka-sys`：它与 `rdkafka` 使用同一个 librdkafka，但会把 C 指针、回调、队列和资源生命周期全部暴露为 `unsafe`，不会获得额外协议权威性。
 
 ## 7. 测试与验证现状
 
-本地验证：
+本次为文档收口，未运行cargo或重复全量集成；不汇总不同时点测试数，不发布新通过总数/覆盖率。
+当前master实际测试资产包括：
 
-- `cargo fmt --check`：通过。
-- `cargo clippy --all-targets --locked -- -D warnings`：通过。
-- Rust 单元测试与普通 CLI 测试：**400** 个通过（337 library + 48 CLI + 13 offline_tools + 2 full_integration offline/inventory）。
-- `tests/offline_tools.rs`：真实 binary 覆盖 storage format/info/random-uuid、dump-log 段文件/控制记录/txnindex/snapshot/残差诊断（不依赖 Docker）。
-- **`tests/kafka_full_integration.rs`（完整 testcontainers 矩阵）**：按域覆盖全部 **33** 个兼容入口——6 个 ignored live 套件（data-plane、groups/streams、share、configs/ACL/metrics/SCRAM、admin/cluster/features/quorum/txn/reassign/replica/delegation、perf/verifiable）+ offline dump-log/storage + 入口清单守卫。本地已全绿：
-  ```text
-  cargo test --locked --features bundled --test kafka_full_integration -- --ignored --nocapture --test-threads=1
-  ```
-- Kafka 4.3.1 Docker（既有）：单体 `all_command_families` 矩阵 + `tests/kafka_4_depth_integration.rs` 的 **13** 个聚焦套件（ACL 幂等、client quota、delete-records、broker-logger 等）。本地 `--features bundled` 全绿。
-- Kafka 3.6.2 真实进程集成测试：覆盖协议和 Admin 兼容边界（需 `KAFKA_36_HOME` 指向 3.6.2 发行包；本机下载至 `.kafka/kafka_2.13-3.6.2`）。
-- **本地跑集成（与 CI 一致）**：必须 `--features bundled`（SCRAM 需要 OpenSSL）；Kafka 4 Docker 镜像 `apache/kafka:4.3.1`；fixture 已设 transaction RF=1、share coordinator RF=1；单体矩阵另关 auto-create topics 以覆盖 e2e 显式建 topic 文案。
-- GitHub Actions workflow 经 `actionlint` 校验通过。
+| 范围 | 当前测试文件 / 证据 |
+|---|---|
+| 普通与离线 | `cli.rs`、`offline_tools.rs`、`legacy_dump.rs`、`decoder_versions.rs`、`storage_mapping.rs`、`topic_partition_limit.rs` |
+| 基础live矩阵 | `kafka_3_integration.rs`、`kafka_4_integration.rs`、`kafka_4_depth_integration.rs`、`kafka_full_integration.rs` |
+| auth/JKS/秘密 | `auth_config_audit.rs`、`config_secret_redaction.rs`、`kafka_auth_integration.rs`、`kafka_mtls_integration.rs`、token/token_mtls/controller_token及`kafka_jks_integration.rs` |
+| Share / perf | `kafka_share_completion_integration.rs`、`kafka_share_partial_integration.rs`、`kafka_share_perf_options_integration.rs`、`perf_date_java_integration.rs`、`kafka_perf_native_integration.rs` |
+| 本轮运维残差 | `kafka_delete_records_integration.rs`、`kafka_replica_faults_integration.rs`、`kafka_log_dirs_integration.rs`、`kafka_topic_pagination_integration.rs` |
+| 状态恢复 | `kafka_transactions_recovery_integration.rs`、`kafka_streams_recovery_integration.rs`、`kafka_classic_streams_reset_integration.rs` |
 
-测试仍有不足：
-
-- 集成测试是单 broker，不能充分验证多 broker reassignment、rack awareness、ISR 变化、failover，以及 Replica Verification 的跨 replica 不一致场景。
-- 未覆盖 TLS、mTLS、SASL/PLAIN 握手、OAuth/OIDC 和 Kerberos 组合（SCRAM credential 管理路径在 full suite 中有条件覆盖）。
-- 未覆盖真实 ARM64 机器运行；ARM64 当前只由 CI 交叉编译。
-- 没有逐个原版选项的 golden test，也没有与 Java CLI 输出做逐命令差分测试。
-- ACL 快捷角色和复杂 deny/host/prefix 组合仍需更完整矩阵。
-- 尚未用真实 Kafka Streams 应用验证 Streams Group 成员/task/topology 和五动作闭环；Kafka 4.4 topology v1 当前只做协议 codec 单元测试。
-- Streams Application Reset 已用普通 topic 与真实 active consumer 验证管理闭环，但尚未用 Kafka Streams runtime 产生的完整 topology/状态目录做端到端差分测试。
+以上文件位于 [tests](../tests)；ignored wrapper存在不等于已执行。
+真实本地通过场景、版本、构建与复现步骤以§4链接及独立审计E1–E21为准。
+多broker、mTLS、SASL、token、原版差分、异常帧已存在指定实测，
+不能再笼统写“集成只有单broker/未测鉴权/没有官方差分”。
+仍未覆盖完整版本×动作×权限组合、真实ARM64全功能、完整locale/week、
+Streams v1完整图、真实tiered offload及unclean选主等；协议存在不代替这些证据。
 
 ## 8. CI 与发布目标
 
-CI workflow 包含：
+当前workflow配置fmt/Clippy/测试、glibc和双musl交付检查及各专项fixture。
+本次仅核对配置合入，**未查询本轮远程run，不宣称已跑或全绿**：
+DeleteRecords `4951425`、log dirs `ec8d169`、Share选项 `adf131b`/`b176f3b`、
+分页 `26a549f`、JKS `704be88`、事务 `c115af3`、Streams `981cdf7`、
+经典reset `e9db915`。先前replica/perf等配置也不因此成为当前提交已执行证据。
 
-- fmt、Clippy、单元测试。
-- bundled glibc release build。
-- Kafka 4.3.1 集成测试。
-- Kafka 3.6.2 集成测试。
-- `x86_64-unknown-linux-musl` 静态构建及 artifact。
-- `aarch64-unknown-linux-musl` 静态交叉构建及 artifact。
-
-Metadata Quorum 实现 `1c482f0` 及报告提交 `0262300` 已由 GitHub Actions
-[`30854327394`](https://github.com/lihongjie0209/kafka-cli/actions/runs/30854327394) 完整验证通过：fmt/Clippy/194 个普通测试、bundled glibc、Kafka 3.6.2、Kafka 4.3.1、x86_64 musl 和 aarch64 musl 六个 job 全绿。Kafka 4.3.1 实际验证 DescribeQuorum v2 status/replication 和 remove dry-run。Delegation Tokens 实现 `25a4cd2` 及报告提交 `3de048f` 又由 GitHub Actions [`30854931372`](https://github.com/lihongjie0209/kafka-cli/actions/runs/30854931372) 完整验证通过：fmt/Clippy/201 个普通测试、bundled glibc、Kafka 3.6.2、Kafka 4.3.1、x86_64 musl 和 aarch64 musl 六个 job 全绿，Kafka 4.3.1 实际验证 PLAINTEXT 安全拒绝边界。两轮的两种 musl artifact 均执行 smoke test，ARM64 通过 QEMU user-mode emulator 启动；musl 没有在本地构建。
-
-Kafka Groups 实现 `00b229f` 由 GitHub Actions [`30855676975`](https://github.com/lihongjie0209/kafka-cli/actions/runs/30855676975) 完整验证通过：fmt/Clippy/209 个普通测试、bundled glibc、Kafka 3.6.2、Kafka 4.3.1、x86_64 musl 和 aarch64 musl 六个 job 全绿。Kafka 4.3.1 实际验证 Classic group 枚举、consumer 包含和 share 排除过滤；Kafka 3.6.2 验证旧 broker ListGroups 兼容路径。
-
-Kafka Share Groups 实现 `109765a` 与 flexible protocol 修复 `d207762` 由 GitHub Actions [`30857219313`](https://github.com/lihongjie0209/kafka-cli/actions/runs/30857219313) 完整验证通过：fmt/Clippy/216 个普通测试、bundled glibc、Kafka 3.6.2、Kafka 4.3.1、x86_64 musl 和 aarch64 musl 六个 job 全绿。Kafka 4.3.1 创建真实 ShareConsumer，验证 list、state/members/offsets describe、reset-offsets、delete-offsets 与 delete 闭环；Kafka 3.6.2 验证旧 broker 空列表兼容路径。
-
-Kafka Streams Groups 实现 `1ae5e53` 及协议修复 `e425098`、`97e67a5` 由 GitHub Actions [`30859766154`](https://github.com/lihongjie0209/kafka-cli/actions/runs/30859766154) 完整验证通过：fmt/Clippy/225 个普通测试、bundled glibc、Kafka 3.6.2、Kafka 4.3.1、x86_64 musl 和 aarch64 musl 六个 job 全绿。Kafka 4.3.1 实际验证 API 89 请求及缺失 group 的结构化错误响应，Kafka 3.6.2 验证空列表兼容路径；Kafka 4.4 v1 topology 当前由 schema 对齐 codec 测试验证，尚无真实 Streams 应用 fixture。
-
-Streams reset/delete 二次语义修复 `d549140` 由 GitHub Actions [`30860540837`](https://github.com/lihongjie0209/kafka-cli/actions/runs/30860540837) 再次完整验证通过：226 个普通测试及其余五个 job 全绿。修复包括按 Kafka 原版允许不存在 group 生成 reset 计划、消除空 inactive group CSV panic、只在 group 删除成功后删除内部 topic、保留内部 topic 删除错误，以及移除协议解码错误中的原始 Base64 payload；Kafka 4.3.1 集成测试实际验证缺失 group 的 reset dry-run。
-
-Streams Application Reset 实现 `db96a16` 及测试修正 `e4c3730` 由 GitHub Actions [`30861552986`](https://github.com/lihongjie0209/kafka-cli/actions/runs/30861552986) 完整验证通过：231 个普通测试、bundled glibc、Kafka 3.6.2、Kafka 4.3.1、x86_64 musl 和 aarch64 musl 六个 job 全绿。Kafka 3.6.2 验证 reset 预览；Kafka 4.3.1 验证内部 topic 推断/删除和 active member force LeaveGroup。两种 musl 均只在 CI 构建并执行启动 smoke test。
-
-Console Share Consumer 实现 `d455ee6`、空闲 timeout 修正 `fff9310` 及集成 fixture 修正 `ffbcdb4` 由 GitHub Actions [`30863139169`](https://github.com/lihongjie0209/kafka-cli/actions/runs/30863139169) 完整验证通过：236 个普通测试、bundled glibc、Kafka 3.6.2、Kafka 4.3.1、x86_64 musl 和 aarch64 musl 六个 job 全绿。Kafka 4.3.1 实际验证运行中的 Share Consumer 接收实时消息、输出 delivery count 并提交 ACCEPT acknowledgement；Kafka 3.6.2 保持全量回归。两种 musl 仍只在 CI 构建和 smoke test。
-
-Verifiable Share Consumer 实现 `43c185c` 由 GitHub Actions [`30863964909`](https://github.com/lihongjie0209/kafka-cli/actions/runs/30863964909) 完整验证通过：240 个普通测试、bundled glibc、Kafka 3.6.2、Kafka 4.3.1、x86_64 musl 和 aarch64 musl 六个 job 全绿。Kafka 4.3.1 实际验证 offset reset、verbose record、records consumed、ACCEPT acknowledgement 计数和 shutdown 完整事件链；两种 musl 均只在 CI 构建，x86_64 原生、aarch64 经 QEMU 实际启动并上传 artifact。
-
-Share Consumer Performance 实现 `13e7d7d` 由 GitHub Actions [`30865007900`](https://github.com/lihongjie0209/kafka-cli/actions/runs/30865007900) 完整验证通过：244 个普通测试、bundled glibc、Kafka 3.6.2、Kafka 4.3.1、x86_64 musl 和 aarch64 musl 六个 job 全绿。Kafka 4.3.1 实际创建两个 Share Consumer 共享两分区负载，验证四条消息的精确总数、逐 consumer 统计、连接 metrics、最终 CSV 与 acknowledgement/close；musl 仍只在 CI 构建和启动验证。
-
-Consumer Performance 实现 `a92cb50` 及 Kafka 3 `max-timestamp` 兼容断言修正 `7ab4fc1` 由 GitHub Actions [`30867465950`](https://github.com/lihongjie0209/kafka-cli/actions/runs/30867465950) 验证：248 个普通测试、bundled glibc、Kafka 3.6.2、Kafka 4.3.1、x86_64 musl 和 aarch64 musl 六个 job。Kafka 3.6.2 实际验证 topic 模式与十列统计，Kafka 4.3.1 验证 include、精确记录数及 native metrics；两种 musl 只在 CI 构建并执行启动 smoke test。
-
-Producer Performance 实现 `fc39cca` 已提交 GitHub Actions [`30868691184`](https://github.com/lihongjie0209/kafka-cli/actions/runs/30868691184)：workflow 包含 257 个普通测试、bundled glibc、Kafka 3.6.2 monotonic producer、Kafka 4.3.1 transactional producer，以及 x86_64/aarch64 musl 构建和启动 smoke test。按当前开发策略，功能提交不阻塞等待单轮 CI；各轮 CI 状态和失败项将在后续集中审计与修复，不能仅凭 workflow 已触发宣称本轮六项全绿。
-
-End-to-End Latency 实现 `1ab2cfc` 已提交 GitHub Actions [`30869292636`](https://github.com/lihongjie0209/kafka-cli/actions/runs/30869292636)：workflow 新增 Kafka 3.6.2 基础往返，以及 Kafka 4.3.1 自动建 topic、key、两个 null-value header 往返验证；普通测试增至 263。该轮同样不阻塞功能开发等待结果，后续集中处理 CI 状态。
-
-Verifiable Producer 实现 `350c363` 已推送：本地原生目标通过 245 个 library tests、23 个 CLI tests、全特性 Clippy、格式和 shell 语法检查；Kafka 3.6.2/4.3.1 集成路径已加入现有 workflow。依照当前策略，本轮不查询或等待远程 CI，运行状态与失败项留待后续批量审计。
-
-Verifiable Consumer 实现 `ddba17a` 已推送：新增 classic/KIP-848 protocol、assignment/revocation 与 records/commits JSON Lines 事件；Kafka 3.6.2/4.3.1 集成路径已加入。按当前策略不等待远程 CI。
-
-Replica Verification 实现（本轮工作树）已本地验证：253 个 library tests、25 个 CLI tests、全特性 Clippy 与格式检查通过；Kafka 3.6.2/4.3.1 集成路径覆盖启动行与 max lag 报告。按策略不阻塞等待远程 CI，状态后续批量审计。
-
-musl 构建只在 CI 内进行，使用 Rust 1.88、固定 Zig 0.15.2 和 `cargo-zigbuild`。x86_64 musl 二进制面向 CentOS 7 等旧 glibc 环境时不依赖目标机器 glibc；ARM64 musl artifact 用于 ARM64 Linux。最终兼容性仍应在对应架构机器或容器中执行 smoke test，而不能只以 `file` 输出判断。
+§11保留旧提交/旧CI记录，仅证明其当时范围，不能证明新master的全部专项通过。
+主工作区最终回归与CI结果稍后整合。v0.1.2 release仍为旧代码，新增功能不能按
+“已发布包可用”交付；本次不打tag、不发布、不在本地构建musl。
+正式glibc/x86_64 musl/aarch64 musl包、别名/许可/源码完整性及旧环境启动需各自实际验收；
+交叉编译/QEMU smoke不等于真实ARM64全功能运行。
 
 ## 9. 建议的后续优先级
 
-### P0：统一客户端与保证现有功能可靠
-
-1. API versions、unregister、reassignment/log-dir 和 Kafka 4.4 新 group state 等能力在 librdkafka 2.12 中没有可用公开接口或枚举；继续把 `krafka` 限制在这些必要路径，并统一配置、鉴权、错误与生命周期边界。只有上游公开稳定 C API 后才迁移到 `rdkafka-sys` RAII 封装，避免调用 librdkafka 私有符号。
-2. 增加 TLS/SASL 集成测试。
-3. 增加多 broker Kafka 4 集成环境，验证 reassignment、leader election、ISR 和 rack-aware 分配。
-4. 已完成：CI 对两个 musl artifact 执行 `--help`/`--version` smoke test；ARM64 使用 QEMU user-mode emulator 实际启动。
-
-### P1：补齐已支持脚本的主要差距
-
-1. Configs/features/metadata-quorum/cluster/reassign 已支持 `--bootstrap-controller` 路由（与 server 互斥）；纯 controller-only 会话的 Metadata 兼容性仍依赖真实连接结果。
-2. Reassignment 可补多 broker 长时间迁移的限流差分测试。
-3. 若 librdkafka 后续暴露对应 Admin option，将 Topics 已接受的 `partition-size-limit-per-response` 下推为实际单响应 partition 上限。
-
-### P2：扩大原版工具覆盖面
-
-客户端管理/数据/本地段与 storage 入口已基本齐全（33/44）。后续工作优先放在：已实现入口的深度兼容（bootstrap-controller、SASL 全矩阵、多 broker reassignment/replica 不一致）、`storage format` 的完整 bootstrap.checkpoint，以及 dump-log 专用 decoder（若需要）。**不再规划** Connect、server start/stop、run-class、JMX、Trogdor 与完整交互式 metadata-shell——见 §3.2 范围外清单。
+1. 整合当前master最终回归、CI实际run与正式发布证据，保持本地验收/配置/发布三者分开。
+2. 保留已确认的帮助文案残差G7；按影响补未验证版本、服务端限制与实际状态闭环，
+   例如Streams API89 v1完整图、真实tiered offload与unclean选主，不以schema升级完成状态。
+3. Java regex、locale/week全历法和任意插件继续明确边界；本轮不扩产品范围。
+   原生指标可以完善，Java内部sensors不能伪造同名同义。
+4. 继续保留原版允许exit0的逐partition/目录错误与reset安全差异；
+   不因exit0推断mutation成功，也不机械改成非零。
 
 ## 10. 最终评估
 
-当前项目适合作为轻量、可静态分发的 Kafka 日常管理 CLI，尤其适用于 Topic、offset、基础 Consumer Group、Transactions、ACL、记录删除和集群信息查询。它已经具备跨 Kafka 3.6/4.3 的实测基础，但对于“替换 Kafka 发行包全部 Bash 脚本”这一目标仍不完整。
+可以表述为“提供33个Kafka CLI兼容入口的Rust工具”，并附逐动作证据和11个范围外入口。
+入口覆盖率75%不代表功能完成率，不宣称100%兼容。旧17/16评级与400测试统计
+仅属于历史，不作为当前仪表盘。完整逐动作表以
+[独立能力证据审计](CAPABILITY_EVIDENCE_AUDIT.md)为准。
 
-在对外发布时，建议使用“兼容 33 个 Kafka CLI 入口的 Rust 工具”表述，并同时披露 17 个已支持、16 个部分支持和 11 个范围外入口；明确 Connect/Broker/JMX/Trogdor/完整 metadata-shell 不在范围内；不应使用“100% 兼容 Apache Kafka CLI”。
+### 10.1 当前安全/兼容差异
 
-### 10.1 二次代码审计发现的待修正项
-
-以下不是远期功能愿望，而是已实现命令与原版语义之间仍需处理的具体问题：
-
-| 优先级 | 位置 | 当前行为 | 原版/期望行为 |
-|---|---|---|---|
-| P2 | groups validate-regex | 使用 Rust regex；Kafka 帮助文案称 RE2，实际 Java 实现却调用 `Pattern.compile` | 保持方言边界声明，并用 Kafka 原版测试用例做差分验证；不能笼统宣称任一方言完全一致 |
-
-本轮已经修复 reset-offsets 的 active group 安全检查、空 group 批处理中断、重复 topic selector 合并、groups delete 结构化输出、reassignment 的逐 partition/log-dir 错误结果、Kafka 4.4 新增 Assigning/Reconciling 状态过滤，以及 console consumer 用 Rust regex 预判 librdkafka POSIX ERE 的错误。当前正则剩余差距是离线 `groups validate-regex` 与原版 Java Pattern/帮助文案 RE2 之间无法同时逐语法一致。
+- 经典Streams reset已合入，不再列待交付；15组策略与四组stale force证据见§4.22。
+  force dry-run也驱逐成员。internal allowlist非法时Rust先验证、零offset/topic副作用，
+  Java先commit再报错；重复CSV/负offset亦有显式安全差异。
+- DeleteRecords逐partition、log dirs目录级、group/Streams offset删除等错误可遵循原版exit0，
+  必须检查行内错误；log dirs顶层/传输错误和事务所有权查询失败不能假成功。
+- Rust/Java regex、locale/week、任意Java插件及Java内部sensors边界继续保留。
+  五类dump decoder帮助文案仍过期，不代表decoder未实现。
 
 ### 10.2 逐入口验收结论
 
-| 入口 | 动作完整性 | 主要参数完整性 | 行为/输出兼容性 | 综合结论 |
-|---|---|---|---|---|
-| topics | 完整 | 高 | 高/中 | 常用功能可替代，缺单次响应 partition 限制 |
-| console-producer | 单动作 | 中 | 中 | 可做常规生产，不替代 Java reader 插件体系 |
-| producer-perf-test | 单动作 | 高 | 中/高 | payload/key/限速/warmup/事务/延迟分位数已实现；Java 全量 metrics 与完整 Java regex 方言仍有边界 |
-| e2e-latency | 单动作 | 高 | 中/高 | 自动建 topic、同步往返、key/value/header/null header 校验及 named/legacy 参数已实现；异常格式和空 optional config 参数不同 |
-| verifiable-producer | 单动作 | 高 | 中/高 | JSON Lines delivery 事件、限速、acks、重复 key、value prefix 与 create time 已实现；异常类名与 Java metrics 不逐字等价 |
-| console-consumer | 单动作 | 中 | 中/高 | group、commit、offset 与配置优先级已对齐；不替代 formatter/deserializer 插件体系 |
-| console-share-consumer | 单动作 | 中/高 | 中/高 | KIP-932 消费、三类 acknowledgement、formatter 与 timeout 已实测；不替代 Java 插件体系，部分 Java consumer property 尚未映射 |
-| share-consumer-perf-test | 单动作 | 高 | 中/高 | 多 consumer、超时和 CSV/metrics 统计已实测；fetch/socket 旋钮、Java 全量 metrics 与完整 SimpleDateFormat 仍有边界 |
-| consumer-perf-test | 单动作 | 高 | 中/高 | topic/include、配置优先级、fetch/socket、超时及十列 CSV 已实测；Java 全量 metrics、完整 SimpleDateFormat 与 rebalance 回调精度仍有边界 |
-| verifiable-share-consumer | 单动作 | 高 | 中/高 | JSON 事件、offset reset、verbose、pattern 与 acknowledgement 已实测；async 当前同步等待完成，部分 Java consumer property 尚未映射 |
-| verifiable-consumer | 单动作 | 高 | 中/高 | classic/KIP-848、assignment/records/commits 事件与 close-timeout 已落地；Java assignor 类名映射与 rebalance 回调精度不完全等价 |
-| replica-verification | 单动作 | 高 | 中/高 | per-broker Fetch、batch offset/CRC 比较与 max lag 报告已实现；原版多线程 barrier 改为异步并发；多 replica 不一致场景待多 broker fixture |
-| dump-log | 单动作 | 高 | 中/高 | .log/.index/.timeindex/.txnindex/producer snapshot v1、控制记录类型与 EndTxn/LeaderChange 前缀、StringDecoder 已实现；coordinator 专用 decoder 明确未支持 |
-| storage | 多动作 | 中/高 | 中 | random-uuid/info/format(meta.properties + residual JSON 标记 + __cluster_metadata-0) 可用；不写二进制 bootstrap.checkpoint 名；完整 RecordsSnapshotWriter/SCRAM 未实现 |
-| consumer-groups | 完整 | 高 | 高/中 | reset、Kafka 4.4 state filter 及 verbose consumer protocol epoch 列已对齐；协议 fallback 鉴权矩阵仍需扩充 |
-| groups | 单动作 | 高 | 高/中 | 全类型 list 与五类过滤语义完整；结构化输出格式不同，协议 fallback 鉴权矩阵仍需扩充 |
-| share-groups | 完整 | 高 | 高/中 | 五个动作、成员/状态/offset 与 mutation 闭环已实测；结构化输出不同，协议 fallback 鉴权矩阵仍需扩充 |
-| streams-groups | 完整 | 高 | 中 | 五个动作及 API 89 v0/v1 已实现；Kafka 4.3 真机覆盖版本边界，但真实 Streams 应用与 Kafka 4.4 topology v1 闭环仍待集成验证 |
-| streams-application-reset | 单动作 | 高 | 高/中 | reset 策略、边界调整、active member/force、内部 topic 推断删除均已实现；结构化输出不同，尚缺真实 Streams runtime 端到端 fixture |
-| configs | 完整 | 高 | 中/高 | topic/broker（含 default entity）/group/SCRAM、quota、broker-logger/client-metrics 可用；支持 bootstrap-controller 路由 |
-| client-metrics | 完整 | 高 | 高/中 | 四个动作和全部参数语义已实现；结构化输出格式不同 |
-| features | 完整 | 高 | 高/中 | 六个动作、指定 node、dry-run 与 Kafka 4.4 离线映射已实现；支持 bootstrap-controller 路由（纯 controller listener 仍可能连接失败） |
-| transactions | 完整 | 高 | 高/中 | 六个动作及 coordinator/指定 broker 语义已实现；破坏性 recovery 闭环仍需隔离集成 fixture |
-| metadata-quorum | 完整 | 高 | 中/高 | 三个动作、DescribeQuorum v2 和 API 80/81 已实现；支持 bootstrap-controller 路由；多 controller mutation 集成仍缺 |
-| delegation-tokens | 完整 | 高 | 高/中 | 四动作与 v3 requester/owner 语义完整；缺 SASL 全生命周期集成 fixture |
-| get-offsets | 单动作 | 高 | 高/中 | 普通及分层存储 OffsetSpec、过滤与逐 partition 错误语义均已实现；结构化输出格式不同 |
-| acls | 完整 | 中/高 | 中 | 常见 ACL 可用，缺新资源、bootstrap-controller 和原版确认模式 |
-| reassign-partitions | 完整 | 高 | 中/高 | 支持追加迁移、复制因子保护、两类限流及自动清理/preserve；支持 bootstrap-controller 路由 |
-| delete-records | 单动作 | 高 | 高 | 核心功能完整；兼容脚本立即执行，原生入口保留预览保护 |
-| leader-election | 单动作 | 高 | 高 | 核心功能完整；兼容脚本立即执行，原生入口保留预览保护 |
-| log-dirs | 单动作 | 高 | 高/中 | 常用 describe 能力完整 |
-| broker-api-versions | 单动作 | 高 | 中 | 核心查询完整，输出格式不同 |
-| cluster | 完整 | 中/高 | 中/高 | 常用查询、fenced broker endpoint 和 unregister 可用；兼容 unregister 立即执行；支持 bootstrap-controller 路由 |
+下表是导航摘要；“已验证”均限定§4和独立审计列出的真实场景，不等于全入口全选项验收。
+
+| 入口 | 当前验收与保留边界 |
+|---|---|
+| topics | 常用CRUD/副本过滤；API75显式分页真实4.3.1/Java差分，旧3.6.2明确拒绝 |
+| console-producer | 真实生产/配置优先级；任意Java reader不加载 |
+| producer-perf-test | payload/吞吐/事务与真实native stats；Java sensors/regex全集有边界 |
+| e2e-latency | 实际生产消费往返/字节校验；非逐字Java异常 |
+| verifiable-producer | delivery/结束事件与配置；完整故障/版本组合未穷尽 |
+| console-consumer | 实际消费/formatter/鉴权；任意Java类不加载 |
+| console-share-consumer | 真实ShareFetch/ack/formatter；服务端版本/全部properties有限 |
+| share-consumer-perf-test | 真实fetch/socket请求与setsockopt、吞吐/CSV；Java sensors/locale有限 |
+| consumer-perf-test | 真实记录/日期oracle/native快照；rebalance观测定义不同 |
+| verifiable-share-consumer | 真async有界回调/drain、部分成功/错误；全pattern版本组合未穷尽 |
+| verifiable-consumer | classic/KIP-848代表事件；全rebalance/任意assignor不等价 |
+| replica-verification | RF2数据、offset/CRC/畸形故障、topic全串规范化；regex方言边界 |
+| dump-log | 五类decoder、magic0/1压缩/损坏和有限版本corpus；schema-only/未知版本分开 |
+| storage | 真checkpoint官方reader/真启动/SCRAM/quorum加入/映射依赖；有限release |
+| consumer-groups | 常用管理/reset读回、逐partition错误；时间/多group全故障非全量 |
+| groups | 实际Classic/Consumer/Share代表分类；活跃Streams本入口过滤未独立验收，输出为原生结构化契约 |
+| share-groups | 实际五动作代表路径；reset/deletion全策略状态读回仍弱 |
+| streams-groups | 真应用task/offset/恢复/重放；API89 v1完整图未真机验证 |
+| streams-application-reset | 15组策略、CSV scope与stale force四组合；allowlist/force/CSV安全差异保留 |
+| configs | broker/controller真实配置/SCRAM写入登录；controller查询API48/50服务端限制 |
+| client-metrics | subscription资源CRUD；不等于JMX/telemetry数值采集 |
+| features | describe/dry-run与离线实现；实际升降级及future映射未全验收 |
+| transactions | 真abort/fencing/orphan恢复与API65/66失败处理；非全部多broker组合 |
+| metadata-quorum | 多controller真实增删/加入/重启/多数派写；服务端版本前提 |
+| delegation-tokens | 真实issuer生命周期/token登录/mTLS/controller；token管理请求按服务端拒绝 |
+| get-offsets | 普通数据实际读回；tiered specs有协议但真实offload未验收 |
+| acls | broker/controller/旧版、新枚举和真实授权；2PC ACL不证明2PC执行 |
+| reassign-partitions | 真跨broker/logdir迁移/取消/重启/throttle；controller需broker输入 |
+| delete-records | 真-1 highwater/非负offset与混合错误；行内错误可exit0 |
+| leader-election | preferred实际变化；unclean隔离数据场景未验收 |
+| log-dirs | 真空/非空/失败目录、顶层/传输故障；目录错误可exit0 |
+| broker-api-versions | 实际broker范围/鉴权；不存在selector/未来版本非完整矩阵 |
+| cluster | broker/controller ID/fenced/unregister；旧endpoint版本限制 |
 
 ## 11. librdkafka 对齐变更记录
 
@@ -731,30 +741,17 @@ musl 构建只在 CI 内进行，使用 Rust 1.88、固定 Zig 0.15.2 和 `cargo
 
 ## 12. librdkafka 2.12 能力闭环审计
 
-对 `rd_kafka_admin_op_t` 的 22 个实际 operation（排除 `ANY` 和计数 sentinel）逐项核对如下。表中的“已覆盖”表示项目存在真实调用路径，而不是只存在绑定或占位命令。
+此节仅是公开C Admin operation调用库存，不能作为全动作/参数/版本通过率。
+22个枚举中旧AlterConfigs由IncrementalAlterConfigs替代，其余21项有实际CLI调用路径：
+CreateTopics/DeleteTopics/CreatePartitions、DescribeConfigs/IncrementalAlterConfigs、
+DeleteRecords/DeleteGroups/DeleteConsumerGroupOffsets、CreateAcls/DescribeAcls/DeleteAcls、
+ListConsumerGroups/DescribeConsumerGroups、ListConsumerGroupOffsets/AlterConsumerGroupOffsets、
+DescribeUserScramCredentials/AlterUserScramCredentials、DescribeTopics/DescribeCluster、
+ListOffsets/ElectLeaders。
 
-| librdkafka Admin operation | 项目功能 | 状态 |
-|---|---|---|
-| CreateTopics / DeleteTopics / CreatePartitions | topics create/delete/alter | 已覆盖 |
-| DescribeConfigs | configs describe | 已覆盖 |
-| IncrementalAlterConfigs | configs alter | 已覆盖 |
-| AlterConfigs | 被 IncrementalAlterConfigs 完整替代，避免全量覆盖配置 | 有意不单独调用 |
-| DeleteRecords | delete-records | 已覆盖 |
-| DeleteGroups | groups delete | 已覆盖 |
-| DeleteConsumerGroupOffsets | groups delete-offsets | 已覆盖，含跨 topic partition list |
-| CreateAcls / DescribeAcls / DeleteAcls | acls add/list/remove | 已覆盖 |
-| ListConsumerGroups / DescribeConsumerGroups | groups list/describe | 已覆盖 |
-| ListConsumerGroupOffsets / AlterConsumerGroupOffsets | groups describe/reset-offsets、Streams Application Reset | 已覆盖 |
-| DescribeUserScramCredentials / AlterUserScramCredentials | configs users describe/alter | 已覆盖 |
-| DescribeTopics | topics describe/topic-id | 已覆盖 |
-| DescribeCluster | cluster id/list-endpoints | 已覆盖 |
-| ListOffsets | offsets 与 group reset 规划 | 已覆盖 |
-| ElectLeaders | leader-election | 已覆盖，含 JSON 批量目标 |
-
-非 Admin 客户端能力也已接入 console producer/consumer：异步与同步 delivery、主要 producer tuning 配置、正则订阅、空闲 timeout、isolation level、手工 partition/offset、headers 和结构化消息。其他 librdkafka 配置可通过 `--command-property` 传入。
-
-以下 Kafka 原版能力在 librdkafka 2.12 中没有对应 C API，因此不属于本轮可直接通过公开 C API 实现的集合：partition reassignment、describe/alter log dirs、API version 明细、unregister broker、client quota、broker logger/client metrics config resource、metadata quorum、feature update、transaction listing/abort、delegation token、Share Group 专用 Admin API，以及 StreamsGroupDescribe。Streams Group 的通用删除与 offset 操作仍复用 librdkafka；其专用 describe 使用独立协议客户端。报告不会把这些 fallback 误记为 librdkafka 路径。
-
-此外，已通过实际 Kafka 4.3.1 测试确认 broker default config 无法用 librdkafka 表达：Kafka 要求空 ConfigResource name，而 `rd_kafka_ConfigResource_new` 在空 name 时返回 NULL。Get Offsets 的 `-4/-5/-6`、consumer group epoch、Kafka 4.4 consumer-groups 的 Assigning/Reconciling state、fenced broker inclusion、Kafka 4.4 user-principal ACL resource 和 Delegation Token ACL resource 也未由当前版本暴露；其中 tiered OffsetSpec 已通过 ListOffsets v11 补齐，consumer protocol epoch 和 Assigning/Reconciling 已通过 ConsumerGroupDescribe/ListGroups v5 补齐，fenced broker inclusion 已通过独立 DescribeCluster v2 协议路径补齐。
-
-结论：以 librdkafka 2.12 的公开 Admin operation 枚举为边界，除已被增量 API 取代的旧 AlterConfigs 外，当前所有 operation 均已有实际 CLI 调用与测试路径。后续剩余差距需要升级 librdkafka、继续使用独立协议客户端，或属于 Java 插件/服务进程而非 librdkafka 客户端能力。
+C API未暴露的功能不算永久缺口：当前已用Rust协议补齐controller bootstrap、
+新ACL枚举/错误校验、reassignment、log dirs、quota/default config、
+features/quorum/transactions/token、Share/Streams和显式API75分页等。
+普通topics仍librdkafka；显式limit才走API75。storage/dump-log是原生磁盘格式实现，
+并非依赖C客户端能力。不同路径共享认证/协商/错误处理，但全部组合仍须分别验收；
+Java插件/sensors与服务端endpoint限制不能通过库存数字消除。
