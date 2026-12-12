@@ -143,6 +143,17 @@ jobs:
         with:
           key: auth-${{ matrix.features }}
       - run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev librdkafka-dev pkg-config openssl jq ripgrep
+      - name: Verify credential ownership secure diagnostics and native HTTP transport
+        shell: bash
+        run: |
+          set -euo pipefail
+          features=()
+          if [[ '${{ matrix.features }}' == bundled ]]; then
+            features=(--features bundled)
+          fi
+          cargo test --locked "${features[@]}" \
+            --test oauth_provider_sdk --test gssapi_provider_sdk \
+            --test jaas_secret_rejection --test oauth_http_transport_integration
       - name: Run complete authentication matrix
         shell: bash
         run: |
@@ -380,6 +391,10 @@ jobs:
           python3 tests/fixtures/verify_metadata_shell_default_quota.py --kafka-home "$KAFKA_OPERATIONS_TEST_HOME" --binary target/debug/kafka
       - name: Verify 4.4 native storage mappings checkpoints and startup
         run: python3 tests/fixtures/verify_storage_44.py --binary target/debug/kafka --kafka-home "$KAFKA_OPERATIONS_TEST_HOME"
+      - name: Verify explicit experimental storage opt-in with official checkpoint reader
+        run: |
+          cargo test --locked --features bundled --test storage_unstable
+          python3 tests/fixtures/verify_storage_unstable.py --binary target/debug/kafka --kafka-home "$KAFKA_OPERATIONS_TEST_HOME"
       - name: Verify Java topic patterns and real performance locale routing
         run: cargo test --locked --features bundled --test kafka_native_regex_locale_integration -- --ignored --nocapture
       - name: Verify built-in formatters with actual consumption and acknowledgements
