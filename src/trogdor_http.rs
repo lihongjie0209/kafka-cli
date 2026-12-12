@@ -103,6 +103,7 @@ pub fn request(
     let mut easy = Easy::new();
     easy.url(&format!("http://{target}{path}"))?;
     easy.signal(false)?;
+    easy.path_as_is(true)?;
     easy.follow_location(false)?;
     easy.max_redirections(0)?;
     easy.custom_request(method)?;
