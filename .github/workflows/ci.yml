@@ -222,6 +222,19 @@ jobs:
         run: cargo test --locked --features bundled --test perf_calendar_java_integration -- --ignored --nocapture
       - name: Verify native locale options without a JVM helper
         run: cargo test --locked --features bundled --test perf_locale_cli
+      - name: Download verified Kafka classes for native charset differential tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .kafka
+          curl --fail --location --retry 3 https://archive.apache.org/dist/kafka/4.4.0/kafka_2.13-4.4.0.tgz --output "$RUNNER_TEMP/charset-kafka44.tgz"
+          curl --fail --location --retry 3 https://archive.apache.org/dist/kafka/4.4.0/kafka_2.13-4.4.0.tgz.sha512 --output "$RUNNER_TEMP/charset-kafka44.sha512"
+          python3 scripts/verify-apache-sha512.py "$RUNNER_TEMP/charset-kafka44.tgz" "$RUNNER_TEMP/charset-kafka44.sha512"
+          tar -xzf "$RUNNER_TEMP/charset-kafka44.tgz" -C .kafka
+      - name: Compare native charset bytes and names with real JDK21 Kafka deserializers
+        env:
+          KAFKA_OPERATIONS_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.4.0
+        run: cargo test --locked --features bundled --lib console_deserializer::charset::tests:: -- --ignored --nocapture --test-threads=1
 
   kafka-offline-official:
     runs-on: ubuntu-24.04
