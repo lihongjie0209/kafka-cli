@@ -14107,7 +14107,14 @@ async fn delete_records(
     let input = read_delete_records(path)?;
     let mut offsets = TopicPartitionList::new();
     for item in &input.partitions {
-        offsets.add_partition_offset(&item.topic, item.partition, Offset::Offset(item.offset))?;
+        // rdkafka rejects negative Offset::Offset values. Offset::End encodes
+        // Kafka's -1 high-watermark sentinel for DeleteRecords.
+        let offset = if item.offset == -1 {
+            Offset::End
+        } else {
+            Offset::Offset(item.offset)
+        };
+        offsets.add_partition_offset(&item.topic, item.partition, offset)?;
     }
     if !execute {
         let rows = input
@@ -14151,9 +14158,9 @@ fn read_delete_records(path: &Path) -> Result<DeleteRecordsFile> {
     }
     let mut targets = BTreeSet::new();
     for partition in &input.partitions {
-        if partition.topic.is_empty() || partition.partition < 0 || partition.offset < 0 {
+        if partition.topic.is_empty() || partition.partition < 0 || partition.offset < -1 {
             return Err(Error::Usage(
-                "delete-records entries require a topic and non-negative partition/offset".into(),
+                "delete-records entries require a topic, non-negative partition, and offset >= -1 (-1 means high watermark)".into(),
             ));
         }
         if !targets.insert((partition.topic.as_str(), partition.partition)) {
@@ -20406,6 +20413,26 @@ mod tests {
         .expect("write");
         let parsed = read_delete_records(&good).expect("good");
         assert_eq!(parsed.partitions.len(), 1);
+
+        let sentinel = dir.path().join("high-watermark.json");
+        std::fs::write(
+            &sentinel,
+            r#"{"partitions":[{"topic":"t","partition":0,"offset":-1}]}"#,
+        )
+        .expect("write");
+        assert_eq!(
+            read_delete_records(&sentinel)
+                .expect("high watermark sentinel")
+                .partitions[0]
+                .offset,
+            -1
+        );
+        std::fs::write(
+            &sentinel,
+            r#"{"partitions":[{"topic":"t","partition":0,"offset":-2}]}"#,
+        )
+        .expect("write");
+        assert!(read_delete_records(&sentinel).is_err());
 
         let empty = dir.path().join("empty.json");
         std::fs::write(&empty, r#"{"version":1,"partitions":[]}"#).expect("write");
