@@ -6660,10 +6660,12 @@ async fn describe_streams_groups(
             group_coordinator_connection(client, group_id).await?;
         let api_key = ApiKey::Unknown(89);
         let version = connection
-            .negotiate_api_version(api_key, i16::from(include_topology_description), 0)
+            .negotiate_api_version(api_key, i16::from(include_topology_description), i16::from(include_topology_description))
             .await
             .ok_or_else(|| {
-                Error::Unsupported("broker does not support StreamsGroupDescribe v0".into())
+                Error::Unsupported(if include_topology_description {
+                    "full topology description requires broker-advertised StreamsGroupDescribe v1; v0 task topology is not a full graph".into()
+                } else { "broker does not support StreamsGroupDescribe v0".into() })
             })?;
         let mut response = connection
             .send_request(api_key, version, |buffer| {
