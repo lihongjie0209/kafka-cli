@@ -3,6 +3,7 @@
  */
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sasl/sasl.h>
 #include <sasl/saslplug.h>
@@ -10,6 +11,27 @@
 #include <gssapi/gssapi_ext.h>
 #include <gssapi/gssapi_krb5.h>
 #include <krb5.h>
+
+static int constructor_ran;
+
+static void marker(const char *variable, const char *text) {
+    const char *path = getenv(variable);
+    if (path) {
+        FILE *file = fopen(path, "w");
+        assert(file != NULL);
+        assert(fputs(text, file) >= 0);
+        assert(fclose(file) == 0);
+    }
+}
+
+__attribute__((constructor)) static void constructor_probe(void) {
+    constructor_ran = 1;
+    marker("GSS_PROBE_CONSTRUCTOR_MARKER", "constructor\n");
+}
+
+__attribute__((destructor)) static void destructor_probe(void) {
+    marker("GSS_PROBE_DESTRUCTOR_MARKER", "destructor\n");
+}
 
 static void plugin(client_sasl_mechanism_t *m,
                    sasl_info_callback_stage_t stage, void *context) {
@@ -22,6 +44,11 @@ static void plugin(client_sasl_mechanism_t *m,
 
 int main(int argc, char **argv) {
     assert(argc == 2);
+    assert(constructor_ran == 1);
+    char positional[30];
+    int (*volatile runtime_snprintf)(char *, size_t, const char *, ...) = snprintf;
+    assert(runtime_snprintf(positional, sizeof(positional), "%2$x %1$d", 100, 512u) == 7);
+    assert(strcmp(positional, "200 100") == 0);
     int found = 0;
     assert(sasl_client_init(NULL) == SASL_OK);
     assert(sasl_client_plugin_info(NULL, plugin, &found) == SASL_OK);
@@ -44,6 +71,13 @@ int main(int argc, char **argv) {
     assert(krb5_kt_resolve(ctx, empty_name, &empty_keytab) == 0);
 
     OM_uint32 major, minor;
+    gss_OID_desc spnego = {6, (void *)"\x2b\x06\x01\x05\x05\x02"};
+    gss_OID_set available = GSS_C_NO_OID_SET;
+    int have_spnego = 0;
+    assert(gss_indicate_mechs(&minor, &available) == GSS_S_COMPLETE);
+    assert(gss_test_oid_set_member(&minor, &spnego, available, &have_spnego) == GSS_S_COMPLETE);
+    assert(have_spnego == 1);
+    assert(gss_release_oid_set(&minor, &available) == GSS_S_COMPLETE);
     gss_name_t name = GSS_C_NO_NAME;
     char text[] = "static-probe@INVALID.TEST";
     gss_buffer_desc buffer = {sizeof(text) - 1, text};
@@ -66,5 +100,6 @@ int main(int argc, char **argv) {
     krb5_free_context(ctx);
     sasl_done();
     puts("PASS one static Cyrus GSSAPI plugin; native MEMORY lifecycle; missing FILE rejected");
+    puts("PASS constructor, snprintf positional and SPNEGO OID; destructor marker checked by caller");
     return 0;
 }

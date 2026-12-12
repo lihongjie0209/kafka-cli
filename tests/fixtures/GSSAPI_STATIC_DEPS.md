@@ -201,3 +201,17 @@ Only the compiled target probe receives this prefix; nm/readelf and the compiler
 remain host commands. CC must name the target compiler wrapper executable.
 The proof records runner argv, and no shell reparses the tokens. This enables
 future emulated verification; no local musl run is claimed here.
+
+The same tiny C probe now validates CI's three configure answers at runtime:
+constructor and destructor write distinct markers (the script checks both after
+process exit), positional snprintf is called through a volatile function pointer
+to prevent constant folding, and gss_indicate_mechs must include the SPNEGO OID.
+Only after those checks does the proof record `validated_cross_cache` with
+`yes,yes`/`yes`/`yes`. The wrappers still do not seed those environment values.
+`--static` links the probe with `-static` and requires no ELF INTERP or NEEDED.
+Its target compiler and include/lib roots remain explicit; no host paths are
+added. Both the existing GNU invocation and GNU `--static --runner /usr/bin/env
+--` invocation passed against the existing MIT/Cyrus archives and frozen
+`0589cd2f6be33312479ac91c6f34a3f29fd6e2e1833d95a1e4e1af7ced9cda5e`
+CLI binary. These are tiny GNU probe runs, not new library builds or musl tests;
+both musl architectures remain pending remote execution of this same probe.

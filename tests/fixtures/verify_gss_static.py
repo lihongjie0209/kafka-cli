@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,9 +34,20 @@ def parse_args(argv=None):
     parser.add_argument("--sasl-config", required=True, type=Path)
     parser.add_argument("--binary", required=True, type=Path)
     parser.add_argument("--proof", required=True, type=Path)
+    parser.add_argument("--static", action="store_true", dest="static_link",
+                        help="link the tiny target probe with -static (e.g. musl)")
     parser.add_argument("--runner", nargs=argparse.REMAINDER, default=[],
                         help="target argv prefix; place last, e.g. --runner qemu-aarch64-static -L SYSROOT")
-    return parser.parse_args(argv)
+    tokens = list(sys.argv[1:] if argv is None else argv)
+    if "--runner" in tokens:
+        index = tokens.index("--runner")
+        runner = tokens[index + 1:]
+        if not runner:
+            parser.error("--runner requires an executable argv prefix")
+        result = parser.parse_args(tokens[:index])
+        result.runner = runner
+        return result
+    return parser.parse_args(tokens)
 
 
 def main():
@@ -68,12 +80,17 @@ def main():
         temporary = Path(directory)
         probe = temporary / "probe"
         run([os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror",
+             *(["-static"] if args.static_link else []),
              "-I", args.mit_root / "include", "-I", args.sasl_root / "include",
              ROOT / "tests/fixtures/gss_static_probe.c", "-o", probe,
              "-L", args.sasl_root / "lib", "-L", args.mit_root / "lib",
              "-Wl,--start-group", "-lsasl2",
              *(f"-l{name}" for name in MIT_LIBRARIES), "-Wl,--end-group",
              "-lresolv", "-ldl", "-lpthread"])
+        probe_dynamic = run(["readelf", "-d", probe])
+        if args.static_link:
+            assert "NEEDED" not in probe_dynamic
+            assert "INTERP" not in run(["readelf", "--program-headers", probe])
         # A loadable SASL_PATH trap would leave a marker if dynamically opened.
         trap = temporary / "trap.c"
         trap.write_text('#include <stdio.h>\n#include <stdlib.h>\n'
@@ -83,16 +100,31 @@ def main():
         run([os.environ.get("CC", "cc"), "-shared", "-fPIC", trap,
              "-o", temporary / "libgssapiv2.so"])
         marker = temporary / "unexpected-plugin-loaded"
+        constructor = temporary / "constructor-marker"
+        destructor = temporary / "destructor-marker"
         env = dict(os.environ, SASL_PATH=str(temporary),
-                   GSS_PROBE_MARKER=str(marker), KRB5_CONFIG="/dev/null")
+                   GSS_PROBE_MARKER=str(marker), KRB5_CONFIG="/dev/null",
+                   GSS_PROBE_CONSTRUCTOR_MARKER=str(constructor),
+                   GSS_PROBE_DESTRUCTOR_MARKER=str(destructor))
         output = run_target_probe(args.runner, probe,
                                   "FILE:" + str(temporary / "absent-cache"), env=env)
         assert not marker.exists(), "Cyrus loaded a dynamic plugin"
         assert "PASS one static Cyrus GSSAPI plugin" in output
+        assert "PASS constructor, snprintf positional and SPNEGO OID" in output
+        assert constructor.read_text() == "constructor\n"
+        assert destructor.read_text() == "destructor\n"
         assert not (temporary / "absent-cache").exists()
         proof = {"scope": "static dependency and local API probe, no KDC/handshake",
                  "binary_sha256": sha(args.binary), "plugin_output": output,
                  "runner": args.runner,
+                 "static_probe": args.static_link,
+                 "compiler": os.environ.get("CC", "cc"),
+                 "probe_dynamic_section": probe_dynamic,
+                 "probe_source_sha256": sha(ROOT / "tests/fixtures/gss_static_probe.c"),
+                 "validated_cross_cache": {
+                     "krb5_cv_attr_constructor_destructor": "yes,yes",
+                     "ac_cv_printf_positional": "yes",
+                     "ac_cv_gssapi_supports_spnego": "yes"},
                  "sasl_config_sha256": sha(args.sasl_config),
                  "sasl_archive_sha256": sha(sasl_archive),
                  "mit_archives": {name: sha(args.mit_root / f"lib/lib{name}.a")

@@ -24,6 +24,10 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(probe.parse_args(self.arguments()).runner, [])
         args = probe.parse_args(self.arguments() + ["--runner", "qemu-aarch64-static", "-L", "sysroot with spaces"])
         self.assertEqual(args.runner, ["qemu-aarch64-static", "-L", "sysroot with spaces"])
+        separated = probe.parse_args(self.arguments() + ["--runner", "env", "--"])
+        self.assertEqual(separated.runner, ["env", "--"])
+        self.assertFalse(args.static_link)
+        self.assertTrue(probe.parse_args(self.arguments() + ["--static"]).static_link)
 
     def test_actual_prefix_execution_preserves_argument_and_environment(self):
         with tempfile.TemporaryDirectory(prefix="gss-runner-config-") as directory:
