@@ -1,0 +1,1460 @@
+//! Authentication for Kafka connections.
+//!
+//! This module provides:
+//! - PLAINTEXT (no auth)
+//! - TLS/SSL support with rustls
+//! - SASL/PLAIN
+//! - SASL/SCRAM-SHA-256 and SASL/SCRAM-SHA-512
+//! - SASL/AWS_MSK_IAM for AWS MSK
+//! - SASL/OAUTHBEARER (RFC 7628 / KIP-255)
+//!
+//! # Security Note
+//!
+//! All credential types in this module use memory zeroization on drop to prevent
+//! sensitive data from remaining in memory after use.
+
+pub mod msk_iam;
+pub mod oauthbearer;
+pub mod scram;
+pub mod tls;
+
+pub use msk_iam::MskIamAuthenticator;
+pub use oauthbearer::{OAuthBearerToken, OAuthBearerTokenProvider, OAuthBearerTokenProviderHandle};
+pub use scram::{
+    ChannelBinding, MAX_PBKDF2_ITERATIONS, MIN_PBKDF2_ITERATIONS, ScramClient, ScramMechanism,
+    ScramState,
+};
+pub use tls::{
+    MaybeSecureStream, build_tls_config, build_tls_connector, connect_tls,
+    extract_tls_server_end_point,
+};
+
+use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+
+/// Provider for dynamically fetching AWS MSK IAM credentials.
+///
+/// Implement this trait to enable automatic credential refresh for MSK IAM
+/// authentication. The provider is called on every new broker connection
+/// (including automatic reconnections), ensuring credentials are always fresh.
+///
+/// This is essential when using temporary credentials (STS, IRSA, ECS task
+/// role, EC2 instance profile) that expire and need periodic renewal.
+///
+/// # Examples
+///
+/// ```rust,ignore
+/// use krafka::auth::{AwsMskIamCredentialProvider, AwsMskIamCredentials};
+/// use krafka::error::Result;
+/// use std::future::Future;
+/// use std::pin::Pin;
+///
+/// struct MyCredentialProvider {
+///     region: String,
+/// }
+///
+/// impl AwsMskIamCredentialProvider for MyCredentialProvider {
+///     fn provide_credentials(
+///         &self,
+///     ) -> Pin<Box<dyn Future<Output = Result<AwsMskIamCredentials>> + Send + '_>> {
+///         let region = self.region.clone();
+///         Box::pin(async move {
+///             AwsMskIamCredentials::from_default_chain(region).await
+///         })
+///     }
+/// }
+/// ```
+pub trait AwsMskIamCredentialProvider: Send + Sync {
+    /// Fetch fresh AWS credentials for MSK IAM authentication.
+    ///
+    /// Called on every new broker connection. Implementations should handle
+    /// caching and refresh internally if desired.
+    fn provide_credentials(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = crate::error::Result<AwsMskIamCredentials>> + Send + '_>>;
+}
+
+/// Blanket impl: any `Fn() -> Future<Output = Result<AwsMskIamCredentials>>` is a provider.
+impl<F, Fut> AwsMskIamCredentialProvider for F
+where
+    F: Fn() -> Fut + Send + Sync,
+    Fut: Future<Output = crate::error::Result<AwsMskIamCredentials>> + Send + 'static,
+{
+    fn provide_credentials(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = crate::error::Result<AwsMskIamCredentials>> + Send + '_>> {
+        Box::pin(self())
+    }
+}
+
+/// Handle wrapping an [`Arc<dyn AwsMskIamCredentialProvider>`].
+///
+/// Provides `Clone` and `Debug` so it can be stored in
+/// [`AuthConfig`] without requiring implementors to derive those traits.
+#[derive(Clone)]
+pub struct AwsMskIamCredentialProviderHandle(Arc<dyn AwsMskIamCredentialProvider>);
+
+impl AwsMskIamCredentialProviderHandle {
+    /// Create a new handle wrapping the given provider.
+    pub fn new(provider: impl AwsMskIamCredentialProvider + 'static) -> Self {
+        Self(Arc::new(provider))
+    }
+
+    /// Fetch fresh credentials from the wrapped provider.
+    pub async fn provide_credentials(&self) -> crate::error::Result<AwsMskIamCredentials> {
+        self.0.provide_credentials().await
+    }
+}
+
+impl fmt::Debug for AwsMskIamCredentialProviderHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("[AwsMskIamCredentialProvider]")
+    }
+}
+
+/// Security protocol for Kafka connections.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum SecurityProtocol {
+    /// No encryption or authentication.
+    #[default]
+    Plaintext,
+    /// TLS encryption without SASL.
+    Ssl,
+    /// SASL authentication without encryption.
+    SaslPlaintext,
+    /// SASL authentication with TLS encryption.
+    SaslSsl,
+}
+
+impl fmt::Display for SecurityProtocol {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SecurityProtocol::Plaintext => write!(f, "PLAINTEXT"),
+            SecurityProtocol::Ssl => write!(f, "SSL"),
+            SecurityProtocol::SaslPlaintext => write!(f, "SASL_PLAINTEXT"),
+            SecurityProtocol::SaslSsl => write!(f, "SASL_SSL"),
+        }
+    }
+}
+
+/// SASL mechanism for authentication.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SaslMechanism {
+    /// PLAIN authentication (username/password).
+    Plain,
+    /// SCRAM-SHA-256 authentication.
+    ScramSha256,
+    /// SCRAM-SHA-512 authentication.
+    ScramSha512,
+    /// AWS MSK IAM authentication.
+    AwsMskIam,
+    /// OAuth Bearer token authentication.
+    OAuthBearer,
+    /// GSSAPI (Kerberos) authentication.
+    ///
+    /// Not yet implemented — configuring this mechanism returns a runtime error.
+    /// Use one of the other mechanisms for production deployments.
+    Gssapi,
+}
+
+impl fmt::Display for SaslMechanism {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SaslMechanism::Plain => write!(f, "PLAIN"),
+            SaslMechanism::ScramSha256 => write!(f, "SCRAM-SHA-256"),
+            SaslMechanism::ScramSha512 => write!(f, "SCRAM-SHA-512"),
+            SaslMechanism::AwsMskIam => write!(f, "AWS_MSK_IAM"),
+            SaslMechanism::OAuthBearer => write!(f, "OAUTHBEARER"),
+            SaslMechanism::Gssapi => write!(f, "GSSAPI"),
+        }
+    }
+}
+
+/// SASL PLAIN credentials.
+///
+/// Password is automatically zeroized on drop for security.
+#[derive(Clone, Zeroize, ZeroizeOnDrop)]
+pub struct PlainCredentials {
+    /// Username.
+    pub username: String,
+    /// Password (zeroized on drop).
+    pub password: String,
+}
+
+impl PlainCredentials {
+    /// Create new PLAIN credentials.
+    ///
+    /// Returns an error if username or password contains a null byte (`\0`),
+    /// which is used as the delimiter in the SASL PLAIN wire format.
+    pub fn new(username: impl Into<String>, password: impl Into<String>) -> crate::Result<Self> {
+        let username = username.into();
+        let password = password.into();
+        if username.is_empty() {
+            return Err(crate::error::KrafkaError::config(
+                "PLAIN username must not be empty",
+            ));
+        }
+        if username.contains('\0') {
+            return Err(crate::error::KrafkaError::config(
+                "PLAIN username must not contain null bytes",
+            ));
+        }
+        if password.contains('\0') {
+            return Err(crate::error::KrafkaError::config(
+                "PLAIN password must not contain null bytes",
+            ));
+        }
+        Ok(Self { username, password })
+    }
+
+    /// Build the SASL PLAIN authentication message.
+    ///
+    /// The returned `Zeroizing<Vec<u8>>` is automatically zeroized on drop
+    /// to prevent the password from lingering in freed heap memory.
+    pub fn to_auth_bytes(&self) -> Zeroizing<Vec<u8>> {
+        // SASL PLAIN format: \0username\0password
+        let mut auth = Vec::new();
+        auth.push(0);
+        auth.extend_from_slice(self.username.as_bytes());
+        auth.push(0);
+        auth.extend_from_slice(self.password.as_bytes());
+        Zeroizing::new(auth)
+    }
+}
+
+impl fmt::Debug for PlainCredentials {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PlainCredentials")
+            .field("username", &self.username)
+            .field("password", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// SCRAM credentials for SCRAM-SHA-256 or SCRAM-SHA-512.
+///
+/// Password is automatically zeroized on drop for security.
+#[derive(Clone, Zeroize, ZeroizeOnDrop)]
+pub struct ScramCredentials {
+    /// Username.
+    pub username: String,
+    /// Password (zeroized on drop).
+    pub password: String,
+}
+
+impl ScramCredentials {
+    /// Create new SCRAM credentials.
+    pub fn new(username: impl Into<String>, password: impl Into<String>) -> Self {
+        Self {
+            username: username.into(),
+            password: password.into(),
+        }
+    }
+}
+
+impl fmt::Debug for ScramCredentials {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ScramCredentials")
+            .field("username", &self.username)
+            .field("password", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// AWS MSK IAM credentials.
+///
+/// Secret access key and session token are automatically zeroized on drop for security.
+/// Use the accessor methods ([`access_key_id`](Self::access_key_id),
+/// [`region`](Self::region), [`has_session_token`](Self::has_session_token)) to read
+/// fields rather than accessing them directly — `secret_access_key` and `session_token`
+/// are intentionally not exposed to prevent accidental logging.
+#[non_exhaustive]
+#[derive(Clone, Zeroize, ZeroizeOnDrop)]
+pub struct AwsMskIamCredentials {
+    /// AWS access key ID.
+    pub(super) access_key_id: String,
+    /// AWS secret access key (zeroized on drop).
+    pub(super) secret_access_key: String,
+    /// AWS session token (for temporary credentials, zeroized on drop).
+    pub(super) session_token: Option<String>,
+    /// AWS region.
+    pub(super) region: String,
+}
+
+impl AwsMskIamCredentials {
+    /// Create new AWS MSK IAM credentials.
+    pub fn new(
+        access_key_id: impl Into<String>,
+        secret_access_key: impl Into<String>,
+        region: impl Into<String>,
+    ) -> Self {
+        Self {
+            access_key_id: access_key_id.into(),
+            secret_access_key: secret_access_key.into(),
+            session_token: None,
+            region: region.into(),
+        }
+    }
+
+    /// Create with session token (for temporary credentials).
+    pub fn with_session_token(
+        access_key_id: impl Into<String>,
+        secret_access_key: impl Into<String>,
+        session_token: impl Into<String>,
+        region: impl Into<String>,
+    ) -> Self {
+        Self {
+            access_key_id: access_key_id.into(),
+            secret_access_key: secret_access_key.into(),
+            session_token: Some(session_token.into()),
+            region: region.into(),
+        }
+    }
+
+    /// Returns the AWS access key ID.
+    pub fn access_key_id(&self) -> &str {
+        &self.access_key_id
+    }
+
+    /// Returns the AWS region.
+    pub fn region(&self) -> &str {
+        &self.region
+    }
+
+    /// Returns `true` if a session token is present (temporary credentials).
+    pub fn has_session_token(&self) -> bool {
+        self.session_token.is_some()
+    }
+
+    /// Create credentials from environment variables.
+    ///
+    /// Reads from:
+    /// - `AWS_ACCESS_KEY_ID` - Required
+    /// - `AWS_SECRET_ACCESS_KEY` - Required    
+    /// - `AWS_SESSION_TOKEN` - Optional (for temporary credentials)
+    /// - `AWS_REGION` or `AWS_DEFAULT_REGION` - Required
+    ///
+    /// # No feature flag required
+    ///
+    /// This method works **without** the `aws-msk` feature. The `aws-msk`
+    /// feature is only needed for `AwsMskIamCredentials::from_default_chain`,
+    /// which pulls in the full AWS SDK credential provider chain (~100 crates).
+    /// Use this method when you have static credentials available in the
+    /// environment to keep your dependency footprint small.
+    ///
+    /// # Errors
+    ///
+    /// Returns error if required environment variables are not set.
+    pub fn from_env() -> crate::error::Result<Self> {
+        let access_key_id = std::env::var("AWS_ACCESS_KEY_ID").map_err(|_| {
+            crate::error::KrafkaError::config("AWS_ACCESS_KEY_ID environment variable not set")
+        })?;
+
+        let secret_access_key = std::env::var("AWS_SECRET_ACCESS_KEY").map_err(|_| {
+            crate::error::KrafkaError::config("AWS_SECRET_ACCESS_KEY environment variable not set")
+        })?;
+
+        let session_token = std::env::var("AWS_SESSION_TOKEN").ok();
+
+        let region = std::env::var("AWS_REGION")
+            .or_else(|_| std::env::var("AWS_DEFAULT_REGION"))
+            .map_err(|_| {
+                crate::error::KrafkaError::config(
+                    "AWS_REGION or AWS_DEFAULT_REGION environment variable not set",
+                )
+            })?;
+
+        Ok(Self {
+            access_key_id,
+            secret_access_key,
+            session_token,
+            region,
+        })
+    }
+
+    /// Create credentials from the AWS SDK default credential chain.
+    ///
+    /// This loads credentials from (in order):
+    /// 1. Environment variables
+    /// 2. Shared credentials file (~/.aws/credentials)
+    /// 3. IAM role for EC2/ECS/Lambda
+    /// 4. Web identity token (for EKS)
+    ///
+    /// Requires the `aws-msk` feature.
+    ///
+    /// # Errors
+    ///
+    /// Returns error if credentials cannot be loaded from any source.
+    #[cfg(feature = "aws-msk")]
+    pub async fn from_default_chain(region: impl Into<String>) -> crate::error::Result<Self> {
+        use aws_config::BehaviorVersion;
+        use aws_credential_types::provider::ProvideCredentials;
+
+        let region_str = region.into();
+        let region = aws_config::Region::new(region_str.clone());
+
+        let config = aws_config::defaults(BehaviorVersion::latest())
+            .region(region)
+            .load()
+            .await;
+
+        let credentials_provider = config.credentials_provider().ok_or_else(|| {
+            crate::error::KrafkaError::config("No credentials provider available in AWS config")
+        })?;
+
+        let credentials = credentials_provider
+            .provide_credentials()
+            .await
+            .map_err(|e| {
+                crate::error::KrafkaError::config(format!("Failed to load AWS credentials: {e}"))
+            })?;
+
+        Ok(Self {
+            access_key_id: credentials.access_key_id().to_string(),
+            secret_access_key: credentials.secret_access_key().to_string(),
+            session_token: credentials.session_token().map(|s| s.to_string()),
+            region: region_str,
+        })
+    }
+}
+
+impl fmt::Debug for AwsMskIamCredentials {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Show only the last 4 chars of access_key_id (sufficient for identification,
+        // insufficient for impersonation). Full key IDs should not appear in logs.
+        // Use char-boundary-safe extraction so Debug never panics on non-ASCII input.
+        let akid_tail = {
+            let s = &self.access_key_id;
+            let tail: String = s
+                .chars()
+                .rev()
+                .take(4)
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect();
+            if tail.len() < s.chars().count() {
+                format!("***{tail}")
+            } else {
+                "***".to_string()
+            }
+        };
+        f.debug_struct("AwsMskIamCredentials")
+            .field("access_key_id", &akid_tail)
+            .field("secret_access_key", &"[REDACTED]")
+            .field(
+                "session_token",
+                &self.session_token.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field("region", &self.region)
+            .finish()
+    }
+}
+
+/// TLS configuration.
+///
+/// Use [`TlsConfig::new()`] or [`Default::default()`] to construct.
+/// For insecure mode (local development / self-signed certificates without a
+/// CA bundle), use [`TlsConfig::insecure()`].
+#[derive(Debug, Clone)]
+pub struct TlsConfig {
+    /// Path to CA certificate file.
+    pub(crate) ca_cert_path: Option<String>,
+    /// Path to client certificate file.
+    pub(crate) client_cert_path: Option<String>,
+    /// Path to client private key file.
+    pub(crate) client_key_path: Option<String>,
+    /// Whether to load root certificates from the platform trust store.
+    pub(crate) use_native_roots: bool,
+    /// Whether to verify server certificates (defaults to `true`).
+    pub(crate) verify_server_cert: bool,
+    /// Server name indication (SNI) hostname.
+    pub(crate) sni_hostname: Option<String>,
+    /// ALPN protocol names to advertise during the TLS handshake.
+    ///
+    /// Empty by default. Use [`with_alpn_protocols()`](Self::with_alpn_protocols)
+    /// or the convenience [`with_kafka_alpn()`](Self::with_kafka_alpn) to set.
+    pub(crate) alpn_protocols: Vec<Vec<u8>>,
+}
+
+impl Default for TlsConfig {
+    /// Returns a secure default: certificate verification enabled.
+    fn default() -> Self {
+        Self {
+            ca_cert_path: None,
+            client_cert_path: None,
+            client_key_path: None,
+            use_native_roots: false,
+            verify_server_cert: true,
+            sni_hostname: None,
+            alpn_protocols: Vec::new(),
+        }
+    }
+}
+
+impl TlsConfig {
+    /// Create a new TLS config that verifies server certificates.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Create a TLS config for self-signed certificates.
+    ///
+    /// Create a TLS config that skips server certificate verification.
+    ///
+    /// **Warning:** This disables TLS certificate verification entirely. Only
+    /// use for local development or testing. For production use with
+    /// self-signed certs, prefer [`with_ca_cert()`](Self::with_ca_cert) to
+    /// supply the CA certificate explicitly.
+    ///
+    /// Setting this option emits a one-time `warn!` log at connection time so
+    /// the configuration is visible in production logs.
+    pub fn insecure() -> Self {
+        Self {
+            verify_server_cert: false,
+            ..Default::default()
+        }
+    }
+
+    /// Set the CA certificate path (pinning).
+    ///
+    /// When set, **only** the PEM-encoded certificates at this path are
+    /// trusted — the compiled-in WebPKI (Mozilla) roots are **not** loaded.
+    /// This matches the pinning semantics of the Java Kafka client
+    /// (`ssl.truststore.location`) and librdkafka (`ssl.ca.location`).
+    ///
+    /// To trust both platform roots **and** the custom CA, combine with
+    /// `with_native_roots()`.
+    pub fn with_ca_cert(mut self, path: impl Into<String>) -> Self {
+        self.ca_cert_path = Some(path.into());
+        self
+    }
+
+    /// Load root certificates from the platform trust store.
+    ///
+    /// Requires the `native-tls-roots` crate feature. When used alone, native
+    /// trust anchors replace the default WebPKI roots. When combined with
+    /// [`with_ca_cert()`](Self::with_ca_cert), native roots are loaded first
+    /// and the explicit CA certificates are added on top.
+    #[cfg(feature = "native-tls-roots")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "native-tls-roots")))]
+    pub fn with_native_roots(mut self) -> Self {
+        self.use_native_roots = true;
+        self
+    }
+
+    /// Set client certificate and key paths.
+    pub fn with_client_cert(
+        mut self,
+        cert_path: impl Into<String>,
+        key_path: impl Into<String>,
+    ) -> Self {
+        self.client_cert_path = Some(cert_path.into());
+        self.client_key_path = Some(key_path.into());
+        self
+    }
+
+    /// Set the SNI hostname.
+    pub fn with_sni_hostname(mut self, hostname: impl Into<String>) -> Self {
+        self.sni_hostname = Some(hostname.into());
+        self
+    }
+
+    /// Returns the CA certificate path, if set.
+    pub fn ca_cert_path(&self) -> Option<&str> {
+        self.ca_cert_path.as_deref()
+    }
+
+    /// Returns the client certificate path, if set.
+    pub fn client_cert_path(&self) -> Option<&str> {
+        self.client_cert_path.as_deref()
+    }
+
+    /// Returns the client key path, if set.
+    pub fn client_key_path(&self) -> Option<&str> {
+        self.client_key_path.as_deref()
+    }
+
+    /// Returns whether platform-native root certificates are enabled.
+    pub fn use_native_roots(&self) -> bool {
+        self.use_native_roots
+    }
+
+    /// Returns whether server certificates are verified.
+    pub fn verify_server_cert(&self) -> bool {
+        self.verify_server_cert
+    }
+
+    /// Returns the SNI hostname, if set.
+    pub fn sni_hostname(&self) -> Option<&str> {
+        self.sni_hostname.as_deref()
+    }
+
+    /// Set ALPN protocol names to advertise during the TLS handshake.
+    ///
+    /// Some environments (e.g., service meshes, load balancers) require ALPN
+    /// for protocol multiplexing. Pass protocol names as byte slices.
+    pub fn with_alpn_protocols(mut self, protocols: Vec<Vec<u8>>) -> Self {
+        self.alpn_protocols = protocols;
+        self
+    }
+
+    /// Convenience method to advertise `"kafka"` as the ALPN protocol.
+    ///
+    /// Equivalent to `with_alpn_protocols(vec![b"kafka".to_vec()])`.
+    pub fn with_kafka_alpn(self) -> Self {
+        self.with_alpn_protocols(vec![b"kafka".to_vec()])
+    }
+
+    /// Returns the configured ALPN protocols.
+    pub fn alpn_protocols(&self) -> &[Vec<u8>] {
+        &self.alpn_protocols
+    }
+}
+
+/// Complete authentication configuration.
+///
+/// Use factory methods like [`AuthConfig::plaintext()`], [`AuthConfig::ssl()`],
+/// [`AuthConfig::sasl_plain()`], etc. to construct.
+#[derive(Debug, Clone)]
+pub struct AuthConfig {
+    /// Security protocol.
+    pub(crate) security_protocol: SecurityProtocol,
+    /// SASL mechanism (if using SASL).
+    pub(crate) sasl_mechanism: Option<SaslMechanism>,
+    /// SASL PLAIN credentials.
+    pub(crate) plain_credentials: Option<PlainCredentials>,
+    /// SASL SCRAM credentials.
+    pub(crate) scram_credentials: Option<ScramCredentials>,
+    /// AWS MSK IAM credentials.
+    pub(crate) aws_msk_iam_credentials: Option<AwsMskIamCredentials>,
+    /// AWS MSK IAM credential provider for automatic credential refresh.
+    pub(crate) aws_msk_iam_credential_provider: Option<AwsMskIamCredentialProviderHandle>,
+    /// OAUTHBEARER token.
+    pub(crate) oauthbearer_token: Option<OAuthBearerToken>,
+    /// OAUTHBEARER token provider for automatic token refresh.
+    pub(crate) oauthbearer_provider: Option<OAuthBearerTokenProviderHandle>,
+    /// TLS configuration.
+    pub(crate) tls_config: Option<TlsConfig>,
+    /// Whether SCRAM-over-TLS may use `tls-server-end-point` channel binding.
+    ///
+    /// `true` (the default) preserves the strongest behaviour: when the broker
+    /// presents a certificate, the SCRAM exchange is bound to that TLS session
+    /// per RFC 5929 §4.1, so a stolen password is useless against a
+    /// man-in-the-middle. See [`AuthConfig::with_scram_channel_binding`] for
+    /// when to turn it off.
+    pub(crate) scram_channel_binding: bool,
+}
+
+impl Default for AuthConfig {
+    fn default() -> Self {
+        Self {
+            security_protocol: SecurityProtocol::default(),
+            sasl_mechanism: None,
+            plain_credentials: None,
+            scram_credentials: None,
+            aws_msk_iam_credentials: None,
+            aws_msk_iam_credential_provider: None,
+            oauthbearer_token: None,
+            oauthbearer_provider: None,
+            tls_config: None,
+            // Secure by default: bind SCRAM to the TLS session whenever the
+            // peer presents a certificate.
+            scram_channel_binding: true,
+        }
+    }
+}
+
+impl AuthConfig {
+    /// Create a plaintext (no auth) configuration.
+    pub fn plaintext() -> Self {
+        Self {
+            security_protocol: SecurityProtocol::Plaintext,
+            ..Default::default()
+        }
+    }
+
+    /// Create a TLS-only configuration.
+    pub fn ssl(tls_config: TlsConfig) -> Self {
+        Self {
+            security_protocol: SecurityProtocol::Ssl,
+            tls_config: Some(tls_config),
+            ..Default::default()
+        }
+    }
+
+    /// Create a SASL/PLAIN configuration.
+    pub fn sasl_plain(
+        username: impl Into<String>,
+        password: impl Into<String>,
+    ) -> crate::Result<Self> {
+        Ok(Self {
+            security_protocol: SecurityProtocol::SaslPlaintext,
+            sasl_mechanism: Some(SaslMechanism::Plain),
+            plain_credentials: Some(PlainCredentials::new(username, password)?),
+            ..Default::default()
+        })
+    }
+
+    /// Create a SASL/PLAIN over TLS configuration.
+    pub fn sasl_plain_ssl(
+        username: impl Into<String>,
+        password: impl Into<String>,
+        tls_config: TlsConfig,
+    ) -> crate::Result<Self> {
+        Ok(Self {
+            security_protocol: SecurityProtocol::SaslSsl,
+            sasl_mechanism: Some(SaslMechanism::Plain),
+            plain_credentials: Some(PlainCredentials::new(username, password)?),
+            tls_config: Some(tls_config),
+            ..Default::default()
+        })
+    }
+
+    /// Create a SASL/SCRAM-SHA-256 configuration.
+    pub fn sasl_scram_sha256(username: impl Into<String>, password: impl Into<String>) -> Self {
+        Self {
+            security_protocol: SecurityProtocol::SaslPlaintext,
+            sasl_mechanism: Some(SaslMechanism::ScramSha256),
+            scram_credentials: Some(ScramCredentials::new(username, password)),
+            ..Default::default()
+        }
+    }
+
+    /// Create a SASL/SCRAM-SHA-512 configuration.
+    pub fn sasl_scram_sha512(username: impl Into<String>, password: impl Into<String>) -> Self {
+        Self {
+            security_protocol: SecurityProtocol::SaslPlaintext,
+            sasl_mechanism: Some(SaslMechanism::ScramSha512),
+            scram_credentials: Some(ScramCredentials::new(username, password)),
+            ..Default::default()
+        }
+    }
+
+    /// Upgrade this configuration to TLS with caller-supplied trust and identity.
+    pub fn with_tls(mut self, tls_config: TlsConfig) -> Self {
+        self.security_protocol = if self.sasl_mechanism.is_some() {
+            SecurityProtocol::SaslSsl
+        } else {
+            SecurityProtocol::Ssl
+        };
+        self.tls_config = Some(tls_config);
+        self
+    }
+
+    /// Create an AWS MSK IAM configuration.
+    pub fn aws_msk_iam(
+        access_key_id: impl Into<String>,
+        secret_access_key: impl Into<String>,
+        region: impl Into<String>,
+    ) -> Self {
+        Self {
+            security_protocol: SecurityProtocol::SaslSsl,
+            sasl_mechanism: Some(SaslMechanism::AwsMskIam),
+            aws_msk_iam_credentials: Some(AwsMskIamCredentials::new(
+                access_key_id,
+                secret_access_key,
+                region,
+            )),
+            tls_config: Some(TlsConfig::new()),
+            ..Default::default()
+        }
+    }
+
+    /// Create an AWS MSK IAM configuration with pre-loaded credentials.
+    ///
+    /// Use this with `AwsMskIamCredentials::from_env()` or
+    /// `AwsMskIamCredentials::from_default_chain()`.
+    pub fn aws_msk_iam_with_credentials(credentials: AwsMskIamCredentials) -> Self {
+        Self {
+            security_protocol: SecurityProtocol::SaslSsl,
+            sasl_mechanism: Some(SaslMechanism::AwsMskIam),
+            aws_msk_iam_credentials: Some(credentials),
+            tls_config: Some(TlsConfig::new()),
+            ..Default::default()
+        }
+    }
+
+    /// Create an AWS MSK IAM configuration with a credential provider.
+    ///
+    /// The provider is called on every new broker connection (including
+    /// reconnections), ensuring credentials are always fresh. This is the
+    /// recommended approach for temporary credentials (STS, IRSA, ECS task
+    /// role, EC2 instance profile).
+    ///
+    /// # Example
+    ///
+    /// ```rust,ignore
+    /// use krafka::auth::{AuthConfig, AwsMskIamCredentials};
+    ///
+    /// let config = AuthConfig::aws_msk_iam_provider(|| async {
+    ///     AwsMskIamCredentials::from_default_chain("us-east-1").await
+    /// });
+    /// ```
+    pub fn aws_msk_iam_provider(provider: impl AwsMskIamCredentialProvider + 'static) -> Self {
+        Self {
+            security_protocol: SecurityProtocol::SaslSsl,
+            sasl_mechanism: Some(SaslMechanism::AwsMskIam),
+            aws_msk_iam_credential_provider: Some(AwsMskIamCredentialProviderHandle::new(provider)),
+            tls_config: Some(TlsConfig::new()),
+            ..Default::default()
+        }
+    }
+
+    /// Create a SASL/OAUTHBEARER configuration with a static token.
+    ///
+    /// Uses SASL_PLAINTEXT. For TLS, use [`sasl_oauthbearer_ssl()`](Self::sasl_oauthbearer_ssl).
+    /// For automatic token refresh on reconnection, use
+    /// [`sasl_oauthbearer_provider()`](Self::sasl_oauthbearer_provider) instead.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// use krafka::auth::AuthConfig;
+    /// let config = AuthConfig::sasl_oauthbearer("my-jwt-token");
+    /// ```
+    pub fn sasl_oauthbearer(token: impl Into<String>) -> Self {
+        Self {
+            security_protocol: SecurityProtocol::SaslPlaintext,
+            sasl_mechanism: Some(SaslMechanism::OAuthBearer),
+            oauthbearer_token: Some(OAuthBearerToken::new(token)),
+            ..Default::default()
+        }
+    }
+
+    /// Create a SASL/OAUTHBEARER over TLS configuration.
+    pub fn sasl_oauthbearer_ssl(token: impl Into<String>, tls_config: TlsConfig) -> Self {
+        Self {
+            security_protocol: SecurityProtocol::SaslSsl,
+            sasl_mechanism: Some(SaslMechanism::OAuthBearer),
+            oauthbearer_token: Some(OAuthBearerToken::new(token)),
+            tls_config: Some(tls_config),
+            ..Default::default()
+        }
+    }
+
+    /// Create a SASL/OAUTHBEARER configuration with a pre-built token.
+    ///
+    /// Use this when you need SASL extensions (e.g., for Confluent Cloud).
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// use krafka::auth::{AuthConfig, OAuthBearerToken};
+    /// let token = OAuthBearerToken::new("my-jwt-token")
+    ///     .with_extension("logicalCluster", "lkc-abc123");
+    /// let config = AuthConfig::sasl_oauthbearer_token(token);
+    /// ```
+    pub fn sasl_oauthbearer_token(token: OAuthBearerToken) -> Self {
+        Self {
+            security_protocol: SecurityProtocol::SaslPlaintext,
+            sasl_mechanism: Some(SaslMechanism::OAuthBearer),
+            oauthbearer_token: Some(token),
+            ..Default::default()
+        }
+    }
+
+    /// Create a SASL/OAUTHBEARER over TLS configuration with a pre-built token.
+    pub fn sasl_oauthbearer_token_ssl(token: OAuthBearerToken, tls_config: TlsConfig) -> Self {
+        Self {
+            security_protocol: SecurityProtocol::SaslSsl,
+            sasl_mechanism: Some(SaslMechanism::OAuthBearer),
+            oauthbearer_token: Some(token),
+            tls_config: Some(tls_config),
+            ..Default::default()
+        }
+    }
+
+    /// Create a SASL/OAUTHBEARER configuration with an async token provider.
+    ///
+    /// The provider is called on every new broker connection (including
+    /// automatic reconnections), so tokens are always fresh.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// use krafka::auth::{AuthConfig, OAuthBearerToken};
+    ///
+    /// let config = AuthConfig::sasl_oauthbearer_provider(|| async {
+    ///     // Fetch a fresh token from your OAuth server
+    ///     Ok(OAuthBearerToken::new("fresh-jwt-token"))
+    /// });
+    /// ```
+    pub fn sasl_oauthbearer_provider(provider: impl OAuthBearerTokenProvider + 'static) -> Self {
+        Self {
+            security_protocol: SecurityProtocol::SaslPlaintext,
+            sasl_mechanism: Some(SaslMechanism::OAuthBearer),
+            oauthbearer_provider: Some(OAuthBearerTokenProviderHandle::new(provider)),
+            ..Default::default()
+        }
+    }
+
+    /// Create a SASL/OAUTHBEARER over TLS configuration with an async token provider.
+    pub fn sasl_oauthbearer_provider_ssl(
+        provider: impl OAuthBearerTokenProvider + 'static,
+        tls_config: TlsConfig,
+    ) -> Self {
+        Self {
+            security_protocol: SecurityProtocol::SaslSsl,
+            sasl_mechanism: Some(SaslMechanism::OAuthBearer),
+            oauthbearer_provider: Some(OAuthBearerTokenProviderHandle::new(provider)),
+            tls_config: Some(tls_config),
+            ..Default::default()
+        }
+    }
+
+    /// If this config has an OAUTHBEARER provider, resolve a fresh token
+    /// and return a new `AuthConfig` with the token set and the provider
+    /// cleared. Returns `None` if no provider is configured (the caller
+    /// should use `self` as-is).
+    ///
+    /// This must be called before passing a provider-based config to
+    /// [`SaslAuthenticator::new()`](crate::network::SaslAuthenticator::new),
+    /// which requires a resolved token.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the provider fails to fetch a token.
+    pub async fn resolve_provider_to_token(&self) -> crate::error::Result<Option<AuthConfig>> {
+        if self.sasl_mechanism == Some(SaslMechanism::OAuthBearer)
+            && let Some(ref provider) = self.oauthbearer_provider
+        {
+            let token = provider.provide_token().await?;
+            Ok(Some(AuthConfig {
+                oauthbearer_token: Some(token),
+                oauthbearer_provider: None,
+                ..self.clone()
+            }))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// If this config has an MSK IAM credential provider, resolve fresh
+    /// credentials and return a new `AuthConfig` with the credentials set
+    /// and the provider cleared. Returns `None` if no provider is configured
+    /// (the caller should use `self` as-is).
+    ///
+    /// This must be called before passing a provider-based config to
+    /// [`SaslAuthenticator::new_msk_iam()`](crate::network::SaslAuthenticator::new_msk_iam),
+    /// which requires resolved credentials.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the provider fails to fetch credentials.
+    pub async fn resolve_msk_iam_provider(&self) -> crate::error::Result<Option<AuthConfig>> {
+        if self.sasl_mechanism == Some(SaslMechanism::AwsMskIam)
+            && let Some(ref provider) = self.aws_msk_iam_credential_provider
+        {
+            let credentials = provider.provide_credentials().await?;
+            Ok(Some(AuthConfig {
+                aws_msk_iam_credentials: Some(credentials),
+                aws_msk_iam_credential_provider: None,
+                ..self.clone()
+            }))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Check if TLS is required.
+    pub fn requires_tls(&self) -> bool {
+        matches!(
+            self.security_protocol,
+            SecurityProtocol::Ssl | SecurityProtocol::SaslSsl
+        )
+    }
+
+    /// Check if SASL is required.
+    pub fn requires_sasl(&self) -> bool {
+        matches!(
+            self.security_protocol,
+            SecurityProtocol::SaslPlaintext | SecurityProtocol::SaslSsl
+        )
+    }
+
+    /// Returns the security protocol.
+    pub fn security_protocol(&self) -> &SecurityProtocol {
+        &self.security_protocol
+    }
+
+    /// Returns the SASL mechanism, if set.
+    pub fn sasl_mechanism(&self) -> Option<&SaslMechanism> {
+        self.sasl_mechanism.as_ref()
+    }
+
+    /// Returns the PLAIN credentials, if set.
+    pub fn plain_credentials(&self) -> Option<&PlainCredentials> {
+        self.plain_credentials.as_ref()
+    }
+
+    /// Returns the SCRAM credentials, if set.
+    pub fn scram_credentials(&self) -> Option<&ScramCredentials> {
+        self.scram_credentials.as_ref()
+    }
+
+    /// Returns the AWS MSK IAM credentials, if set.
+    pub fn aws_msk_iam_credentials(&self) -> Option<&AwsMskIamCredentials> {
+        self.aws_msk_iam_credentials.as_ref()
+    }
+
+    /// Returns the AWS MSK IAM credential provider handle, if set.
+    pub fn aws_msk_iam_credential_provider(&self) -> Option<&AwsMskIamCredentialProviderHandle> {
+        self.aws_msk_iam_credential_provider.as_ref()
+    }
+
+    /// Returns the OAUTHBEARER token, if set.
+    pub fn oauthbearer_token(&self) -> Option<&OAuthBearerToken> {
+        self.oauthbearer_token.as_ref()
+    }
+
+    /// Returns the OAUTHBEARER token provider handle, if set.
+    pub fn oauthbearer_provider(&self) -> Option<&OAuthBearerTokenProviderHandle> {
+        self.oauthbearer_provider.as_ref()
+    }
+
+    /// Returns the TLS configuration, if set.
+    pub fn tls_config(&self) -> Option<&TlsConfig> {
+        self.tls_config.as_ref()
+    }
+
+    /// Enable or disable `tls-server-end-point` channel binding for SCRAM.
+    ///
+    /// Default: **enabled**. When SCRAM runs over TLS and the broker presents
+    /// a certificate, the client sends a `p=tls-server-end-point` GS2 header
+    /// and binds the exchange to that TLS session (RFC 5802 §6, RFC 5929
+    /// §4.1). This is strictly stronger — it stops an attacker who has the
+    /// password from relaying the exchange through a MITM proxy.
+    ///
+    /// Pass `false` only when the broker does not implement RFC 5929. Such a
+    /// broker rejects the bound exchange with an opaque SASL failure and there
+    /// is no in-band way to detect it, so the escape hatch has to be explicit.
+    /// Turning this off downgrades SCRAM-over-TLS to unbound `n,,` framing.
+    ///
+    /// No effect on SASL_PLAINTEXT, where channel binding is never used.
+    ///
+    /// ```rust
+    /// use krafka::auth::AuthConfig;
+    /// // Broker predates RFC 5929 support:
+    /// let config = AuthConfig::sasl_scram_sha256("user", "pass")
+    ///     .with_scram_channel_binding(false);
+    /// assert!(!config.scram_channel_binding());
+    /// ```
+    #[must_use]
+    pub fn with_scram_channel_binding(mut self, enabled: bool) -> Self {
+        self.scram_channel_binding = enabled;
+        self
+    }
+
+    /// Whether `tls-server-end-point` channel binding is enabled for SCRAM.
+    ///
+    /// See [`Self::with_scram_channel_binding`]. Default: `true`.
+    #[inline]
+    pub fn scram_channel_binding(&self) -> bool {
+        self.scram_channel_binding
+    }
+
+    /// Construct an `AuthConfig` from standard Kafka environment variables.
+    ///
+    /// | Variable | Values |
+    /// |---|---|
+    /// | `KAFKA_SECURITY_PROTOCOL` | `PLAINTEXT` *(default)*, `SSL`, `SASL_PLAINTEXT`, `SASL_SSL` |
+    /// | `KAFKA_SASL_MECHANISM` | `PLAIN`, `SCRAM-SHA-256`, `SCRAM-SHA-512` |
+    /// | `KAFKA_SASL_USERNAME` | any string |
+    /// | `KAFKA_SASL_PASSWORD` | any string |
+    ///
+    /// Returns `AuthConfig::plaintext()` when `KAFKA_SECURITY_PROTOCOL` is absent.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when a required variable is missing or an unrecognised
+    /// value is supplied for `KAFKA_SECURITY_PROTOCOL` or `KAFKA_SASL_MECHANISM`.
+    ///
+    /// # Security
+    ///
+    /// Credentials are read directly from the environment and stored in
+    /// memory-zeroizing types. They are never logged.
+    pub fn from_env() -> crate::Result<Self> {
+        let protocol =
+            std::env::var("KAFKA_SECURITY_PROTOCOL").unwrap_or_else(|_| "PLAINTEXT".to_string());
+
+        match protocol.to_uppercase().as_str() {
+            "PLAINTEXT" => Ok(Self::plaintext()),
+            "SSL" => Ok(Self::ssl(TlsConfig::new())),
+            "SASL_PLAINTEXT" | "SASL_SSL" => {
+                let mechanism = std::env::var("KAFKA_SASL_MECHANISM").map_err(|_| {
+                    crate::error::KrafkaError::config("KAFKA_SASL_MECHANISM not set")
+                })?;
+                let username = std::env::var("KAFKA_SASL_USERNAME").map_err(|_| {
+                    crate::error::KrafkaError::config("KAFKA_SASL_USERNAME not set")
+                })?;
+                let password = std::env::var("KAFKA_SASL_PASSWORD").map_err(|_| {
+                    crate::error::KrafkaError::config("KAFKA_SASL_PASSWORD not set")
+                })?;
+                let use_tls = protocol.to_uppercase() == "SASL_SSL";
+                match mechanism.to_uppercase().as_str() {
+                    "PLAIN" => {
+                        if use_tls {
+                            Self::sasl_plain_ssl(username, password, TlsConfig::new())
+                        } else {
+                            Self::sasl_plain(username, password)
+                        }
+                    }
+                    "SCRAM-SHA-256" => {
+                        let mut cfg = Self::sasl_scram_sha256(username, password);
+                        if use_tls {
+                            cfg.security_protocol = SecurityProtocol::SaslSsl;
+                            cfg.tls_config = Some(TlsConfig::new());
+                        }
+                        Ok(cfg)
+                    }
+                    "SCRAM-SHA-512" => {
+                        let mut cfg = Self::sasl_scram_sha512(username, password);
+                        if use_tls {
+                            cfg.security_protocol = SecurityProtocol::SaslSsl;
+                            cfg.tls_config = Some(TlsConfig::new());
+                        }
+                        Ok(cfg)
+                    }
+                    other => {
+                        // Zeroize the password before returning so it does not
+                        // linger on the heap after an unknown-mechanism error.
+                        let mut password = password;
+                        password.zeroize();
+                        Err(crate::error::KrafkaError::config(format!(
+                            "unknown SASL mechanism in KAFKA_SASL_MECHANISM: {other}"
+                        )))
+                    }
+                }
+            }
+            other => Err(crate::error::KrafkaError::config(format!(
+                "unknown security protocol in KAFKA_SECURITY_PROTOCOL: {other}"
+            ))),
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_security_protocol_display() {
+        assert_eq!(SecurityProtocol::Plaintext.to_string(), "PLAINTEXT");
+        assert_eq!(SecurityProtocol::Ssl.to_string(), "SSL");
+        assert_eq!(
+            SecurityProtocol::SaslPlaintext.to_string(),
+            "SASL_PLAINTEXT"
+        );
+        assert_eq!(SecurityProtocol::SaslSsl.to_string(), "SASL_SSL");
+    }
+
+    #[test]
+    fn test_sasl_mechanism_display() {
+        assert_eq!(SaslMechanism::Plain.to_string(), "PLAIN");
+        assert_eq!(SaslMechanism::ScramSha256.to_string(), "SCRAM-SHA-256");
+        assert_eq!(SaslMechanism::AwsMskIam.to_string(), "AWS_MSK_IAM");
+    }
+
+    #[test]
+    fn test_plain_credentials() {
+        let creds = PlainCredentials::new("user", "pass").unwrap();
+        let auth_bytes = creds.to_auth_bytes();
+        assert_eq!(&*auth_bytes, b"\0user\0pass");
+    }
+
+    #[test]
+    fn test_auth_config_plaintext() {
+        let config = AuthConfig::plaintext();
+        assert_eq!(config.security_protocol, SecurityProtocol::Plaintext);
+        assert!(!config.requires_tls());
+        assert!(!config.requires_sasl());
+    }
+
+    #[test]
+    fn test_auth_config_sasl_plain() {
+        let config = AuthConfig::sasl_plain("user", "pass").unwrap();
+        assert_eq!(config.security_protocol, SecurityProtocol::SaslPlaintext);
+        assert_eq!(config.sasl_mechanism, Some(SaslMechanism::Plain));
+        assert!(config.plain_credentials.is_some());
+        assert!(!config.requires_tls());
+        assert!(config.requires_sasl());
+    }
+
+    #[test]
+    fn test_auth_config_aws_msk_iam() {
+        let config = AuthConfig::aws_msk_iam("access_key", "secret_key", "us-east-1");
+        assert_eq!(config.security_protocol, SecurityProtocol::SaslSsl);
+        assert_eq!(config.sasl_mechanism, Some(SaslMechanism::AwsMskIam));
+        assert!(config.aws_msk_iam_credentials.is_some());
+        assert!(config.requires_tls());
+        assert!(config.requires_sasl());
+    }
+
+    #[test]
+    #[cfg(feature = "native-tls-roots")]
+    fn test_tls_config() {
+        let config = TlsConfig::new()
+            .with_ca_cert("/path/to/ca.pem")
+            .with_client_cert("/path/to/client.pem", "/path/to/client.key")
+            .with_native_roots();
+
+        assert!(config.verify_server_cert);
+        assert!(config.use_native_roots());
+        assert_eq!(config.ca_cert_path, Some("/path/to/ca.pem".to_string()));
+        assert_eq!(
+            config.client_cert_path,
+            Some("/path/to/client.pem".to_string())
+        );
+    }
+
+    #[test]
+    fn test_credentials_debug_redacts_password() {
+        let creds = PlainCredentials::new("user", "secret").unwrap();
+        let debug_str = format!("{creds:?}");
+        assert!(debug_str.contains("user"));
+        assert!(debug_str.contains("[REDACTED]"));
+        assert!(!debug_str.contains("secret"));
+    }
+
+    #[test]
+    fn test_aws_msk_credentials_manual_creation() {
+        let creds = AwsMskIamCredentials::new("AKID123", "secret123", "us-west-2");
+        assert_eq!(creds.access_key_id(), "AKID123");
+        assert_eq!(creds.region(), "us-west-2");
+        assert!(!creds.has_session_token());
+    }
+
+    #[test]
+    fn test_aws_msk_credentials_with_session_token() {
+        let creds = AwsMskIamCredentials::with_session_token(
+            "AKID123",
+            "secret123",
+            "token123",
+            "us-east-1",
+        );
+        assert_eq!(creds.access_key_id(), "AKID123");
+        assert!(creds.has_session_token());
+    }
+
+    #[test]
+    fn test_aws_msk_credentials_debug_redacts() {
+        let creds = AwsMskIamCredentials::new("AKID123", "supersecret", "us-east-1");
+        let debug_str = format!("{creds:?}");
+        // access_key_id should be truncated (last 4 chars only)
+        assert!(
+            debug_str.contains("D123"),
+            "should show last 4 chars of AKID"
+        );
+        assert!(
+            !debug_str.contains("AKID123"),
+            "should not show full access key ID"
+        );
+        assert!(debug_str.contains("[REDACTED]"));
+        assert!(!debug_str.contains("supersecret"));
+    }
+
+    #[test]
+    fn test_auth_config_sasl_oauthbearer() {
+        let config = AuthConfig::sasl_oauthbearer("my-token");
+        assert_eq!(config.security_protocol, SecurityProtocol::SaslPlaintext);
+        assert_eq!(config.sasl_mechanism, Some(SaslMechanism::OAuthBearer));
+        assert!(config.oauthbearer_token.is_some());
+        assert!(!config.requires_tls());
+        assert!(config.requires_sasl());
+    }
+
+    #[test]
+    fn test_auth_config_sasl_oauthbearer_ssl() {
+        let config = AuthConfig::sasl_oauthbearer_ssl("my-token", TlsConfig::new());
+        assert_eq!(config.security_protocol, SecurityProtocol::SaslSsl);
+        assert_eq!(config.sasl_mechanism, Some(SaslMechanism::OAuthBearer));
+        assert!(config.oauthbearer_token.is_some());
+        assert!(config.tls_config.is_some());
+        assert!(config.requires_tls());
+        assert!(config.requires_sasl());
+    }
+
+    #[test]
+    fn test_auth_config_sasl_oauthbearer_token() {
+        let token = OAuthBearerToken::new("jwt").with_extension("logicalCluster", "lkc-1");
+        let config = AuthConfig::sasl_oauthbearer_token(token);
+        assert_eq!(config.sasl_mechanism, Some(SaslMechanism::OAuthBearer));
+        assert!(config.oauthbearer_token.is_some());
+    }
+
+    #[test]
+    fn test_auth_config_sasl_oauthbearer_token_ssl() {
+        let token = OAuthBearerToken::new("jwt");
+        let config = AuthConfig::sasl_oauthbearer_token_ssl(token, TlsConfig::new());
+        assert_eq!(config.security_protocol, SecurityProtocol::SaslSsl);
+        assert_eq!(config.sasl_mechanism, Some(SaslMechanism::OAuthBearer));
+        assert!(config.oauthbearer_token.is_some());
+        assert!(config.tls_config.is_some());
+    }
+
+    // Note: from_env() is tested manually since environment variable modification
+    // is unsafe in Rust 2024 edition. from_default_chain() requires async and
+    // is tested via integration tests with the aws-msk feature.
+
+    #[test]
+    fn test_auth_config_sasl_oauthbearer_provider() {
+        let config =
+            AuthConfig::sasl_oauthbearer_provider(|| async { Ok(OAuthBearerToken::new("tok")) });
+        assert_eq!(config.security_protocol, SecurityProtocol::SaslPlaintext);
+        assert_eq!(config.sasl_mechanism, Some(SaslMechanism::OAuthBearer));
+        assert!(config.oauthbearer_provider.is_some());
+        assert!(config.oauthbearer_token.is_none());
+        assert!(!config.requires_tls());
+        assert!(config.requires_sasl());
+    }
+
+    #[test]
+    fn test_auth_config_sasl_oauthbearer_provider_ssl() {
+        let config = AuthConfig::sasl_oauthbearer_provider_ssl(
+            || async { Ok(OAuthBearerToken::new("tok")) },
+            TlsConfig::new(),
+        );
+        assert_eq!(config.security_protocol, SecurityProtocol::SaslSsl);
+        assert_eq!(config.sasl_mechanism, Some(SaslMechanism::OAuthBearer));
+        assert!(config.oauthbearer_provider.is_some());
+        assert!(config.tls_config.is_some());
+        assert!(config.requires_tls());
+        assert!(config.requires_sasl());
+    }
+
+    #[test]
+    fn test_auth_config_provider_debug_no_secrets() {
+        let config =
+            AuthConfig::sasl_oauthbearer_provider(|| async { Ok(OAuthBearerToken::new("secret")) });
+        let debug = format!("{config:?}");
+        assert!(!debug.contains("secret"));
+        assert!(debug.contains("[OAuthBearerTokenProvider]"));
+    }
+
+    #[tokio::test]
+    async fn test_resolve_provider_to_token_calls_provider() {
+        let config =
+            AuthConfig::sasl_oauthbearer_provider(|| async { Ok(OAuthBearerToken::new("fresh")) });
+        let resolved = config.resolve_provider_to_token().await.unwrap().unwrap();
+
+        // Token is set
+        assert!(resolved.oauthbearer_token.is_some());
+        assert_eq!(
+            resolved
+                .oauthbearer_token
+                .unwrap()
+                .to_gs2_initial_response(),
+            OAuthBearerToken::new("fresh").to_gs2_initial_response()
+        );
+        // Provider is cleared
+        assert!(resolved.oauthbearer_provider.is_none());
+        // Mechanism and protocol are preserved
+        assert_eq!(resolved.sasl_mechanism, Some(SaslMechanism::OAuthBearer));
+        assert_eq!(resolved.security_protocol, SecurityProtocol::SaslPlaintext);
+    }
+
+    #[tokio::test]
+    async fn test_resolve_provider_to_token_preserves_tls() {
+        let config = AuthConfig::sasl_oauthbearer_provider_ssl(
+            || async { Ok(OAuthBearerToken::new("tok")) },
+            TlsConfig::new(),
+        );
+        let resolved = config.resolve_provider_to_token().await.unwrap().unwrap();
+
+        assert!(resolved.tls_config.is_some());
+        assert_eq!(resolved.security_protocol, SecurityProtocol::SaslSsl);
+    }
+
+    #[tokio::test]
+    async fn test_resolve_provider_to_token_returns_none_for_static() {
+        let config = AuthConfig::sasl_oauthbearer("static-tok");
+        assert!(config.resolve_provider_to_token().await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn test_resolve_provider_to_token_returns_none_for_non_oauth() {
+        let config = AuthConfig::sasl_plain("user", "pass").unwrap();
+        assert!(config.resolve_provider_to_token().await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn test_resolve_provider_to_token_propagates_error() {
+        let config = AuthConfig::sasl_oauthbearer_provider(|| async {
+            Err(crate::error::KrafkaError::auth("oauth server down"))
+        });
+        let err = config.resolve_provider_to_token().await.unwrap_err();
+        assert!(err.to_string().contains("oauth server down"));
+    }
+
+    #[test]
+    fn test_auth_config_aws_msk_iam_provider() {
+        let config = AuthConfig::aws_msk_iam_provider(|| async {
+            Ok(AwsMskIamCredentials::new("AKID", "secret", "us-east-1"))
+        });
+        assert_eq!(config.security_protocol, SecurityProtocol::SaslSsl);
+        assert_eq!(config.sasl_mechanism, Some(SaslMechanism::AwsMskIam));
+        assert!(config.aws_msk_iam_credential_provider.is_some());
+        assert!(config.aws_msk_iam_credentials.is_none());
+        assert!(config.tls_config.is_some());
+    }
+
+    #[test]
+    fn test_msk_iam_provider_debug_no_secrets() {
+        let config = AuthConfig::aws_msk_iam_provider(|| async {
+            Ok(AwsMskIamCredentials::new("AKID", "secret", "us-east-1"))
+        });
+        let debug = format!("{config:?}");
+        assert!(!debug.contains("secret"));
+        assert!(debug.contains("[AwsMskIamCredentialProvider]"));
+    }
+
+    #[tokio::test]
+    async fn test_resolve_msk_iam_provider_calls_provider() {
+        let config = AuthConfig::aws_msk_iam_provider(|| async {
+            Ok(AwsMskIamCredentials::new("AKID", "secret", "us-east-1"))
+        });
+        let resolved = config.resolve_msk_iam_provider().await.unwrap().unwrap();
+
+        assert!(resolved.aws_msk_iam_credentials.is_some());
+        assert_eq!(
+            resolved.aws_msk_iam_credentials.as_ref().unwrap().region,
+            "us-east-1"
+        );
+        // Provider is cleared
+        assert!(resolved.aws_msk_iam_credential_provider.is_none());
+        // Mechanism and protocol are preserved
+        assert_eq!(resolved.sasl_mechanism, Some(SaslMechanism::AwsMskIam));
+        assert_eq!(resolved.security_protocol, SecurityProtocol::SaslSsl);
+    }
+
+    #[tokio::test]
+    async fn test_resolve_msk_iam_provider_returns_none_for_static() {
+        let config = AuthConfig::aws_msk_iam("AKID", "secret", "us-east-1");
+        assert!(config.resolve_msk_iam_provider().await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn test_resolve_msk_iam_provider_returns_none_for_non_msk() {
+        let config = AuthConfig::sasl_plain("user", "pass").unwrap();
+        assert!(config.resolve_msk_iam_provider().await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn test_resolve_msk_iam_provider_propagates_error() {
+        let config = AuthConfig::aws_msk_iam_provider(|| async {
+            Err(crate::error::KrafkaError::auth(
+                "AWS credential fetch failed",
+            ))
+        });
+        let err = config.resolve_msk_iam_provider().await.unwrap_err();
+        assert!(err.to_string().contains("AWS credential fetch failed"));
+    }
+}

@@ -109,10 +109,22 @@ pub(crate) fn protocol_auth(values: &HashMap<String, String>) -> Result<Option<A
             let (username, password) = credentials()?;
             Some(AuthConfig::sasl_plain_ssl(username, password, tls())?)
         }
-        ("SASL_SSL", mechanism) => {
-            return Err(Error::Config(format!(
-                "the pure-Rust admin transport does not yet support {mechanism} over TLS"
-            )));
+        ("SASL_SSL", "SCRAM-SHA-256") => {
+            let (username, password) = credentials()?;
+            Some(
+                AuthConfig::sasl_scram_sha256(username, password)
+                    .with_tls(tls())
+                    // Kafka does not implement the SCRAM-PLUS channel-binding extension.
+                    .with_scram_channel_binding(false),
+            )
+        }
+        ("SASL_SSL", "SCRAM-SHA-512") => {
+            let (username, password) = credentials()?;
+            Some(
+                AuthConfig::sasl_scram_sha512(username, password)
+                    .with_tls(tls())
+                    .with_scram_channel_binding(false),
+            )
         }
         (protocol, _) => {
             return Err(Error::Config(format!(
@@ -138,6 +150,38 @@ mod tests {
     use std::io::Write;
 
     use super::*;
+
+    #[test]
+    fn protocol_auth_tls_scram_preserves_ca_identity_and_redacts_password() {
+        use krafka::auth::{SaslMechanism, SecurityProtocol};
+        for (name, mechanism) in [
+            ("SCRAM-SHA-256", SaslMechanism::ScramSha256),
+            ("SCRAM-SHA-512", SaslMechanism::ScramSha512),
+        ] {
+            let values = HashMap::from([
+                ("security.protocol".into(), "SASL_SSL".into()),
+                ("sasl.mechanism".into(), name.into()),
+                ("sasl.username".into(), "alice".into()),
+                ("sasl.password".into(), "test-secret-marker".into()),
+                ("ssl.ca.location".into(), "/private/ca.pem".into()),
+                (
+                    "ssl.certificate.location".into(),
+                    "/private/client.pem".into(),
+                ),
+                ("ssl.key.location".into(), "/private/client.key".into()),
+            ]);
+            let auth = protocol_auth(&values).expect("valid config").expect("auth");
+            assert_eq!(auth.security_protocol(), &SecurityProtocol::SaslSsl);
+            assert_eq!(auth.sasl_mechanism(), Some(&mechanism));
+            assert!(!auth.scram_channel_binding());
+            let tls = auth.tls_config().expect("TLS configured");
+            assert!(tls.verify_server_cert());
+            assert_eq!(tls.ca_cert_path(), Some("/private/ca.pem"));
+            assert_eq!(tls.client_cert_path(), Some("/private/client.pem"));
+            assert_eq!(tls.client_key_path(), Some("/private/client.key"));
+            assert!(!format!("{auth:?}").contains("test-secret-marker"));
+        }
+    }
 
     #[test]
     fn load_properties_should_parse_java_properties() {
