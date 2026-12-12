@@ -172,3 +172,7 @@ pub fn request(
         .map(Json)
         .map_err(|_| Failure::Json)
 }
+
+#[cfg(test)]
+#[path = "trogdor_http_tests.rs"]
+mod tests;

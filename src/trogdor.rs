@@ -562,6 +562,57 @@ mod tests {
     }
 
     #[test]
+    fn camelcase_actions_keep_java_hyphen_flags_and_inherit_global_verbosity() {
+        let root = Root::try_parse_from([
+            "test",
+            "client",
+            "showTasks",
+            "--target",
+            "localhost:80",
+            "--id-pattern",
+            "native-.*",
+        ])
+        .unwrap();
+        let Mode::Client(client) = root.args.mode else {
+            panic!("coordinator client");
+        };
+        assert!(matches!(
+            client.action,
+            ClientAction::ShowTasks {
+                id_pattern: Some(_),
+                ..
+            }
+        ));
+        let root = crate::cli::Cli::try_parse_from([
+            "kafka",
+            "--verbose",
+            "trogdor",
+            "client",
+            "showTask",
+            "--target",
+            "localhost:80",
+            "--id",
+            "native-one",
+            "--show-status",
+        ])
+        .unwrap();
+        assert_eq!(root.verbose, 1);
+        let crate::cli::Command::Trogdor(args) = root.command else {
+            panic!("Trogdor command");
+        };
+        let Mode::Client(client) = args.mode else {
+            panic!("coordinator client");
+        };
+        assert!(matches!(
+            client.action,
+            ClientAction::ShowTask {
+                show_status: true,
+                ..
+            }
+        ));
+    }
+
+    #[test]
     fn task_json_comments_do_not_change_string_content() {
         let input = r#"{/*comment*/"url":"http://host/*literal*/",//line
             "durationMs":5}"#;
