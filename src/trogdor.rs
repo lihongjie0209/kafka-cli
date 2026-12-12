@@ -419,18 +419,8 @@ pub fn execute(args: &Args, format: OutputFormat, budget: Duration) -> Result<()
         budget,
     )
     .map_err(|error| Error::Io(std::io::Error::other(error)))?;
-    let response = if let Some(pattern) = &request.pattern {
-        let tasks = response
-            .get("tasks")
-            .and_then(Value::as_object)
-            .ok_or_else(|| Error::Usage("invalid Trogdor tasks response".into()))?;
-        let mut filtered = http::Json(json!({"tasks": {}}));
-        for (id, task) in tasks {
-            if pattern.is_match(id)? {
-                filtered.0["tasks"][id] = task.clone();
-            }
-        }
-        filtered
+    let response = if request.action == "showTasks" {
+        filter_tasks(response, request.pattern.as_ref())?
     } else {
         response
     };
@@ -439,7 +429,7 @@ pub fn execute(args: &Args, format: OutputFormat, budget: Duration) -> Result<()
         && response
             .get("tasks")
             .and_then(Value::as_object)
-            .is_some_and(serde_json::Map::is_empty)
+            .is_none_or(serde_json::Map::is_empty)
     {
         return Err(Error::Io(std::io::Error::new(
             std::io::ErrorKind::NotFound,
@@ -447,6 +437,29 @@ pub fn execute(args: &Args, format: OutputFormat, budget: Duration) -> Result<()
         )));
     }
     Ok(())
+}
+
+fn filter_tasks(response: http::Json, pattern: Option<&JavaPattern>) -> Result<http::Json> {
+    let Some(tasks) = response.get("tasks").and_then(Value::as_object) else {
+        // The official NON_EMPTY serializer omits an empty tasks map entirely.
+        if response.as_object().is_some_and(serde_json::Map::is_empty) {
+            return Ok(response);
+        }
+        return Err(Error::Usage("invalid Trogdor tasks response".into()));
+    };
+    let Some(pattern) = pattern else {
+        return Ok(response);
+    };
+    let mut filtered = http::Json(json!({}));
+    for (id, task) in tasks {
+        if pattern.is_match(id)? {
+            if filtered.get("tasks").is_none() {
+                filtered.0["tasks"] = json!({});
+            }
+            filtered.0["tasks"][id] = task.clone();
+        }
+    }
+    Ok(filtered)
 }
 
 fn write_response(
