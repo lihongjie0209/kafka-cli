@@ -1,0 +1,214 @@
+{
+  "generator": "OfflineKafkaOracle.java",
+  "kafka_version": "4.3.1",
+  "fixtures": [
+    {
+      "name": "offsets-gzip.log",
+      "flag": "--offsets-decoder",
+      "bytes": "AAAAAAAAAAAAAAB2/////wIhyxwJAAEAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAR+LCAAAAAAAAP/rYWRgYHBhYGTgyS9KTM5J1U0vyi8tgPNK8gsyk4EqmG0YmBkgQAuI2RnYIAogQiyXGABKY1NvSAAAAA==",
+      "key": {
+        "group": "oracle-group",
+        "topic": "oracle-topic",
+        "partition": 3
+      },
+      "value": {
+        "offset": 42,
+        "leaderEpoch": 7,
+        "metadata": "oracle",
+        "commitTimestamp": 1234
+      }
+    },
+    {
+      "name": "offsets-lz4.log",
+      "flag": "--offsets-decoder",
+      "bytes": "AAAAAAAAAAAAAAB+/////wK4KWIsAAMAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAQQiTRhgQII+AAAA9QeMAQAAAEQAAQAMb3JhY2xlLWdyb3VwDgDSdG9waWMAAAADPAADAAEAcioAAAAHAAYvAJAAAAAAAAAE0gAAAAAA",
+      "key": {
+        "group": "oracle-group",
+        "topic": "oracle-topic",
+        "partition": 3
+      },
+      "value": {
+        "offset": 42,
+        "leaderEpoch": 7,
+        "metadata": "oracle",
+        "commitTimestamp": 1234
+      }
+    },
+    {
+      "name": "offsets-snappy.log",
+      "flag": "--offsets-decoder",
+      "bytes": "AAAAAAAAAAAAAACG/////wJZL3zpAAIAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAYJTTkFQUFkAAAAAAQAAAAEAAABBSFSMAQAAAEQAAQAMb3JhY2xlLWdyb3VwFQ4wdG9waWMAAAADPAADAAkBVCoAAAAHAAZvcmFjbGUAAAAAAAAE0gA=",
+      "key": {
+        "group": "oracle-group",
+        "topic": "oracle-topic",
+        "partition": 3
+      },
+      "value": {
+        "offset": 42,
+        "leaderEpoch": 7,
+        "metadata": "oracle",
+        "commitTimestamp": 1234
+      }
+    },
+    {
+      "name": "offsets-tombstone.log",
+      "flag": "--offsets-decoder",
+      "bytes": "AAAAAAAAAAAAAABa/////wIhgPpQAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAVAAAABEAAEADG9yYWNsZS1ncm91cAAMb3JhY2xlLXRvcGljAAAAAwEA",
+      "key": {
+        "group": "oracle-group",
+        "topic": "oracle-topic",
+        "partition": 3
+      },
+      "value": null
+    },
+    {
+      "name": "offsets-v0.log",
+      "flag": "--offsets-decoder",
+      "bytes": "AAAAAAAAAAAAAAB1/////wKroT+bAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAYQBAAAARAABAAxvcmFjbGUtZ3JvdXAADG9yYWNsZS10b3BpYwAAAAM0AAAAAAAAAAAAKgAGb3JhY2xlAAAAAAAABNIA",
+      "key": {
+        "group": "oracle-group",
+        "topic": "oracle-topic",
+        "partition": 3
+      },
+      "value": {
+        "offset": 42,
+        "metadata": "oracle",
+        "commitTimestamp": 1234
+      }
+    },
+    {
+      "name": "offsets-v1.log",
+      "flag": "--offsets-decoder",
+      "bytes": "AAAAAAAAAAAAAAB9/////wIBDincAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAZQBAAAARAABAAxvcmFjbGUtZ3JvdXAADG9yYWNsZS10b3BpYwAAAANEAAEAAAAAAAAAKgAGb3JhY2xlAAAAAAAABNL//////////wA=",
+      "key": {
+        "group": "oracle-group",
+        "topic": "oracle-topic",
+        "partition": 3
+      },
+      "value": {
+        "offset": 42,
+        "metadata": "oracle",
+        "commitTimestamp": 1234,
+        "expireTimestamp": -1
+      }
+    },
+    {
+      "name": "offsets-v2.log",
+      "flag": "--offsets-decoder",
+      "bytes": "AAAAAAAAAAAAAAB1/////wLw/DeFAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAYQBAAAARAABAAxvcmFjbGUtZ3JvdXAADG9yYWNsZS10b3BpYwAAAAM0AAIAAAAAAAAAKgAGb3JhY2xlAAAAAAAABNIA",
+      "key": {
+        "group": "oracle-group",
+        "topic": "oracle-topic",
+        "partition": 3
+      },
+      "value": {
+        "offset": 42,
+        "metadata": "oracle",
+        "commitTimestamp": 1234
+      }
+    },
+    {
+      "name": "offsets-v3.log",
+      "flag": "--offsets-decoder",
+      "bytes": "AAAAAAAAAAAAAAB5/////wLdMdWqAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAYwBAAAARAABAAxvcmFjbGUtZ3JvdXAADG9yYWNsZS10b3BpYwAAAAM8AAMAAAAAAAAAKgAAAAcABm9yYWNsZQAAAAAAAATSAA==",
+      "key": {
+        "group": "oracle-group",
+        "topic": "oracle-topic",
+        "partition": 3
+      },
+      "value": {
+        "offset": 42,
+        "leaderEpoch": 7,
+        "metadata": "oracle",
+        "commitTimestamp": 1234
+      }
+    },
+    {
+      "name": "offsets-v4.log",
+      "flag": "--offsets-decoder",
+      "bytes": "AAAAAAAAAAAAAAB5/////wIni4TdAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAYwBAAAARAABAAxvcmFjbGUtZ3JvdXAADG9yYWNsZS10b3BpYwAAAAM8AAQAAAAAAAAAKgAAAAcHb3JhY2xlAAAAAAAABNIAAA==",
+      "key": {
+        "group": "oracle-group",
+        "topic": "oracle-topic",
+        "partition": 3
+      },
+      "value": {
+        "offset": 42,
+        "leaderEpoch": 7,
+        "metadata": "oracle",
+        "commitTimestamp": 1234
+      }
+    },
+    {
+      "name": "offsets-zstd.log",
+      "flag": "--offsets-decoder",
+      "bytes": "AAAAAAAAAAAAAAB4/////wJnFQL3AAQAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAASi1L/0AWNwBANQCjAEAAABEAAEADG9yYWNsZS1ncm91cHRvcGljAAAAAzwAAwAqAAAABwAGBNIABAA2ByBqGLjxRTGbAQAA",
+      "key": {
+        "group": "oracle-group",
+        "topic": "oracle-topic",
+        "partition": 3
+      },
+      "value": {
+        "offset": 42,
+        "leaderEpoch": 7,
+        "metadata": "oracle",
+        "commitTimestamp": 1234
+      }
+    },
+    {
+      "name": "share.log",
+      "flag": "--share-group-state-decoder",
+      "bytes": "AAAAAAAAAAAAAACF/////wJaY/i2AAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAaQBAAAASAAAAAxvcmFjbGUtc2hhcmUAAAAAAAAAAQAAAAAAAAACAAAABFAAAAAAAAcAAAAIAAAACQAAAAAAAAAqAAAAAAAAAAAAAAAAAAAAAAEAAA==",
+      "key": {
+        "groupId": "oracle-share",
+        "topicId": "AAAAAAAAAAEAAAAAAAAAAg",
+        "partition": 4
+      },
+      "value": {
+        "snapshotEpoch": 7,
+        "stateEpoch": 8,
+        "leaderEpoch": 9,
+        "startOffset": 42,
+        "createTimestamp": 0,
+        "writeTimestamp": 0,
+        "stateBatches": []
+      }
+    },
+    {
+      "name": "transaction-v1.log",
+      "flag": "--transaction-log-decoder",
+      "bytes": "AAAAAAAAAAAAAAB+/////wIKawzGAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAZYBAAAAHAAAAApvcmFjbGUtdHhubgABAAAAAAAAAGMAAgAA6mAAAQAAAAAAAATS//////////8CAAgAAAAAAAAAWAEIAAAAAAAAAGQA",
+      "key": {
+        "transactionalId": "oracle-txn"
+      },
+      "value": {
+        "producerId": 99,
+        "previousProducerId": 88,
+        "nextProducerId": 100,
+        "producerEpoch": 2,
+        "transactionTimeoutMs": 60000,
+        "transactionStatus": 0,
+        "transactionPartitions": [],
+        "transactionLastUpdateTimestampMs": 1234,
+        "transactionStartTimestampMs": -1
+      }
+    },
+    {
+      "name": "transaction.log",
+      "flag": "--transaction-log-decoder",
+      "bytes": "AAAAAAAAAAAAAABr/////wL88xW8AAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAXIAAAAcAAAACm9yYWNsZS10eG5KAAAAAAAAAAAAYwACAADqYAAAAAAAAAAAAAAABNL//////////wA=",
+      "key": {
+        "transactionalId": "oracle-txn"
+      },
+      "value": {
+        "producerId": 99,
+        "producerEpoch": 2,
+        "transactionTimeoutMs": 60000,
+        "transactionStatus": 0,
+        "transactionPartitions": [],
+        "transactionLastUpdateTimestampMs": 1234,
+        "transactionStartTimestampMs": -1
+      }
+    }
+  ]
+}

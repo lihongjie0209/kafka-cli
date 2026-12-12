@@ -160,11 +160,8 @@ fn full_offline_dump_log_and_storage_suite() {
         .assert()
         .success()
         .stdout(predicate::str::contains("full-suite-cluster"));
-    assert!(!log_dir.join("bootstrap.checkpoint").exists());
-    assert!(
-        log_dir.join("kafka-cli-bootstrap.residual.json").is_file()
-            || log_dir.join("__cluster_metadata-0").is_dir()
-    );
+    assert!(log_dir.join("bootstrap.checkpoint").is_file());
+    assert!(!log_dir.join("kafka-cli-bootstrap.residual.json").exists());
 
     // dump-log: .log, .index, .timeindex, .txnindex, producer .snapshot, control record
     let log = dir.path().join("00000000000000000010.log");

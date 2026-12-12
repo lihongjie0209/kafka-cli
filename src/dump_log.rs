@@ -10,6 +10,9 @@ use std::{
 use bytes::Bytes;
 use krafka::protocol::{Compression, LazyRecordBatch};
 
+#[path = "offline_decoder.rs"]
+mod offline_decoder;
+
 use crate::error::{Error, Result};
 
 const RECORD_INDENT: &str = "|";
@@ -68,6 +71,10 @@ pub fn dump_log_segments(opts: &DumpLogOptions) -> Result<()> {
 
     for path in &opts.files {
         writeln!(out, "Dumping {}", path.display())?;
+        if let Some(group) = decoder_group(opts) {
+            dump_decoded_file(path, group, opts.max_bytes, &mut out)?;
+            continue;
+        }
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
             writeln!(err, "Ignoring unknown file {}", path.display())?;
             continue;
@@ -166,24 +173,21 @@ fn validate_options(opts: &DumpLogOptions) -> Result<()> {
     if opts.max_bytes <= 0 {
         return Err(Error::Usage("--max-bytes must be positive".into()));
     }
-    for (flag, enabled) in [
-        ("--offsets-decoder", opts.offsets_decoder),
-        ("--transaction-log-decoder", opts.transaction_log_decoder),
-        ("--cluster-metadata-decoder", opts.cluster_metadata_decoder),
-        (
-            "--remote-log-metadata-decoder",
-            opts.remote_log_metadata_decoder,
-        ),
-        (
-            "--share-group-state-decoder",
-            opts.share_group_state_decoder,
-        ),
-    ] {
-        if enabled {
-            return Err(Error::Unsupported(format!(
-                "{flag} requires Kafka coordinator record codecs not available natively"
-            )));
-        }
+    if [
+        opts.offsets_decoder,
+        opts.transaction_log_decoder,
+        opts.cluster_metadata_decoder,
+        opts.remote_log_metadata_decoder,
+        opts.share_group_state_decoder,
+    ]
+    .into_iter()
+    .filter(|v| *v)
+    .count()
+        > 1
+    {
+        return Err(Error::Usage(
+            "select only one dedicated record decoder".into(),
+        ));
     }
     for (name, class) in [
         ("key", opts.key_decoder.as_deref()),
@@ -196,6 +200,152 @@ fn validate_options(opts: &DumpLogOptions) -> Result<()> {
                 "custom {name} decoder class '{class}' is not supported natively; only StringDecoder is available"
             )));
         }
+    }
+    Ok(())
+}
+
+const fn decoder_group(opts: &DumpLogOptions) -> Option<&'static str> {
+    if opts.offsets_decoder {
+        Some("offsets")
+    } else if opts.transaction_log_decoder {
+        Some("transaction")
+    } else if opts.cluster_metadata_decoder {
+        Some("cluster")
+    } else if opts.remote_log_metadata_decoder {
+        Some("remote")
+    } else if opts.share_group_state_decoder {
+        Some("share")
+    } else {
+        None
+    }
+}
+
+fn checked_offset(base: i64, delta: i64) -> Result<i64> {
+    base.checked_add(delta)
+        .ok_or_else(|| Error::Config("record/index offset or timestamp overflow".into()))
+}
+
+/// Kafka's Java writer uses the Xerial Snappy stream wrapper for magic v2 too.
+/// Validate the original CRC before converting that wrapper for krafka's raw codec.
+fn decode_batch(bytes: &[u8]) -> Result<LazyRecordBatch> {
+    const MAX_DECOMPRESSED: usize = 64 * 1024 * 1024;
+    let invalid = |message: &str| Error::Config(message.to_owned());
+    if bytes.len() < 61 || bytes[22] & 7 != 2 || !bytes[61..].starts_with(b"\x82SNAPPY\0") {
+        let mut input = bytes;
+        return LazyRecordBatch::decode(&mut input)
+            .map_err(|e| Error::Config(format!("failed to decode record batch: {e}")));
+    }
+    if bytes[16] != 2 {
+        return Err(invalid("unsupported record batch magic"));
+    }
+    let crc = u32::from_be_bytes(
+        bytes[17..21]
+            .try_into()
+            .map_err(|_| invalid("truncated CRC"))?,
+    );
+    if krafka::util::crc32c(&bytes[21..]) != crc {
+        return Err(invalid("record batch CRC32C mismatch"));
+    }
+    let stream = &bytes[61..];
+    if stream.len() < 16 || stream[8..16] != [0, 0, 0, 1, 0, 0, 0, 1] {
+        return Err(invalid("unsupported Xerial Snappy stream version"));
+    }
+    let mut position = 16;
+    let mut records = Vec::new();
+    while position < stream.len() {
+        let size = stream
+            .get(position..position + 4)
+            .ok_or_else(|| invalid("truncated Snappy block length"))?;
+        let size = u32::from_be_bytes(
+            size.try_into()
+                .map_err(|_| invalid("Snappy block length"))?,
+        ) as usize;
+        position += 4;
+        let end = position
+            .checked_add(size)
+            .ok_or_else(|| invalid("Snappy block length overflow"))?;
+        let block = stream
+            .get(position..end)
+            .ok_or_else(|| invalid("truncated Snappy block"))?;
+        let length =
+            snap::raw::decompress_len(block).map_err(|_| invalid("invalid Snappy block"))?;
+        if length > MAX_DECOMPRESSED.saturating_sub(records.len()) {
+            return Err(invalid("Snappy decompression exceeds 64 MiB"));
+        }
+        records.extend_from_slice(
+            &snap::raw::Decoder::new()
+                .decompress_vec(block)
+                .map_err(|_| invalid("invalid Snappy block"))?,
+        );
+        position = end;
+    }
+    let mut uncompressed = bytes[..61].to_vec();
+    uncompressed[22] &= !7;
+    uncompressed.extend_from_slice(&records);
+    let length =
+        i32::try_from(uncompressed.len() - 12).map_err(|_| invalid("batch length overflow"))?;
+    uncompressed[8..12].copy_from_slice(&length.to_be_bytes());
+    let crc = krafka::util::crc32c(&uncompressed[21..]);
+    uncompressed[17..21].copy_from_slice(&crc.to_be_bytes());
+    let mut batch = LazyRecordBatch::decode(&mut uncompressed.as_slice())
+        .map_err(|e| Error::Config(format!("invalid uncompressed batch: {e}")))?;
+    batch.attributes.compression = Compression::Snappy;
+    Ok(batch)
+}
+
+fn dump_decoded_file(path: &Path, group: &str, max_bytes: i32, out: &mut impl Write) -> Result<()> {
+    let mut data = Vec::new();
+    File::open(path)?
+        .take(u64::try_from(max_bytes).unwrap_or(0))
+        .read_to_end(&mut data)?;
+    let mut position = 0;
+    while position < data.len() {
+        let remaining = &data[position..];
+        if remaining.iter().all(|v| *v == 0) {
+            break;
+        } // Kafka preallocated log tail
+        let length = remaining
+            .get(8..12)
+            .ok_or_else(|| Error::Config(format!("truncated batch at {position}")))?;
+        let length = i32::from_be_bytes(
+            length
+                .try_into()
+                .map_err(|_| Error::Config("invalid batch length".into()))?,
+        );
+        if length < 49 {
+            return Err(Error::Config(format!(
+                "invalid batch length {length} at {position}"
+            )));
+        }
+        let total = 12
+            + usize::try_from(length).map_err(|_| Error::Config("invalid batch length".into()))?;
+        let bytes = remaining
+            .get(..total)
+            .ok_or_else(|| Error::Config(format!("truncated batch at {position}")))?;
+        let batch = decode_batch(bytes)
+            .map_err(|e| Error::Config(format!("invalid batch at {position}: {e}")))?;
+        for record in batch
+            .decode_all()
+            .map_err(|e| Error::Config(format!("invalid records at {position}: {e}")))?
+        {
+            let offset = checked_offset(batch.base_offset, i64::from(record.offset_delta))?;
+            if batch.attributes.is_control_batch {
+                let control = offline_decoder::validate_control(
+                    record.key.as_deref(),
+                    record.value.as_deref(),
+                )?;
+                writeln!(
+                    out,
+                    "offset: {offset}{} {control}",
+                    format_control_record(record.key.as_ref(), record.value.as_ref()),
+                )?;
+            } else {
+                let decoded =
+                    offline_decoder::decode(group, record.key.as_deref(), record.value.as_deref())?;
+                writeln!(out, "offset: {offset} {decoded}")?;
+            }
+        }
+        position += total;
     }
     Ok(())
 }
@@ -275,18 +425,27 @@ fn dump_log_file(
         ) {
             Ok(()) => cursor += total,
             Err(error) => {
-                writeln!(out, "error decoding batch at position {position}: {error}")?;
-                break;
+                return Err(Error::Config(format!(
+                    "error decoding batch at position {position}: {error}"
+                )));
             }
         }
     }
     let trailing = buffer.len().saturating_sub(cursor);
     if trailing > 0 && u64::try_from(cursor).unwrap_or(0) < limit {
+        if buffer[cursor..].iter().all(|b| *b == 0) {
+            return Ok(());
+        }
         writeln!(
             out,
             "Found invalid bytes at the end of {} starting at byte offset {cursor}: {trailing} bytes remaining",
             path.display()
         )?;
+        if limit == file_len {
+            return Err(Error::Config(format!(
+                "truncated or corrupt log at byte {cursor}"
+            )));
+        }
     }
     Ok(())
 }
@@ -306,10 +465,8 @@ fn decode_and_print_batch(
     non_consecutive: &mut BTreeMap<String, BTreeMap<i64, i64>>,
     out: &mut impl Write,
 ) -> Result<()> {
-    let mut buf = batch_bytes;
-    let lazy = LazyRecordBatch::decode(&mut buf)
-        .map_err(|error| Error::Config(format!("failed to decode record batch: {error}")))?;
-    let last_batch_offset = lazy.base_offset + i64::from(lazy.last_offset_delta);
+    let lazy = decode_batch(batch_bytes)?;
+    let last_batch_offset = checked_offset(lazy.base_offset, i64::from(lazy.last_offset_delta))?;
     let count = lazy.records_count;
     let is_control = lazy.attributes.is_control_batch;
     let is_transactional = lazy.attributes.is_transactional;
@@ -352,8 +509,14 @@ fn decode_and_print_batch(
         .decode_all()
         .map_err(|error| Error::Config(format!("failed to decode records in batch: {error}")))?;
     for record in records {
-        let offset = lazy.base_offset + i64::from(record.offset_delta);
-        if *last_offset >= 0 && offset != *last_offset + 1 {
+        if is_control {
+            offline_decoder::validate_control_version(
+                record.key.as_deref(),
+                record.value.as_deref(),
+            )?;
+        }
+        let offset = checked_offset(lazy.base_offset, i64::from(record.offset_delta))?;
+        if *last_offset >= 0 && Some(offset) != last_offset.checked_add(1) {
             non_consecutive
                 .entry(path.display().to_string())
                 .or_default()
@@ -362,7 +525,7 @@ fn decode_and_print_batch(
         *last_offset = offset;
 
         if !skip_record_metadata {
-            let timestamp = lazy.base_timestamp + record.timestamp_delta;
+            let timestamp = checked_offset(lazy.base_timestamp, record.timestamp_delta)?;
             let key_size = record
                 .key
                 .as_ref()
@@ -603,7 +766,7 @@ fn dump_offset_index(
     for (i, chunk) in data.chunks_exact(8).enumerate() {
         let relative = i32::from_be_bytes(chunk[0..4].try_into().unwrap());
         let position = i32::from_be_bytes(chunk[4..8].try_into().unwrap());
-        let offset = base_offset + i64::from(relative);
+        let offset = checked_offset(base_offset, i64::from(relative))?;
         if relative == 0 && i > 0 {
             break;
         }
@@ -659,7 +822,7 @@ fn dump_time_index(
     for chunk in data.chunks_exact(12) {
         let timestamp = i64::from_be_bytes(chunk[0..8].try_into().unwrap());
         let relative = i32::from_be_bytes(chunk[8..12].try_into().unwrap());
-        let offset = base_offset + i64::from(relative);
+        let offset = checked_offset(base_offset, i64::from(relative))?;
         if timestamp == 0 && relative == 0 && prev_ts != i64::MIN {
             break;
         }
@@ -692,7 +855,7 @@ fn first_batch_last_offset(bytes: &[u8]) -> Option<i64> {
     }
     let base = i64::from_be_bytes(bytes[0..8].try_into().ok()?);
     let last_delta = i32::from_be_bytes(bytes[23..27].try_into().ok()?);
-    Some(base + i64::from(last_delta))
+    base.checked_add(i64::from(last_delta))
 }
 
 fn is_native_bootstrap_residual(name: &str) -> bool {
@@ -809,7 +972,7 @@ fn dump_txnindex(path: &Path, out: &mut impl Write) -> Result<()> {
 }
 
 /// Producer snapshot: version(i16) + `ProducerSnapshot` v1 non-flexible body.
-fn dump_producer_snapshot(path: &Path, out: &mut impl Write, err: &mut impl Write) -> Result<()> {
+fn dump_producer_snapshot(path: &Path, out: &mut impl Write, _err: &mut impl Write) -> Result<()> {
     let mut data = Vec::new();
     File::open(path)?.read_to_end(&mut data)?;
     if data.is_empty() {
@@ -817,31 +980,23 @@ fn dump_producer_snapshot(path: &Path, out: &mut impl Write, err: &mut impl Writ
         return Ok(());
     }
     if data.len() < 6 {
-        writeln!(
-            err,
-            "producer snapshot {} is too short ({} bytes); unsupported or corrupt",
-            path.display(),
-            data.len()
-        )?;
-        return Ok(());
+        return Err(Error::Config(format!(
+            "producer snapshot {} is too short",
+            path.display()
+        )));
     }
     let version = i16::from_be_bytes(data[0..2].try_into().unwrap());
     if version != 1 {
-        writeln!(
-            err,
-            "producer snapshot {}: unsupported version {version} (only v1 is dumped natively)",
+        return Err(Error::Unsupported(format!(
+            "producer snapshot {}: unsupported version {version} (only v1 is supported)",
             path.display()
-        )?;
-        return Ok(());
+        )));
     }
     let crc = u32::from_be_bytes(data[2..6].try_into().unwrap());
     if data.len() < 10 {
-        writeln!(
-            err,
-            "producer snapshot {} truncated after CRC",
-            path.display()
-        )?;
-        return Ok(());
+        return Err(Error::Config(
+            "producer snapshot truncated after CRC".into(),
+        ));
     }
     let entry_count = i32::from_be_bytes(data[6..10].try_into().unwrap());
     if entry_count < 0 {
@@ -850,15 +1005,19 @@ fn dump_producer_snapshot(path: &Path, out: &mut impl Write, err: &mut impl Writ
             path.display()
         )));
     }
-    let expected = 10 + PRODUCER_SNAPSHOT_ENTRY_SIZE * usize::try_from(entry_count).unwrap_or(0);
-    if data.len() < expected {
-        writeln!(
-            err,
-            "producer snapshot {} truncated: have {} bytes, need {expected} for {entry_count} entries",
-            path.display(),
+    let expected = usize::try_from(entry_count)
+        .ok()
+        .and_then(|n| n.checked_mul(PRODUCER_SNAPSHOT_ENTRY_SIZE))
+        .and_then(|n| n.checked_add(10))
+        .ok_or_else(|| Error::Config("snapshot size overflow".into()))?;
+    if data.len() != expected {
+        return Err(Error::Config(format!(
+            "producer snapshot size mismatch: have {}, expected {expected}",
             data.len()
-        )?;
-        return Ok(());
+        )));
+    }
+    if krafka::util::crc32c(&data[6..]) != crc {
+        return Err(Error::Config("producer snapshot CRC32C mismatch".into()));
     }
     writeln!(
         out,
@@ -1079,6 +1238,8 @@ mod tests {
         bytes.extend_from_slice(&1_700_000_000_000_i64.to_be_bytes()); // timestamp
         bytes.extend_from_slice(&1_i32.to_be_bytes()); // coordinatorEpoch
         bytes.extend_from_slice(&(-1_i64).to_be_bytes()); // currentTxnFirstOffset
+        let crc = krafka::util::crc32c(&bytes[6..]);
+        bytes[2..6].copy_from_slice(&crc.to_be_bytes());
         std::fs::write(&path, &bytes).expect("write snapshot");
         let mut out = Vec::new();
         let mut err = Vec::new();
@@ -1213,19 +1374,14 @@ mod tests {
     }
 
     #[test]
-    fn validate_options_should_reject_coordinator_decoders_and_custom_classes() {
+    fn validate_options_should_accept_dedicated_decoders_and_reject_custom_classes() {
         let mut opts = default_opts(vec![PathBuf::from("x.log")]);
         opts.offsets_decoder = true;
-        let err = validate_options(&opts).expect_err("offsets decoder");
-        assert!(err.to_string().contains("offsets-decoder"), "{err}");
+        validate_options(&opts).expect("offsets decoder");
 
         opts.offsets_decoder = false;
         opts.cluster_metadata_decoder = true;
-        let err = validate_options(&opts).expect_err("cluster decoder");
-        assert!(
-            err.to_string().contains("cluster-metadata-decoder"),
-            "{err}"
-        );
+        validate_options(&opts).expect("cluster decoder");
 
         opts.cluster_metadata_decoder = false;
         opts.key_decoder = Some("com.example.CustomKey".into());

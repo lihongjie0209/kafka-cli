@@ -1,0 +1,11 @@
+Apache Kafka
+Copyright 2026 The Apache Software Foundation.
+
+This product includes software developed at
+The Apache Software Foundation (https://www.apache.org/).
+
+src/offline_schemas.json contains modified copies of the Apache Kafka message
+schemas: comments and JSON whitespace have been removed and selected schemas
+have been combined into a single bundle. Control message type IDs were added
+to the data schemas to select their decoder. Original source commit and the
+regeneration procedure are documented in README.offline.md in this directory.

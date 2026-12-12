@@ -14,6 +14,84 @@ fn kafka_bin() -> assert_cmd::cmd::Command {
 }
 
 #[test]
+fn dedicated_decoders_match_official_kafka_generated_corpus() {
+    use base64::Engine;
+    let corpus: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/offline_official_corpus.json")).unwrap();
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("00000000000000000000.log");
+    for fixture in corpus["fixtures"].as_array().unwrap() {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(fixture["bytes"].as_str().unwrap())
+            .unwrap();
+        fs::write(&path, &bytes).unwrap();
+        let flag = fixture["flag"].as_str().unwrap();
+        let output = kafka_bin()
+            .args(["dump-log", "--files", path.to_str().unwrap(), flag])
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        let output = String::from_utf8(output).unwrap();
+        let json = output
+            .lines()
+            .find_map(|line| line.strip_prefix("offset: 0 "))
+            .unwrap();
+        let decoded: serde_json::Value = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            decoded["key"]["data"], fixture["key"],
+            "{}",
+            fixture["name"]
+        );
+        assert_eq!(
+            if decoded["value"].is_null() {
+                &serde_json::Value::Null
+            } else {
+                &decoded["value"]["data"]
+            },
+            &fixture["value"],
+            "{}",
+            fixture["name"]
+        );
+        fs::write(&path, &bytes[..bytes.len() - 1]).unwrap();
+        kafka_bin()
+            .args(["dump-log", "--files", path.to_str().unwrap(), flag])
+            .assert()
+            .failure();
+    }
+}
+
+#[test]
+fn dump_log_rejects_unknown_record_and_snapshot_versions() {
+    let temp = TempDir::new().unwrap();
+    let log = temp.path().join("00000000000000000000.log");
+    let mut batch = RecordBatch::new();
+    batch.add_record(Record::new(
+        None,
+        Some(bytes::Bytes::from_static(&[1, 12, 99])),
+    ));
+    fs::write(&log, batch.encode().unwrap()).unwrap();
+    kafka_bin()
+        .args([
+            "dump-log",
+            "--files",
+            log.to_str().unwrap(),
+            "--cluster-metadata-decoder",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("unsupported"));
+    let snapshot = temp.path().join("00000000000000000000.snapshot");
+    fs::write(&snapshot, [0, 2, 0, 0, 0, 0, 0, 0, 0, 0]).unwrap();
+    kafka_bin()
+        .args(["dump-log", "--files", snapshot.to_str().unwrap()])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("unsupported version"));
+}
+
+#[test]
 fn storage_random_uuid_should_print_kafka_style_uuid() {
     kafka_bin()
         .args(["storage", "random-uuid"])
@@ -74,7 +152,7 @@ fn write_minimal_server_props(parent: &std::path::Path) -> PathBuf {
 }
 
 #[test]
-fn storage_format_should_not_create_binary_bootstrap_checkpoint_name() {
+fn storage_format_should_create_decodable_binary_bootstrap_checkpoint() {
     let dir = TempDir::new().expect("dir");
     let props = write_minimal_server_props(dir.path());
     kafka_bin()
@@ -92,20 +170,25 @@ fn storage_format_should_not_create_binary_bootstrap_checkpoint_name() {
     let log_dir = dir.path().join("kafka-logs");
     let reserved = find_named(&log_dir, "bootstrap.checkpoint");
     assert!(
-        reserved.is_empty(),
-        "must not write reserved bootstrap.checkpoint: {reserved:?}"
+        reserved.len() == 1,
+        "must write binary bootstrap.checkpoint: {reserved:?}"
     );
-    // Residual marker (if present) must use non-reserved name.
     let residual = find_named(&log_dir, "kafka-cli-bootstrap.residual.json");
-    assert!(
-        !residual.is_empty() || log_dir.join("__cluster_metadata-0").exists(),
-        "expected controller metadata dir or residual marker under {}",
-        log_dir.display()
-    );
+    assert!(residual.is_empty());
+    kafka_bin()
+        .args([
+            "dump-log",
+            "--files",
+            reserved[0].to_str().unwrap(),
+            "--cluster-metadata-decoder",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("FeatureLevelRecord"));
 }
 
 #[test]
-fn storage_format_residual_json_should_be_valid_with_special_cluster_id() {
+fn storage_format_should_reject_invalid_features_before_writing_meta() {
     let dir = TempDir::new().expect("dir");
     let props = write_minimal_server_props(dir.path());
     // Special characters must not produce invalid residual JSON in the shipped binary path.
@@ -122,29 +205,10 @@ fn storage_format_residual_json_should_be_valid_with_special_cluster_id() {
             r#"metadata.version=1"quoted""#,
         ])
         .assert()
-        .success();
+        .failure();
 
     let log_dir = dir.path().join("kafka-logs");
-    let residuals = find_named(&log_dir, "kafka-cli-bootstrap.residual.json");
-    assert_eq!(
-        residuals.len(),
-        1,
-        "expected one residual marker: {residuals:?}"
-    );
-    let body = fs::read_to_string(&residuals[0]).expect("read residual");
-    let parsed: serde_json::Value =
-        serde_json::from_str(&body).expect("residual from binary must be valid JSON");
-    assert_eq!(parsed["cluster.id"].as_str(), Some(cluster_id), "{body}");
-    assert_eq!(
-        parsed["format"].as_str(),
-        Some("partial-native-bootstrap-v1")
-    );
-    assert!(
-        parsed["features"]
-            .as_array()
-            .is_some_and(|items| !items.is_empty()),
-        "features should be present: {parsed}"
-    );
+    assert!(!log_dir.join("meta.properties").exists());
 }
 
 fn find_named(root: &std::path::Path, name: &str) -> Vec<PathBuf> {
@@ -235,6 +299,8 @@ fn dump_log_should_dump_txnindex_and_producer_snapshot() {
     snap_bytes.extend_from_slice(&1_700_000_000_000_i64.to_be_bytes());
     snap_bytes.extend_from_slice(&1_i32.to_be_bytes());
     snap_bytes.extend_from_slice(&(-1_i64).to_be_bytes());
+    let crc = krafka::util::crc32c(&snap_bytes[6..]);
+    snap_bytes[2..6].copy_from_slice(&crc.to_be_bytes());
     fs::write(&snap, &snap_bytes).expect("snapshot");
 
     kafka_bin()

@@ -7,6 +7,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use bytes::Bytes;
+use krafka::protocol::{Record, RecordBatch};
 use uuid::Uuid;
 
 use crate::error::{Error, Result};
@@ -15,7 +18,7 @@ const META_PROPERTIES: &str = "meta.properties";
 /// Kafka reserves `bootstrap.checkpoint` for a **binary** `BatchFileReader` file.
 /// Never write a non-binary marker under that name (`KafkaRaftServer` will fail to load it).
 const KAFKA_BOOTSTRAP_CHECKPOINT: &str = "bootstrap.checkpoint";
-/// Native residual marker: documents partial controller format without colliding with Kafka.
+#[cfg(test)]
 const NATIVE_BOOTSTRAP_RESIDUAL: &str = "kafka-cli-bootstrap.residual.json";
 /// Metadata partition directory created for controller format (`KRaft` layout).
 const CLUSTER_METADATA_DIR: &str = "__cluster_metadata-0";
@@ -49,7 +52,7 @@ pub enum StorageAction {
 pub fn storage(action: StorageAction) -> Result<()> {
     match action {
         StorageAction::RandomUuid => {
-            println!("{}", Uuid::new_v4());
+            println!("{}", URL_SAFE_NO_PAD.encode(Uuid::new_v4().as_bytes()));
             Ok(())
         }
         StorageAction::Info { config } => storage_info(&config),
@@ -165,6 +168,10 @@ fn storage_info(config_path: &Path) -> Result<()> {
     clippy::too_many_arguments,
     reason = "format mirrors Kafka StorageTool flags"
 )]
+#[expect(
+    clippy::too_many_lines,
+    reason = "format validation and publication stay in one ordered transaction"
+)]
 fn storage_format(
     config_path: &Path,
     cluster_id: &str,
@@ -190,9 +197,51 @@ fn storage_format(
         .parse::<i32>()
         .map_err(|error| Error::Config(format!("invalid node.id: {error}")))?;
 
-    if !add_scram.is_empty() {
-        return Err(Error::Unsupported(
-            "--add-scram requires writing SCRAM records into the __cluster_metadata bootstrap log, which the native storage tool does not implement".into(),
+    if node_id < 0 {
+        return Err(Error::Config("node.id must be non-negative".into()));
+    }
+    // Validate and encode before creating any directory or publishing meta.properties.
+    let dynamic = standalone || initial_controllers.is_some() || no_initial_controllers;
+    if feature.iter().any(|f| {
+        f == if dynamic {
+            "kraft.version=0"
+        } else {
+            "kraft.version=1"
+        }
+    }) {
+        return Err(Error::Usage(
+            "kraft.version conflicts with quorum configuration".into(),
+        ));
+    }
+    let release_version = release_version.or_else(|| {
+        if dynamic && !feature.iter().any(|f| f.starts_with("metadata.version=")) {
+            Some("4.0-IV3")
+        } else {
+            None
+        }
+    });
+    let checkpoint = bootstrap_checkpoint(release_version, feature, add_scram)?;
+    if usize::from(standalone)
+        + usize::from(initial_controllers.is_some())
+        + usize::from(no_initial_controllers)
+        > 1
+    {
+        return Err(Error::Usage(
+            "only one dynamic quorum bootstrap option may be specified".into(),
+        ));
+    }
+    if dynamic
+        && props
+            .get("controller.quorum.voters")
+            .is_some_and(|v| !v.is_empty())
+    {
+        return Err(Error::Usage(
+            "dynamic quorum options cannot be used with controller.quorum.voters".into(),
+        ));
+    }
+    if dynamic && effective_metadata_level(release_version, feature)? < 21 {
+        return Err(Error::Usage(
+            "dynamic quorum requires metadata.version >= 3.9".into(),
         ));
     }
     let is_controller = roles.iter().any(|role| role == "controller");
@@ -220,7 +269,27 @@ fn storage_format(
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
         .or_else(|| directories.first().cloned());
+    let voters = if dynamic {
+        Some(dynamic_voters(
+            &props,
+            node_id,
+            standalone,
+            initial_controllers,
+        )?)
+    } else {
+        None
+    };
 
+    // Preflight every directory before modifying any of them.
+    for directory in &directories {
+        let path = Path::new(directory);
+        if path.join(META_PROPERTIES).exists() && !ignore_formatted {
+            return Err(Error::Config(format!(
+                "log directory {directory} is already formatted. Use --ignore-formatted to skip."
+            )));
+        }
+        ensure_no_text_reserved_bootstrap(path)?;
+    }
     for directory in &directories {
         let path = Path::new(directory);
         fs::create_dir_all(path)?;
@@ -238,13 +307,39 @@ fn storage_format(
         if is_controller && is_metadata_dir {
             ensure_no_text_reserved_bootstrap(path)?;
         }
-        let directory_id = Uuid::new_v4();
+        let directory_id = if is_metadata_dir {
+            voters
+                .as_ref()
+                .and_then(|v| v.iter().find(|v| v.id == node_id))
+                .map_or_else(Uuid::new_v4, |v| v.directory)
+        } else {
+            Uuid::new_v4()
+        };
         let meta = MetaProperties {
             version: 1,
             cluster_id: Some(cluster_id.to_owned()),
             node_id: Some(node_id),
-            directory_id: Some(directory_id.to_string()),
+            directory_id: Some(URL_SAFE_NO_PAD.encode(directory_id.as_bytes())),
         };
+        // Publish the completion marker only after the binary checkpoint is durable.
+        let temporary = path.join("bootstrap.checkpoint.tmp");
+        let mut file = File::create(&temporary)?;
+        file.write_all(&checkpoint)?;
+        file.sync_all()?;
+        fs::rename(&temporary, path.join(KAFKA_BOOTSTRAP_CHECKPOINT))?;
+        if is_metadata_dir && let Some(voters) = &voters {
+            let snapshot = dynamic_snapshot(&checkpoint, voters, &props)?;
+            let partition = path.join(CLUSTER_METADATA_DIR);
+            fs::create_dir_all(&partition)?;
+            let temp = partition.join("00000000000000000000-0000000000.snapshot.tmp");
+            let mut file = File::create(&temp)?;
+            file.write_all(&snapshot)?;
+            file.sync_all()?;
+            fs::rename(
+                temp,
+                partition.join("00000000000000000000-0000000000.checkpoint"),
+            )?;
+        }
         write_meta_properties(&meta_path, &meta)?;
         println!("Formatting {directory} with metadata:");
         print_meta(&meta);
@@ -253,25 +348,6 @@ fn storage_format(
         }
         for item in feature {
             println!("  feature={item}");
-        }
-
-        if is_controller && is_metadata_dir {
-            write_controller_bootstrap_artifacts(
-                path,
-                cluster_id,
-                node_id,
-                release_version,
-                feature,
-                standalone,
-                no_initial_controllers,
-                initial_controllers,
-            )?;
-            println!(
-                "  wrote controller layout: {CLUSTER_METADATA_DIR}/ and residual marker {NATIVE_BOOTSTRAP_RESIDUAL}"
-            );
-            println!(
-                "  residual: did not write Kafka binary {KAFKA_BOOTSTRAP_CHECKPOINT} (BatchFileReader format); full RecordsSnapshotWriter snapshot under {CLUSTER_METADATA_DIR} is not generated — use official kafka-storage for production controller bootstrap"
-            );
         }
     }
     Ok(())
@@ -292,87 +368,448 @@ fn ensure_no_text_reserved_bootstrap(metadata_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Write the native partial controller bootstrap layout for a metadata log directory.
-///
-/// Produces:
-/// - `__cluster_metadata-0/` — empty metadata partition directory matching `KRaft` layout
-/// - `kafka-cli-bootstrap.residual.json` — JSON residual marker (never `bootstrap.checkpoint`)
-///
-/// Does **not** write Kafka's reserved binary `bootstrap.checkpoint` name, and does **not** emit a
-/// full `RecordsSnapshotWriter` snapshot. Those residuals are intentional and covered by tests.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "mirrors StorageTool format bootstrap inputs"
-)]
-fn write_controller_bootstrap_artifacts(
-    metadata_dir: &Path,
-    cluster_id: &str,
-    node_id: i32,
-    release_version: Option<&str>,
-    feature: &[String],
+// Kafka AbstractApiMessageSerde frame v1, FeatureLevelRecord v0 (flexible).
+fn feature_record(name: &str, level: i16) -> Result<Vec<u8>> {
+    let mut value = vec![1, 12, 0];
+    compact_bytes(&mut value, name.as_bytes())?;
+    value.extend_from_slice(&level.to_be_bytes());
+    value.push(0); // tagged fields
+    Ok(value)
+}
+
+struct InitialVoter {
+    id: i32,
+    host: String,
+    port: u16,
+    directory: Uuid,
+}
+
+fn dynamic_voters(
+    props: &HashMap<String, String>,
+    node: i32,
     standalone: bool,
-    no_initial_controllers: bool,
-    initial_controllers: Option<&str>,
-) -> Result<()> {
-    let cluster_meta = metadata_dir.join(CLUSTER_METADATA_DIR);
-    fs::create_dir_all(&cluster_meta)?;
-
-    // Emit real JSON so special characters in cluster-id / features cannot corrupt the marker.
-    let mut residual = serde_json::Map::new();
-    residual.insert(
-        "source".into(),
-        serde_json::Value::String("kafka-cli storage format".into()),
-    );
-    residual.insert(
-        "format".into(),
-        serde_json::Value::String("partial-native-bootstrap-v1".into()),
-    );
-    residual.insert(
-        "kafka.reserved.bootstrap.checkpoint".into(),
-        serde_json::Value::String("not written (binary BatchFileReader format only)".into()),
-    );
-    residual.insert(
-        "cluster.id".into(),
-        serde_json::Value::String(cluster_id.to_owned()),
-    );
-    residual.insert("node.id".into(), serde_json::json!(node_id));
-    residual.insert("standalone".into(), serde_json::json!(standalone));
-    residual.insert(
-        "no.initial.controllers".into(),
-        serde_json::json!(no_initial_controllers),
-    );
-    if let Some(version) = release_version {
-        residual.insert(
-            "release.version".into(),
-            serde_json::Value::String(version.to_owned()),
-        );
+    initial: Option<&str>,
+) -> Result<Vec<InitialVoter>> {
+    let mut voters = Vec::new();
+    if standalone {
+        let listener = props
+            .get("controller.listener.names")
+            .and_then(|v| v.split(',').next())
+            .ok_or_else(|| Error::Config("controller.listener.names is required".into()))?;
+        let endpoint = props
+            .get("listeners")
+            .and_then(|v| {
+                v.split(',').find_map(|v| {
+                    v.split_once("://")
+                        .filter(|(name, _)| *name == listener)
+                        .map(|(_, endpoint)| endpoint)
+                })
+            })
+            .ok_or_else(|| Error::Config("controller listener missing in listeners".into()))?;
+        let (host, port) = parse_endpoint(endpoint)?;
+        voters.push(InitialVoter {
+            id: node,
+            host: if host.is_empty() {
+                "localhost".into()
+            } else {
+                host
+            },
+            port,
+            directory: Uuid::new_v4(),
+        });
+    } else if let Some(initial) = initial {
+        for item in initial.split(',') {
+            let (id, endpoint) = item.split_once('@').ok_or_else(|| {
+                Error::Usage("initial controller must be ID@HOST:PORT:DIRECTORY_ID".into())
+            })?;
+            let (endpoint, directory) = endpoint
+                .rsplit_once(':')
+                .ok_or_else(|| Error::Usage("missing controller directory id".into()))?;
+            let id = id
+                .parse::<i32>()
+                .map_err(|_| Error::Usage("invalid controller id".into()))?;
+            if id < 0 || voters.iter().any(|v: &InitialVoter| v.id == id) {
+                return Err(Error::Usage(
+                    "negative or duplicate initial controller id".into(),
+                ));
+            }
+            let bytes = URL_SAFE_NO_PAD
+                .decode(directory)
+                .map_err(|_| Error::Usage("invalid controller directory UUID".into()))?;
+            let directory = Uuid::from_slice(&bytes)
+                .map_err(|_| Error::Usage("invalid controller directory UUID".into()))?;
+            let (host, port) = parse_endpoint(endpoint)?;
+            voters.push(InitialVoter {
+                id,
+                host,
+                port,
+                directory,
+            });
+        }
     }
-    if let Some(controllers) = initial_controllers {
-        residual.insert(
-            "initial.controllers".into(),
-            serde_json::Value::String(controllers.to_owned()),
-        );
-    }
-    residual.insert(
-        "features".into(),
-        serde_json::Value::Array(
-            feature
-                .iter()
-                .map(|item| serde_json::Value::String(item.clone()))
-                .collect(),
-        ),
-    );
-    residual.insert(
-        "residual".into(),
-        serde_json::Value::String(format!(
-            "full KRaft RecordsSnapshotWriter bootstrap snapshot is not written; Kafka will use default bootstrap metadata when {KAFKA_BOOTSTRAP_CHECKPOINT} is absent"
-        )),
-    );
+    Ok(voters)
+}
 
-    let mut file = File::create(metadata_dir.join(NATIVE_BOOTSTRAP_RESIDUAL))?;
-    serde_json::to_writer_pretty(&mut file, &serde_json::Value::Object(residual))?;
-    writeln!(file)?;
+fn parse_endpoint(endpoint: &str) -> Result<(String, u16)> {
+    let (host, port) = endpoint
+        .rsplit_once(':')
+        .ok_or_else(|| Error::Usage("endpoint requires HOST:PORT".into()))?;
+    let port = port
+        .parse::<u16>()
+        .map_err(|_| Error::Usage("invalid endpoint port".into()))?;
+    if port == 0 {
+        return Err(Error::Usage("endpoint port must be nonzero".into()));
+    }
+    Ok((
+        host.trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_owned(),
+        port,
+    ))
+}
+
+fn dynamic_snapshot(
+    checkpoint: &[u8],
+    voters: &[InitialVoter],
+    props: &HashMap<String, String>,
+) -> Result<Vec<u8>> {
+    use krafka::protocol::LazyRecordBatch;
+    let listener = props
+        .get("controller.listener.names")
+        .and_then(|v| v.split(',').next())
+        .ok_or_else(|| Error::Config("controller.listener.names is required".into()))?;
+    let mut snapshot = Vec::new();
+    let mut header = vec![0, 0];
+    header.extend_from_slice(&0_i64.to_be_bytes());
+    header.push(0);
+    append_batch(&mut snapshot, 0, Some(3), vec![header])?;
+    append_batch(&mut snapshot, 1, Some(5), vec![vec![0, 0, 0, 1, 0]])?;
+    let mut offset = 2;
+    if !voters.is_empty() {
+        let mut value = vec![0, 0];
+        // compact array length (each encoded voter is nonempty).
+        let length = u8::try_from(voters.len() + 1)
+            .map_err(|_| Error::Usage("too many initial controllers".into()))?;
+        if length >= 128 {
+            return Err(Error::Usage("too many initial controllers".into()));
+        }
+        value.push(length);
+        for voter in voters {
+            value.extend_from_slice(&voter.id.to_be_bytes());
+            value.extend_from_slice(voter.directory.as_bytes());
+            value.push(2); // one endpoint
+            compact_bytes(&mut value, listener.to_uppercase().as_bytes())?;
+            compact_bytes(&mut value, voter.host.as_bytes())?;
+            value.extend_from_slice(&voter.port.to_be_bytes());
+            value.push(0);
+            value.extend_from_slice(&[0, 0, 0, 1, 0]); // min=0, max=1, tags
+            value.push(0); // voter tags
+        }
+        value.push(0);
+        append_batch(&mut snapshot, offset, Some(6), vec![value])?;
+        offset += 1;
+    }
+    let mut remaining = checkpoint;
+    while !remaining.is_empty() {
+        let batch = LazyRecordBatch::decode(&mut remaining)
+            .map_err(|e| Error::Config(format!("bootstrap decode: {e}")))?;
+        if !batch.attributes.is_control_batch {
+            let records = batch
+                .decode_all()
+                .map_err(|e| Error::Config(format!("bootstrap decode: {e}")))?;
+            let values = records
+                .into_iter()
+                .filter_map(|r| r.value.map(|v| v.to_vec()))
+                .collect::<Vec<_>>();
+            let count =
+                i64::try_from(values.len()).map_err(|_| Error::Usage("too many records".into()))?;
+            append_batch(&mut snapshot, offset, None, values)?;
+            offset += count;
+        }
+    }
+    append_batch(&mut snapshot, offset, Some(4), vec![vec![0, 0, 0]])?;
+    Ok(snapshot)
+}
+
+fn compact_bytes(out: &mut Vec<u8>, value: &[u8]) -> Result<()> {
+    let mut length = u32::try_from(value.len())
+        .map_err(|_| Error::Usage("field too large".into()))?
+        .checked_add(1)
+        .ok_or_else(|| Error::Usage("field too large".into()))?;
+    while length >= 128 {
+        out.push(length.to_le_bytes()[0] & 127 | 128);
+        length >>= 7;
+    }
+    out.push(length.to_le_bytes()[0]);
+    out.extend_from_slice(value);
     Ok(())
+}
+
+fn metadata_level(release: &str) -> Result<i16> {
+    let level = match release {
+        "3.3" | "3.3-IV3" => 7,
+        "3.4" | "3.4-IV0" => 8,
+        "3.5-IV0" => 9,
+        "3.5-IV1" => 10,
+        "3.5" | "3.5-IV2" => 11,
+        "3.6-IV0" => 12,
+        "3.6-IV1" => 13,
+        "3.6" | "3.6-IV2" => 14,
+        "3.7-IV0" => 15,
+        "3.7-IV1" => 16,
+        "3.7-IV2" => 17,
+        "3.7-IV3" => 18,
+        "3.7" | "3.7-IV4" => 19,
+        "3.8" | "3.8-IV0" => 20,
+        "3.9" | "3.9-IV0" => 21,
+        "4.0-IV0" => 22,
+        "4.0-IV1" => 23,
+        "4.0-IV2" => 24,
+        "4.0" | "4.0-IV3" => 25,
+        "4.1-IV0" => 26,
+        "4.1" | "4.1-IV1" => 27,
+        "4.2-IV0" => 28,
+        "4.2" | "4.2-IV1" => 29,
+        "4.3" | "4.3-IV0" => 30,
+        _ => {
+            return Err(Error::Usage(format!(
+                "unsupported release-version {release}"
+            )));
+        }
+    };
+    Ok(level)
+}
+
+fn effective_metadata_level(release: Option<&str>, features: &[String]) -> Result<i16> {
+    let metadata = features
+        .iter()
+        .filter_map(|f| f.strip_prefix("metadata.version="))
+        .collect::<Vec<_>>();
+    if metadata.len() > 1 || (!metadata.is_empty() && release.is_some()) {
+        return Err(Error::Usage("metadata.version specified more than once; use only --release-version or --feature metadata.version".into()));
+    }
+    if let Some(value) = metadata.first() {
+        let level = value
+            .parse::<i16>()
+            .map_err(|_| Error::Usage("invalid metadata.version feature level".into()))?;
+        if !(7..=30).contains(&level) {
+            return Err(Error::Unsupported(format!(
+                "unsupported metadata.version {level}"
+            )));
+        }
+        Ok(level)
+    } else {
+        metadata_level(release.unwrap_or("3.6-IV2"))
+    }
+}
+
+fn append_batch(
+    out: &mut Vec<u8>,
+    offset: i64,
+    control: Option<i16>,
+    values: Vec<Vec<u8>>,
+) -> Result<()> {
+    let mut batch = RecordBatch::new();
+    batch.base_offset = offset;
+    batch.last_offset_delta =
+        i32::try_from(values.len()).map_err(|_| Error::Usage("too many records".into()))? - 1;
+    batch.attributes.is_control_batch = control.is_some();
+    for (index, value) in values.into_iter().enumerate() {
+        let key = control.map(|kind| {
+            let mut key = vec![0, 0];
+            key.extend_from_slice(&kind.to_be_bytes());
+            Bytes::from(key)
+        });
+        batch.add_record(
+            Record::new(key, Some(Bytes::from(value))).with_offset_delta(
+                i32::try_from(index).map_err(|_| Error::Usage("too many records".into()))?,
+            ),
+        );
+    }
+    out.extend_from_slice(
+        &batch
+            .encode()
+            .map_err(|e| Error::Config(format!("bootstrap batch: {e}")))?,
+    );
+    Ok(())
+}
+
+fn bootstrap_checkpoint(
+    release: Option<&str>,
+    features: &[String],
+    scram: &[String],
+) -> Result<Vec<u8>> {
+    let level = effective_metadata_level(release, features)?;
+    if !scram.is_empty() && level < 11 {
+        return Err(Error::Usage(
+            "SCRAM bootstrap requires release-version >= 3.5-IV2".into(),
+        ));
+    }
+    let mut records = vec![feature_record("metadata.version", level)?];
+    let mut feature_levels = std::collections::BTreeMap::from([
+        ("group.version", i16::from(level >= 22)),
+        ("transaction.version", if level >= 24 { 2 } else { 0 }),
+        ("eligible.leader.replicas.version", i16::from(level >= 26)),
+        ("share.version", i16::from(level >= 28)),
+    ]);
+    let mut seen = std::collections::HashSet::new();
+    for feature in features {
+        let (name, value) = feature
+            .split_once('=')
+            .ok_or_else(|| Error::Usage("feature must be NAME=LEVEL".into()))?;
+        if !seen.insert(name) {
+            return Err(Error::Usage(
+                "duplicate feature or metadata.version override; use --release-version".into(),
+            ));
+        }
+        if name == "metadata.version" {
+            continue;
+        }
+        let value = value
+            .parse::<i16>()
+            .map_err(|_| Error::Usage("invalid feature level".into()))?;
+        let supported = match name {
+            "kraft.version" => (0..=1).contains(&value) && (value == 0 || level >= 21),
+            "group.version" => (0..=1).contains(&value) && (value == 0 || level >= 22),
+            "transaction.version" => (0..=2).contains(&value) && (value == 0 || level >= 24),
+            "eligible.leader.replicas.version" => {
+                (0..=1).contains(&value) && (value == 0 || level >= 23)
+            }
+            "share.version" => (0..=1).contains(&value) && (value == 0 || level >= 28),
+            _ => false,
+        };
+        if !supported {
+            return Err(Error::Unsupported(format!(
+                "unsupported bootstrap feature {name}={value}"
+            )));
+        }
+        if name != "kraft.version" {
+            feature_levels.insert(name, value);
+        }
+    }
+    for (name, value) in feature_levels {
+        if value > 0 {
+            records.push(feature_record(name, value)?);
+        }
+    }
+    let mut credentials = std::collections::HashSet::new();
+    for argument in scram {
+        let record = scram_record(argument)?;
+        // The flexible name length and mechanism identify a credential; reject duplicates
+        // before any filesystem mutation, including duplicates with different passwords.
+        let body = argument
+            .split_once('[')
+            .map_or("", |(_, body)| body)
+            .trim_end_matches(']');
+        let name = body
+            .split(',')
+            .find_map(|f| f.strip_prefix("name="))
+            .unwrap_or("")
+            .trim_matches('"');
+        let mechanism = argument
+            .split_once('=')
+            .map_or("", |(mechanism, _)| mechanism);
+        if !credentials.insert((name.to_owned(), mechanism.to_owned())) {
+            return Err(Error::Usage("duplicate SCRAM user and mechanism".into()));
+        }
+        records.push(record);
+    }
+    let count = i64::try_from(records.len())
+        .map_err(|_| Error::Usage("too many bootstrap records".into()))?;
+    let mut out = Vec::new();
+    let mut header = vec![0, 0];
+    header.extend_from_slice(&0_i64.to_be_bytes());
+    header.push(0);
+    append_batch(&mut out, 0, Some(3), vec![header])?;
+    append_batch(&mut out, 1, None, records)?;
+    append_batch(&mut out, count + 1, Some(4), vec![vec![0, 0, 0]])?;
+    Ok(out)
+}
+
+fn scram_record(argument: &str) -> Result<Vec<u8>> {
+    use base64::engine::general_purpose::STANDARD;
+    use hmac::{Hmac, Mac};
+    use sha2::{Digest, Sha256, Sha512};
+    let invalid = || {
+        Error::Usage("invalid --add-scram: expected SCRAM-SHA-256/512=[name=...,password=...], optional salt, saltedpassword and iterations".into())
+    };
+    let (mechanism, body) = argument.split_once('=').ok_or_else(invalid)?;
+    let mechanism = match mechanism {
+        "SCRAM-SHA-256" => 1,
+        "SCRAM-SHA-512" => 2,
+        _ => return Err(invalid()),
+    };
+    let body = body
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .ok_or_else(invalid)?;
+    let mut fields = HashMap::new();
+    for field in body.split(',') {
+        let (name, value) = field.split_once('=').ok_or_else(invalid)?;
+        if !["name", "password", "salt", "saltedpassword", "iterations"].contains(&name)
+            || fields.insert(name, value.trim_matches('"')).is_some()
+        {
+            return Err(invalid());
+        }
+    }
+    let name = fields
+        .get("name")
+        .filter(|s| !s.is_empty())
+        .ok_or_else(invalid)?;
+    let iterations = fields
+        .get("iterations")
+        .map_or(Ok(4096_u32), |s| s.parse().map_err(|_| invalid()))?;
+    if !(4096..=16384).contains(&iterations) {
+        return Err(invalid());
+    }
+    let salt = match fields.get("salt") {
+        Some(value) => STANDARD.decode(value).map_err(|_| invalid())?,
+        None => Uuid::new_v4().as_bytes().to_vec(),
+    };
+    if salt.is_empty() {
+        return Err(invalid());
+    }
+    let mut salted = vec![0; if mechanism == 1 { 32 } else { 64 }];
+    if let Some(value) = fields.get("saltedpassword") {
+        if !fields.contains_key("salt") || fields.contains_key("password") {
+            return Err(invalid());
+        }
+        salted = STANDARD.decode(value).map_err(|_| invalid())?;
+        if salted.len() != if mechanism == 1 { 32 } else { 64 } {
+            return Err(invalid());
+        }
+    } else {
+        let password = fields.get("password").ok_or_else(invalid)?;
+        if mechanism == 1 {
+            pbkdf2::pbkdf2_hmac::<Sha256>(password.as_bytes(), &salt, iterations, &mut salted);
+        } else {
+            pbkdf2::pbkdf2_hmac::<Sha512>(password.as_bytes(), &salt, iterations, &mut salted);
+        }
+    }
+    let (stored, server) = if mechanism == 1 {
+        let mut client = Hmac::<Sha256>::new_from_slice(&salted).map_err(|_| invalid())?;
+        client.update(b"Client Key");
+        let stored = Sha256::digest(client.finalize().into_bytes()).to_vec();
+        let mut server = Hmac::<Sha256>::new_from_slice(&salted).map_err(|_| invalid())?;
+        server.update(b"Server Key");
+        (stored, server.finalize().into_bytes().to_vec())
+    } else {
+        let mut client = Hmac::<Sha512>::new_from_slice(&salted).map_err(|_| invalid())?;
+        client.update(b"Client Key");
+        let stored = Sha512::digest(client.finalize().into_bytes()).to_vec();
+        let mut server = Hmac::<Sha512>::new_from_slice(&salted).map_err(|_| invalid())?;
+        server.update(b"Server Key");
+        (stored, server.finalize().into_bytes().to_vec())
+    };
+    let mut record = vec![1, 11, 0];
+    compact_bytes(&mut record, name.as_bytes())?;
+    record.push(mechanism);
+    for value in [&salt, &stored, &server] {
+        compact_bytes(&mut record, value)?;
+    }
+    record.extend_from_slice(&iterations.to_be_bytes());
+    record.push(0);
+    Ok(record)
 }
 
 fn peek_file_prefix(path: &Path, n: usize) -> Result<Vec<u8>> {
@@ -471,7 +908,8 @@ fn read_meta_properties(path: &Path) -> Result<MetaProperties> {
 }
 
 fn write_meta_properties(path: &Path, meta: &MetaProperties) -> Result<()> {
-    let mut file = File::create(path)?;
+    let temporary = path.with_extension("properties.tmp");
+    let mut file = File::create(&temporary)?;
     writeln!(file, "#")?;
     writeln!(file, "# generated by kafka-cli storage format")?;
     writeln!(file, "version={}", meta.version)?;
@@ -484,6 +922,8 @@ fn write_meta_properties(path: &Path, meta: &MetaProperties) -> Result<()> {
     if let Some(directory_id) = &meta.directory_id {
         writeln!(file, "directory.id={directory_id}")?;
     }
+    file.sync_all()?;
+    fs::rename(temporary, path)?;
     Ok(())
 }
 
@@ -521,8 +961,8 @@ fn log_directories(props: &HashMap<String, String>) -> Vec<String> {
             directories.push(metadata.to_owned());
         }
     }
-    directories.sort();
-    directories.dedup();
+    let mut seen = std::collections::HashSet::new();
+    directories.retain(|directory| seen.insert(directory.clone()));
     directories
 }
 
@@ -531,6 +971,71 @@ mod tests {
     use super::*;
     use std::io::Write;
     use tempfile::TempDir;
+
+    #[test]
+    fn scram_invalid_inputs_are_rejected_without_exposing_secrets() {
+        for argument in [
+            "SCRAM-SHA-256=[name=u,password=secret,iterations=4095]",
+            "SCRAM-SHA-512=[name=u,password=secret,iterations=16385]",
+            "SCRAM-SHA-256=[name=u,password=secret,salt=%%%]",
+            "SCRAM-SHA-256=[name=u,saltedpassword=%%%]",
+            "SCRAM-SHA-256=[name=u,password=secret,password=secret]",
+            "SCRAM-SHA-999=[name=u,password=secret]",
+        ] {
+            let error = scram_record(argument).expect_err("invalid credential");
+            assert!(!error.to_string().contains("secret"));
+        }
+        let duplicate = vec![
+            "SCRAM-SHA-256=[name=u,password=x]".into(),
+            "SCRAM-SHA-256=[password=y,name=u]".into(),
+        ];
+        assert!(
+            bootstrap_checkpoint(None, &[], &duplicate)
+                .expect_err("duplicate")
+                .to_string()
+                .contains("duplicate")
+        );
+        assert!(
+            bootstrap_checkpoint(
+                None,
+                &[],
+                &[
+                    "SCRAM-SHA-256=[name=u,password=x]".into(),
+                    "SCRAM-SHA-512=[name=u,password=y]".into()
+                ]
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn checkpoint_write_failure_does_not_publish_meta_properties() {
+        let temp = TempDir::new().unwrap();
+        let log = temp.path().join("log");
+        fs::create_dir_all(log.join("bootstrap.checkpoint.tmp")).unwrap();
+        let config = temp.path().join("server.properties");
+        fs::write(
+            &config,
+            format!(
+                "process.roles=broker\nnode.id=1\nlog.dirs={}\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        storage(StorageAction::Format {
+            config,
+            cluster_id: "test".into(),
+            ignore_formatted: false,
+            release_version: None,
+            feature: vec![],
+            standalone: false,
+            no_initial_controllers: false,
+            initial_controllers: None,
+            add_scram: vec![],
+        })
+        .expect_err("write fails");
+        assert!(!log.join(META_PROPERTIES).exists());
+    }
 
     #[test]
     fn random_uuid_action_should_succeed() {
@@ -570,37 +1075,9 @@ mod tests {
         assert_eq!(meta.node_id, Some(1));
         assert!(meta.directory_id.is_some());
 
-        // Controller metadata dir gets layout + residual marker — never Kafka's reserved binary name.
-        assert!(
-            !log_dir.join(KAFKA_BOOTSTRAP_CHECKPOINT).exists(),
-            "must not write reserved binary name bootstrap.checkpoint as JSON"
-        );
-        let residual = log_dir.join(NATIVE_BOOTSTRAP_RESIDUAL);
-        assert!(
-            residual.is_file(),
-            "native residual marker must be written for controller metadata dir"
-        );
-        let body = fs::read_to_string(&residual).expect("read residual");
-        assert!(body.contains("partial-native-bootstrap-v1"));
-        assert!(body.contains("test-cluster"));
-        assert!(body.contains("not written"));
-        assert!(body.contains("RecordsSnapshotWriter"));
-        // Residual must be valid JSON (not hand-escaped text).
-        let parsed: serde_json::Value =
-            serde_json::from_str(&body).expect("residual must be valid JSON");
-        assert_eq!(
-            parsed["cluster.id"].as_str(),
-            Some("test-cluster"),
-            "{parsed}"
-        );
-        assert_eq!(
-            parsed["format"].as_str(),
-            Some("partial-native-bootstrap-v1")
-        );
-        assert!(
-            log_dir.join(CLUSTER_METADATA_DIR).is_dir(),
-            "__cluster_metadata-0 directory must exist"
-        );
+        let checkpoint = fs::read(log_dir.join(KAFKA_BOOTSTRAP_CHECKPOINT)).expect("checkpoint");
+        assert!(!looks_like_text_or_json(&checkpoint));
+        assert!(!log_dir.join(NATIVE_BOOTSTRAP_RESIDUAL).exists());
 
         storage(StorageAction::Info {
             config: config_path,
@@ -634,7 +1111,7 @@ mod tests {
         .expect("format broker");
 
         assert!(log_dir.join(META_PROPERTIES).is_file());
-        assert!(!log_dir.join(KAFKA_BOOTSTRAP_CHECKPOINT).exists());
+        assert!(log_dir.join(KAFKA_BOOTSTRAP_CHECKPOINT).exists());
         assert!(!log_dir.join(NATIVE_BOOTSTRAP_RESIDUAL).exists());
         assert!(!log_dir.join(CLUSTER_METADATA_DIR).exists());
     }
@@ -862,50 +1339,32 @@ mod tests {
     }
 
     #[test]
-    fn residual_json_should_escape_special_characters_in_cluster_id_and_features() {
-        let dir = TempDir::new().expect("temp");
-        let log_dir = dir.path().join("kafka-logs");
-        fs::create_dir_all(&log_dir).expect("mkdir");
+    fn invalid_release_does_not_publish_format_completion_marker() {
+        let dir = TempDir::new().unwrap();
+        let log_dir = dir.path().join("logs");
         let config_path = dir.path().join("server.properties");
-        let mut config = File::create(&config_path).expect("config");
-        writeln!(config, "process.roles=broker,controller").unwrap();
-        writeln!(config, "node.id=1").unwrap();
-        writeln!(config, "log.dirs={}", log_dir.display()).unwrap();
-        writeln!(config, "metadata.log.dir={}", log_dir.display()).unwrap();
-        writeln!(config, "controller.quorum.voters=1@localhost:9093").unwrap();
-        drop(config);
-
-        let cluster_id = r#"id-with-"quotes"-and\backslash"#;
-        storage(StorageAction::Format {
+        fs::write(
+            &config_path,
+            format!(
+                "process.roles=broker\nnode.id=1\nlog.dirs={}\n",
+                log_dir.display()
+            ),
+        )
+        .unwrap();
+        let error = storage(StorageAction::Format {
             config: config_path,
-            cluster_id: cluster_id.into(),
+            cluster_id: "test".into(),
             ignore_formatted: false,
-            release_version: Some(r#"3.7-"IV0""#.into()),
-            feature: vec![r#"feat:"a""#.into(), "plain".into()],
-            standalone: true,
+            release_version: Some("3.7-\"IV0\"".into()),
+            feature: vec![],
+            standalone: false,
             no_initial_controllers: false,
-            initial_controllers: Some(r#"1@host:9093:"x""#.into()),
+            initial_controllers: None,
             add_scram: vec![],
         })
-        .expect("format with special chars");
-
-        let body = fs::read_to_string(log_dir.join(NATIVE_BOOTSTRAP_RESIDUAL)).expect("residual");
-        let parsed: serde_json::Value =
-            serde_json::from_str(&body).expect("special-char residual must parse as JSON");
-        assert_eq!(parsed["cluster.id"].as_str(), Some(cluster_id));
-        assert_eq!(parsed["release.version"].as_str(), Some(r#"3.7-"IV0""#));
-        assert_eq!(
-            parsed["features"].as_array().map(|items| items
-                .iter()
-                .filter_map(serde_json::Value::as_str)
-                .collect::<Vec<_>>()),
-            Some(vec![r#"feat:"a""#, "plain"])
-        );
-        assert_eq!(
-            parsed["initial.controllers"].as_str(),
-            Some(r#"1@host:9093:"x""#)
-        );
-        assert_eq!(parsed["standalone"], serde_json::json!(true));
+        .expect_err("invalid release");
+        assert!(error.to_string().contains("release-version"));
+        assert!(!log_dir.join(META_PROPERTIES).exists());
     }
 
     #[test]
