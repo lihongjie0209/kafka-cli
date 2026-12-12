@@ -201,5 +201,53 @@ case as concurrent full NativeClient isolation. Existing same small prototype
 strict1.96 lib/tests (including probe) passes; Python AST/rustfmt/diff checks pass.
 No product/Cargo/vendor edit was needed.
 
-Next finite checks after this phase: slow KDC/cancellation budget and source-backed renewable-cache API
-assessment. No Cartesian/version expansion or permanent exclusion of renewal.
+## Actual same-process NativeClient lifecycle: passed
+
+This separate case closes the SDK-layer gap above. Offline compiled the ordinary
+root test target with native-gssapi/Rust1.88, source
+`1fbfc2f11f425967b055a6f6dd88e1ec7e553c1b`. Controller independently froze
+`/tmp/kafka-gss-sdk-1fbfc2f-frozen`, SHA256
+`dd962c0f43fc1543748710801acce59838f16decd4e615c44ffebb6fc8508319`.
+It is a real test ELF linked to kafka_cli/rdkafka, not the standalone prototype.
+The same root-library acceptance driver was also copied/verified separately as
+`/tmp/kafka-gss-root-probe-1fbfc2f-frozen`, SHA256
+`2a4aacc62edca088f2f21e5e32f1a565a7534b7e8e05aaba81c2b5d79d396545`;
+future FILE/generation reruns use that actual-root driver, not old prototype bins.
+
+```
+python3 tests/fixtures/verify_gssapi_native.py \
+  --binary /tmp/kafka-native-gssapi-ee9b343-fixed-frozen \
+  --kafka-home /root/code/kafka-cli/.kafka/kafka_2.13-4.4.0 \
+  --mit-prefix /root/code/kafka-cli-offline/target/evidence/gss-test-tools \
+  --sdk-probe /tmp/kafka-gss-sdk-1fbfc2f-frozen --sdk-lifecycle-only
+```
+
+Private evidence `/tmp/kafka-native-gssapi-vb5l_hyw`, summary=passed,
+phase=SDK-client-lifecycle, failures=[], sdk_pid=1925134; summary SHA256
+`13f3f629c37878cf843bb7b815d37c74ae345349ed4cbf476206e5ec9c3ddadc`.
+The fixture requires the actual ignored test's success marker, so a feature-off
+zero-test executable cannot count as passed.
+
+The test constructs two real Native AdminClient objects via public
+kafka_cli::config::client_config and concurrently calls DescribeConfigs. Alice
+reads cleanup.policy; bob must return exactly the per-resource
+TopicAuthorizationFailed variant, not an arbitrary top-level/network failure.
+After Alice is dropped, alice_config.clone creates a fresh NativeClient; Alice
+again succeeds while the still-live Bob client again gets the same authorization
+rejection. All clients/configs/runtime are dropped before the final stage marker.
+The six stage records belong to the same actual PID. No token or handle is logged.
+
+The broker has no earlier Bob RPC in this exclusive phase. Additionally Python
+snapshots authorizer-file offsets before launching the Rust test and checks only
+new bytes appended during that execution: two real User:bob DESCRIBE_CONFIGS
+denials were observed. Earlier Java/native denial logs cannot satisfy this case.
+The Rust test only reads fixture env for endpoint/config paths/stage file; it
+does not read credential-selector env or mutate process env. Realm profile is
+the existing private child KRB5_CONFIG as documented above.
+
+Owned broker143/KDC0 after TERM, no forced kill. The CLI0589cd2f is used for owned
+broker readiness/setup; SDK identity/lifetime assertions come from the separately
+frozen actual-root test ELF, without treating the two artifacts as one source tree.
+
+Next finite checks: slow KDC/cancellation budget and opt-in renewable-cache native
+implementation/real API acceptance. No Cartesian/version expansion.

@@ -283,6 +283,7 @@ sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required useKeyTab
             run("bob-sdk-topic-visibility", java("org.apache.kafka.tools.AclCommand", "--bootstrap-server", f"127.0.0.1:{plain}",
                                                "--add", "--allow-principal", "User:bob", "--operation", "Describe", "--topic", "gss-owned-topic"))
             stages = root / "sdk-stages.jsonl"
+            audit_start = {file: file.stat().st_size for file in (root / "logs").glob("*authoriz*")}
             output = run("sdk-client-lifecycle", [args.sdk_probe.resolve(), "--exact", "native::native_clients_preserve_credential_isolation",
                                                  "--ignored", "--nocapture", "--test-threads=1"], extra_env={
                 "KAFKA_GSS_SDK_BOOTSTRAP": f"localhost:{sasl}",
@@ -297,7 +298,9 @@ sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required useKeyTab
                 "pair-initial-begin", "pair-initial-end", "alice-dropped", "pair-fresh-begin", "pair-fresh-end", "all-clients-dropped"
             ]:
                 raise AssertionError("SDK test lacks same-process complete ownership stages")
-            audit = "\n".join(file.read_text(errors="replace") for file in (root / "logs").glob("*authoriz*"))
+            # Read only entries appended during THIS single-PID test execution.
+            # No earlier Java/native denial can satisfy the SDK lifecycle case.
+            audit = "\n".join(file.read_bytes()[audit_start.get(file, 0):].decode(errors="replace") for file in (root / "logs").glob("*authoriz*"))
             if audit.count("Principal = User:bob is Denied operation = DESCRIBE_CONFIGS") < 2:
                 raise AssertionError("exclusive SDK phase lacks two actual bob authorization denials")
             summary.update(status="passed", login_verified=True, phase="SDK-client-lifecycle", sdk_pid=records[0]["pid"])
