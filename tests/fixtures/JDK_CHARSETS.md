@@ -254,3 +254,36 @@ This completes the finite JDK 21 builtin decoder implementation and artifact
 validation. The evidence remains bounded to the recorded JDK/platform/corpus;
 Windows autodetect selection and arbitrary other JDK releases are unverified,
 and third-party JVM CharsetProvider execution remains outside the native model.
+
+## Actual broker and production binary samples
+
+`verify_jdk_charsets_live.py` starts official Kafka 4.4.0 using a Rust-formatted
+4.4-IV2 directory, sends exact arbitrary bytes with the official ByteArray
+producer, and compares the Rust executable against official ConsoleConsumer
+stdout. All **14 representative records** matched byte-for-byte: IBM/EBCDIC
+and `+euro` alias, UTF32/BOM/surrogate, UTF16 BOM, CESU8, GB18030, EUC-TW,
+EBCDIC shifts, CN error/output continuation, ISCII and both Japanese autodetect
+choices. This is representative broker coverage, not all 173 charsets live.
+
+The native consumer runs with empty PATH and without JAVA_HOME, CLASSPATH or
+Kafka-home environment variables. Its only executable is the newly built
+Rust CLI; Java is used solely for the broker, producer and independent oracle.
+Tested native binary SHA-256:
+`16d73e50a7091284a581a9d1cada16f772831ef936ba7870f93ed9abeb8cec4d`.
+
+Three actual negative cases (`replacement`, `x-user-defined`, trailing-space
+UTF8 label) preserve an explicit difference: the official DefaultMessageFormatter
+catches deserializer initialization failure, logs an error, writes raw record
+bytes and exits 0. Native configuration rejects it before output, exits nonzero
+and does not panic. The fixture strongly asserts both behaviors; it does not
+count Java's raw fallback as successful decoding. The underlying official
+StringDeserializer name oracle independently rejects those labels too.
+
+```sh
+python3 -B tests/fixtures/verify_jdk_charsets_live.py \
+  --binary TARGET/debug/kafka --kafka-home KAFKA_4_4_HOME --keep
+```
+
+The local fixture exited 0, with cleanup reporting broker exited and no forced
+kill. It preserves a path-free JSON result plus command outputs when requested.
+This live fixture has not been wired into or claimed as a completed remote CI run.
