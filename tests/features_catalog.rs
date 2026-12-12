@@ -1,4 +1,4 @@
-//! Frozen FeatureCommand oracle data; the executable needs no external runtime.
+//! Frozen `FeatureCommand` oracle data; the executable needs no external runtime.
 use serde_json::Value;
 use std::process::Command;
 
