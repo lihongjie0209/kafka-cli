@@ -157,6 +157,39 @@ impl Value {
     pub fn blocks(&self, output: &mut Vec<u8>) -> Result<()> {
         self.blocks_bounded(output, &mut 100_000, 0)
     }
+    pub fn annotation_classes(&self) -> Result<Vec<String>> {
+        let mut classes = Vec::new();
+        self.annotation_classes_bounded(&mut classes, &mut 100_000, 0)?;
+        Ok(classes)
+    }
+    fn annotation_classes_bounded(
+        &self,
+        classes: &mut Vec<String>,
+        remaining: &mut usize,
+        depth: usize,
+    ) -> Result<()> {
+        if *remaining == 0 || depth > 128 {
+            return Err(invalid("factory graph limit"));
+        }
+        *remaining -= 1;
+        if let Self::Object {
+            fields,
+            annotations,
+            ..
+        } = self
+        {
+            for value in fields.values() {
+                value.annotation_classes_bounded(classes, remaining, depth + 1)?;
+            }
+            for value in annotations {
+                if let Self::Object { class, .. } = value.as_ref() {
+                    classes.push(class.clone());
+                }
+                value.annotation_classes_bounded(classes, remaining, depth + 1)?;
+            }
+        }
+        Ok(())
+    }
     fn blocks_bounded(
         &self,
         output: &mut Vec<u8>,

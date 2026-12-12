@@ -1,10 +1,6 @@
 //! Native JRMP/JMX one-shot scalar attribute queries.
 
-use std::{
-    io::Write,
-    net::{TcpStream, ToSocketAddrs},
-    time::Duration,
-};
+use std::{io::Write, path::PathBuf, time::Duration};
 
 use serde::Serialize;
 
@@ -15,8 +11,10 @@ use crate::{
 
 #[path = "jmx_serial.rs"]
 mod serial;
+#[path = "jmx_transport.rs"]
+mod transport;
 
-/// Native JMX arguments. This initial transport supports plain JRMP exact queries.
+/// Native JMX arguments for standard plaintext/TLS JRMP queries.
 #[derive(Clone, clap::Args)]
 pub struct Args {
     /// RMI registry JMX service URL.
@@ -40,9 +38,12 @@ pub struct Args {
     /// Username=password for standard JMX password authentication.
     #[arg(long)]
     pub jmx_auth_prop: Option<String>,
-    /// TLS transport requested; this initial JRMP implementation supports plaintext only.
+    /// Use TLS for the RMI registry (remote stubs select their own standard socket type).
     #[arg(long, default_value = "false", num_args = 0..=1, default_missing_value = "true")]
     pub jmx_ssl_enable: bool,
+    /// Native SSL properties, including CA/truststore and optional client identity.
+    #[arg(long)]
+    pub jmx_config: Option<PathBuf>,
     /// Timeout for each transport operation, milliseconds.
     #[arg(long, default_value = "10000")]
     pub request_timeout_ms: u64,
@@ -69,6 +70,7 @@ struct Remote {
     host: String,
     port: u16,
     object_id: [u8; 22],
+    tls: bool,
 }
 
 fn registry(url: &str) -> Result<(Remote, String)> {
@@ -106,30 +108,14 @@ fn registry(url: &str) -> Result<(Remote, String)> {
             },
             port,
             object_id: [0; 22],
+            tls: false,
         },
         name.into(),
     ))
 }
 
-fn connect(remote: &Remote, timeout: Duration) -> Result<TcpStream> {
-    let mut failure = None;
-    for address in (remote.host.as_str(), remote.port).to_socket_addrs()? {
-        match TcpStream::connect_timeout(&address, timeout) {
-            Ok(socket) => {
-                socket.set_read_timeout(Some(timeout))?;
-                socket.set_write_timeout(Some(timeout))?;
-                return Ok(socket);
-            }
-            Err(error) => failure = Some(error),
-        }
-    }
-    Err(failure.map_or_else(
-        || Error::Usage("JMX host resolved to no addresses".into()),
-        Error::Io,
-    ))
-}
-
 fn invoke(
+    transport: &transport::Transport,
     remote: &Remote,
     operation: i32,
     hash: i64,
@@ -137,7 +123,7 @@ fn invoke(
     timeout: Duration,
     void: bool,
 ) -> Result<std::rc::Rc<serial::Value>> {
-    let mut socket = connect(remote, timeout)?;
+    let mut socket = transport.connect(&remote.host, remote.port, timeout, remote.tls)?;
     // JRMP v2 SingleOpProtocol; each request owns and closes its socket.
     let mut request = b"JRMI\0\x02\x4c\x50\xac\xed\0\x05\x77\x22".to_vec();
     request.extend_from_slice(&remote.object_id);
@@ -195,9 +181,27 @@ fn remote(value: &serial::Value) -> Result<Remote> {
             .try_into()
             .map_err(|_| serial::invalid("reference UTF length"))?,
     ));
-    if take(length)? != b"UnicastRef" {
-        return Err(Error::Unsupported("JMX stub uses a custom/TLS remote reference; native plaintext UnicastRef is currently supported".into()));
-    }
+    let kind = take(length)?;
+    let tls = match kind {
+        b"UnicastRef" => false,
+        b"UnicastRef2" => match take(1)?[0] {
+            0 => false,
+            1 => {
+                let factories = value.annotation_classes()?;
+                if factories.len() != 1 || factories[0] != "javax.rmi.ssl.SslRMIClientSocketFactory"
+                {
+                    return Err(Error::Unsupported("custom Java RMI socket factory execution is not supported; the standard SslRMIClientSocketFactory is supported natively".into()));
+                }
+                true
+            }
+            _ => return Err(serial::invalid("remote endpoint format")),
+        },
+        _ => {
+            return Err(Error::Unsupported(
+                "custom Java RMI remote reference".into(),
+            ));
+        }
+    };
     let length = usize::from(u16::from_be_bytes(
         take(2)?
             .try_into()
@@ -226,6 +230,7 @@ fn remote(value: &serial::Value) -> Result<Remote> {
         host,
         port,
         object_id,
+        tls,
     })
 }
 
@@ -289,11 +294,6 @@ fn query_arguments(names: &[String], attributes: &[&str]) -> Result<Vec<Query>> 
 }
 
 fn selection(args: &Args) -> Result<Vec<Query>> {
-    if args.jmx_ssl_enable {
-        return Err(Error::Unsupported(
-            "TLS JMX transport is not implemented by this initial native JRMP client".into(),
-        ));
-    }
     if !args.one_time && args.reporting_interval != -1 {
         return Err(Error::Unsupported("native JRMP currently requires --one-time or --reporting-interval -1; continuous polling needs DGC lease renewal".into()));
     }
@@ -324,14 +324,24 @@ fn selection(args: &Args) -> Result<Vec<Query>> {
 
 /// Execute exact one-shot `MBean` attribute queries over native JRMP.
 pub fn execute(args: &Args, format: OutputFormat) -> Result<()> {
+    // TLS owns a runtime on this bounded worker thread; CLI execution may already
+    // be inside Tokio, so nesting block_on on the caller would panic.
+    std::thread::scope(|scope| scope.spawn(|| execute_inner(args, format)).join())
+        .map_err(|_| std::io::Error::other("native JMX worker panicked"))?
+}
+
+fn execute_inner(args: &Args, format: OutputFormat) -> Result<()> {
     let queries = selection(args)?;
     let timeout = Duration::from_millis(args.request_timeout_ms);
+    let transport = transport::build(args.jmx_config.as_deref())?;
     let auth = zeroize::Zeroizing::new(credentials(args.jmx_auth_prop.as_deref())?);
-    let (registry, binding) = registry(&args.jmx_url)?;
+    let (mut registry, binding) = registry(&args.jmx_url)?;
+    registry.tls = args.jmx_ssl_enable;
     let mut lookup = Vec::new();
     serial::string(&mut lookup, &binding)?;
     let server = remote(
         invoke(
+            &transport,
             &registry,
             2,
             4_905_912_898_345_647_071,
@@ -343,6 +353,7 @@ pub fn execute(args: &Args, format: OutputFormat) -> Result<()> {
     )?;
     let connection = remote(
         invoke(
+            &transport,
             &server,
             -1,
             -1_089_742_558_549_201_240,
@@ -352,41 +363,26 @@ pub fn execute(args: &Args, format: OutputFormat) -> Result<()> {
         )?
         .as_ref(),
     )?;
-    let mut rows = Vec::new();
-    let mut errors = Vec::new();
-    for query in queries {
-        let result = invoke(
+    let (rows, mut errors, tls_failed) = read_queries(&transport, &connection, queries, timeout);
+    let close = if tls_failed {
+        Err(Error::Usage(
+            "session close unverified after TLS verification failure; no reconnect attempted"
+                .into(),
+        ))
+    } else {
+        invoke(
+            &transport,
             &connection,
             -1,
-            -1_089_783_104_982_388_203,
-            &query.request,
+            -4_742_752_445_160_157_748,
+            &[],
             timeout,
-            false,
+            true,
         )
-        .and_then(|value| value.json());
-        let (value, error) = match result {
-            Ok(value) => (value, None),
-            Err(error) => {
-                let message = error.to_string();
-                errors.push(message.clone());
-                (serde_json::Value::Null, Some(message))
-            }
-        };
-        rows.push(Row {
-            object_name: query.object_name,
-            attribute: query.attribute,
-            value,
-            error,
-        });
-    }
-    if let Err(error) = invoke(
-        &connection,
-        -1,
-        -4_742_752_445_160_157_748,
-        &[],
-        timeout,
-        true,
-    ) {
+        .map(|_| ())
+    };
+    let total = rows.len() + usize::from(close.is_err());
+    if let Err(error) = close {
         errors.push(format!("JMX session close failed: {error}"));
     }
     output::write_value_with_errors(format, "jmx", &rows, &errors, |rows| {
@@ -407,9 +403,54 @@ pub fn execute(args: &Args, format: OutputFormat) -> Result<()> {
     } else {
         Err(Error::Partial {
             failed: errors.len(),
-            total: rows.len(),
+            total,
         })
     }
+}
+
+fn read_queries(
+    transport: &transport::Transport,
+    connection: &Remote,
+    queries: Vec<Query>,
+    timeout: Duration,
+) -> (Vec<Row>, Vec<String>, bool) {
+    let mut rows = Vec::new();
+    let mut errors = Vec::new();
+    let mut tls_failed = false;
+    for query in queries {
+        let result = if tls_failed {
+            Err(Error::Usage(
+                "attribute not attempted after TLS verification failure".into(),
+            ))
+        } else {
+            invoke(
+                transport,
+                connection,
+                -1,
+                -1_089_783_104_982_388_203,
+                &query.request,
+                timeout,
+                false,
+            )
+            .and_then(|value| value.json())
+        };
+        let (value, error) = match result {
+            Ok(value) => (value, None),
+            Err(error) => {
+                tls_failed |= matches!(&error, Error::Krafka(krafka::KrafkaError::Auth { .. }));
+                let message = error.to_string();
+                errors.push(message.clone());
+                (serde_json::Value::Null, Some(message))
+            }
+        };
+        rows.push(Row {
+            object_name: query.object_name,
+            attribute: query.attribute,
+            value,
+            error,
+        });
+    }
+    (rows, errors, tls_failed)
 }
 
 #[cfg(test)]
