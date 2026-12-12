@@ -98,6 +98,13 @@ pub fn read(data: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
         {
             return Err(invalid("local header mismatch"));
         }
+        if flags & 8 == 0
+            && (u32le(data, local + 14)? != crc
+                || u32le(data, local + 18)? as usize != packed
+                || u32le(data, local + 22)? as usize != length)
+        {
+            return Err(invalid("local size or CRC metadata mismatch"));
+        }
         let local_name_length = usize::from(u16le(data, local + 26)?);
         if bytes(data, local + 30, local_name_length)? != name.as_bytes() {
             return Err(invalid("entry name mismatch"));
