@@ -644,7 +644,8 @@ mod tests {
             .unwrap();
         let private = openssl::pkey::PKey::private_key_from_pkcs8(&key).unwrap();
         let cert = openssl::x509::X509::from_der(&chain[0]).unwrap();
-        for (name, password) in [("empty", ""), ("unicode", "密碼"), ("surrogate", "密碼🔑")] {
+        for (name, password) in [("empty", ""), ("unicode", "密碼"), ("surrogate", "密碼🔑")]
+        {
             let mut builder = openssl::pkcs12::Pkcs12::builder();
             builder.name("native-client").pkey(&private).cert(&cert);
             let der = Zeroizing::new(builder.build2(password).unwrap().to_der().unwrap());
@@ -658,8 +659,11 @@ mod tests {
             if let Some(path) = std::env::var_os("NATIVE_STORE_ORACLE_EXPORT_DIR") {
                 let root = std::path::PathBuf::from(path);
                 std::fs::create_dir_all(&root).unwrap();
-                std::fs::write(root.join(format!("pkcs12-native-{name}.b64")),
-                    base64::engine::general_purpose::STANDARD.encode(&der)+"\n").unwrap();
+                std::fs::write(
+                    root.join(format!("pkcs12-native-{name}.b64")),
+                    base64::engine::general_purpose::STANDARD.encode(&der) + "\n",
+                )
+                .unwrap();
             }
         }
     }
