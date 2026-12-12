@@ -1,5 +1,8 @@
 //! Actual librdkafka snapshots, deliberately separate from Java sensor names.
-use std::sync::{Arc, Mutex};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+};
 
 use rdkafka::{client::ClientContext, consumer::ConsumerContext, statistics::Statistics};
 
@@ -51,6 +54,16 @@ impl NativePerfMetrics {
             "native-librdkafka.producer-queue-bytes:client-id={client_id}: {}",
             stats.msg_size
         );
+        // Keep native names and units: broker RTT, queue, rebalance, partition
+        // lag and histogram fields are not equivalent to Java sensor names.
+        match serde_json::to_value(stats) {
+            Ok(value) => {
+                for (path, number) in numeric_snapshot(&value) {
+                    println!("native-librdkafka.raw{path}:client-id={client_id}: {number}");
+                }
+            }
+            Err(error) => eprintln!("Native librdkafka raw statistics unavailable: {error}"),
+        }
         drop(snapshot);
     }
 }
@@ -61,3 +74,56 @@ impl ClientContext for NativePerfMetrics {
     }
 }
 impl ConsumerContext for NativePerfMetrics {}
+
+fn numeric_snapshot(value: &serde_json::Value) -> BTreeMap<String, serde_json::Number> {
+    fn visit(
+        value: &serde_json::Value,
+        path: &str,
+        rows: &mut BTreeMap<String, serde_json::Number>,
+    ) {
+        match value {
+            serde_json::Value::Number(number) => {
+                rows.insert(path.to_owned(), number.clone());
+            }
+            serde_json::Value::Object(entries) => {
+                for (key, child) in entries {
+                    // RFC6901 escaping retains broker/topic keys unambiguously.
+                    let key = key.replace('~', "~0").replace('/', "~1");
+                    visit(child, &format!("{path}/{key}"), rows);
+                }
+            }
+            serde_json::Value::Array(entries) => {
+                for (index, child) in entries.iter().enumerate() {
+                    visit(child, &format!("{path}/{index}"), rows);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut rows = BTreeMap::new();
+    visit(value, "", &mut rows);
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raw_snapshot_should_preserve_unsigned_range_and_escape_paths() {
+        let value = serde_json::json!({"brokers": {"a/b~c": {"bytes": u64::MAX}}, "missing": null, "state": "UP"});
+        let rows = numeric_snapshot(&value);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows["/brokers/a~1b~0c/bytes"].as_u64(), Some(u64::MAX));
+    }
+
+    #[test]
+    fn raw_snapshot_should_include_nested_histogram_values_in_stable_order() {
+        let value = serde_json::json!({"z": [5, {"p99": 2.5}], "a": -1});
+        let rows = numeric_snapshot(&value);
+        assert_eq!(
+            rows.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["/a", "/z/0", "/z/1/p99"]
+        );
+    }
+}

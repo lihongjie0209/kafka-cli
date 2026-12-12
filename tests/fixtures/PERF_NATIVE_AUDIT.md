@@ -101,3 +101,25 @@ The original consumer's `bytes-consumed-total` was 7,806 for the corresponding
 200-record Java topic, whereas the native `rxmsg_bytes` was 6,400. Keeping their
 different names is necessary even when record counts agree.
 `cleanup.json` confirmed `passed=true` and `broker_exited=true`.
+
+## Complete numeric native snapshots
+
+The follow-up exports every numeric field available in the SDK `Statistics`
+snapshot under `native-librdkafka.raw/…`. Suffixes are RFC6901 JSON pointers:
+broker/topic keys escape `~` as `~0` and `/` as `~1`. Paths are sorted and retain
+signed integers, full-range unsigned integers and floating-point values.
+Nulls, strings and absent snapshots do not become fabricated zero metrics.
+Existing named summaries remain unchanged. Raw units and semantics are exactly
+the native SDK's, not Java sensor equivalents or rates calculated by this CLI.
+
+This includes native broker request/RTT/queue histograms, partition offsets/lag,
+consumer-group rebalance and producer idempotence fields when present in a real
+callback. It cannot expose fields the SDK does not publish or create JVM sensors.
+
+The real follow-up run retained `kafka-perf-native-l6wmce5g` and
+`kafka-native-raw-metrics-real.log`: producer 208 / consumer 314 numeric fields,
+200 actual messages each. Assertions compare raw `/tx` to the named request
+counter and require real broker, partition and consumer-group numeric paths.
+The two focused unit tests cover path escaping, `u64::MAX`, nested values and
+deterministic ordering. Field counts vary by client/broker state and are not a
+fixed output contract.

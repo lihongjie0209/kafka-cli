@@ -56,6 +56,13 @@ def main(args):
             assert metrics["requests-sent-total"]>0 and metrics["wire-bytes-received-total"]>0,metrics
             assert 0<metrics[f"messages-{direction}-total"]<=200,metrics
             assert metrics["snapshot-time-seconds"]>0,metrics
+            raw={line.split(":client-id=",1)[0].removeprefix("native-librdkafka.raw"):line.rsplit(": ",1)[1]
+                 for line in text.splitlines() if line.startswith("native-librdkafka.raw/")}
+            assert int(raw["/tx"])==metrics["requests-sent-total"],raw
+            assert any(path.startswith("/brokers/") and path.endswith("/tx") for path in raw),raw
+            assert any(path.startswith("/topics/") and "/partitions/" in path for path in raw),raw
+            if label=="consumer": assert "/cgrp/rebalance_cnt" in raw,raw
+            metrics["raw-numeric-field-count"]=len(raw)
             snapshots[label]=metrics
         original_producer=run("official-producer",java("org.apache.kafka.tools.ProducerPerformance","--topic","perf-java-proof","--num-records","200","--record-size","32","--throughput","100","--print-metrics","--command-property",f"bootstrap.servers={endpoint}"))
         assert "200 records sent" in original_producer,original_producer
