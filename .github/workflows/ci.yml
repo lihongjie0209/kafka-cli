@@ -209,6 +209,10 @@ jobs:
         run: python3 tests/fixtures/verify_storage_mapping.py --kafka-home .kafka/kafka_2.13-4.3.1 --binary target/debug/kafka
       - name: Verify multi-controller initialization and joining
         run: python3 tests/fixtures/verify_storage_quorum.py --kafka-home .kafka/kafka_2.13-4.3.1 --binary target/debug/kafka
+      - name: Verify replica offset and checksum fault behavior
+        env:
+          KAFKA_REPLICA_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.3.1
+        run: cargo test --locked --features bundled --test kafka_replica_faults_integration -- --ignored --nocapture
 
   kafka-controller-integration:
     runs-on: ubuntu-latest
