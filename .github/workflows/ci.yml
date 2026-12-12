@@ -213,6 +213,12 @@ jobs:
         env:
           KAFKA_REPLICA_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.3.1
         run: cargo test --locked --features bundled --test kafka_replica_faults_integration -- --ignored --nocapture
+      - name: Compare performance date formatting with Java
+        run: cargo test --locked --features bundled --test perf_date_java_integration -- --ignored --nocapture
+      - name: Verify native performance metrics against real broker
+        env:
+          KAFKA_PERF_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.3.1
+        run: cargo test --locked --features bundled --test kafka_perf_native_integration -- --ignored --nocapture
 
   kafka-controller-integration:
     runs-on: ubuntu-latest
