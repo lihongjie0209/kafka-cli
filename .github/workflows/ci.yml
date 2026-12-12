@@ -231,7 +231,7 @@ jobs:
       - name: Verify replica offset and checksum fault behavior
         env:
           KAFKA_REPLICA_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.3.1
-        run: cargo test --locked --features bundled --test kafka_replica_faults_integration -- --ignored --nocapture
+        run: cargo test --locked --features bundled --test kafka_replica_faults_integration -- --ignored --nocapture --test-threads=1
       - name: Compare performance date formatting with Java
         run: cargo test --locked --features bundled --test perf_date_java_integration -- --ignored --nocapture
       - name: Verify native performance metrics against real broker
@@ -277,6 +277,19 @@ jobs:
         env:
           KAFKA_FEATURES_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.3.1
         run: cargo test --locked --features bundled --test kafka_features_integration -- --ignored --nocapture
+      - name: Retain bounded replica oracle failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: replica-failure-${{ github.run_id }}
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            /tmp/kafka-replica-faults-*/*.log
+            /tmp/kafka-replica-faults-*/proxy-evidence.json
+            /tmp/kafka-replica-faults-*/cleanup.json
+            /tmp/kafka-replica-faults-*/*threads*.txt
+            /tmp/kafka-replica-faults-*/failure*.json
 
   kafka-44-native-integration:
     runs-on: ubuntu-24.04
