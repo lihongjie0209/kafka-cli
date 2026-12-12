@@ -178,7 +178,8 @@ async fn admin(plan: &Plan, properties: &Properties) -> Result<AdminClient> {
         .client_id("kafka-cli-connect-internal-topics")
         .connect_timeout(plan.request_timeout.min(Duration::from_secs(10)))
         .request_timeout(plan.request_timeout);
-    if let Some(auth) = config::protocol_auth(&properties.0)? {
+    let auth = config::protocol_auth(&properties.0)?;
+    if let Some(auth) = auth {
         builder = builder.auth(auth);
     }
     Ok(builder.build().await?)
@@ -228,6 +229,7 @@ async fn create(
                 request.encode_versioned(version, buffer)
             })
             .await?;
+        drop(connection);
         let response = CreateTopicsResponse::decode_versioned(version, &mut bytes)?;
         let result = response
             .topics
@@ -300,6 +302,7 @@ pub async fn execute(args: &Args) -> Result<()> {
     )
     .await;
     client.close().await;
+    drop(client);
     result.map_err(|_| Error::Config("timed out creating Connect internal topics".into()))?
 }
 
