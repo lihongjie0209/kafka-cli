@@ -38,7 +38,7 @@ PY
 test -x "$package/kafka"
 sh "$package/install-aliases.sh" "$package/kafka"
 aliases=("$package"/kafka-*.sh "$package"/connect-*.sh)
-test "${#aliases[@]}" -eq 35
+test "${#aliases[@]}" -eq 36
 run_binary() {
     if [[ -n "$runner" ]]; then
         "$runner" "$@"

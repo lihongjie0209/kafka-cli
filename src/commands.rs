@@ -106,6 +106,9 @@ fn write_mutation_rows(format: OutputFormat, command: &str, rows: &[MutationRow]
     reason = "top-level dispatch explicitly routes every Kafka command family"
 )]
 pub async fn execute(cli: Cli) -> Result<()> {
+    if let Command::MetadataShell(args) = &cli.command {
+        return crate::metadata_shell::execute(args);
+    }
     if let Command::ConnectPluginPath(args) = &cli.command {
         return crate::connect_plugin_path::execute(args, cli.output);
     }
@@ -544,6 +547,7 @@ pub async fn execute(cli: Cli) -> Result<()> {
         // Handled earlier without a broker bootstrap.
         Command::DumpLog(_)
         | Command::Storage(_)
+        | Command::MetadataShell(_)
         | Command::ConnectInternalTopics(_)
         | Command::ConnectPluginPath(_) => {
             unreachable!("independently dispatched commands")
@@ -3716,7 +3720,7 @@ fn parse_line_headers(
                     nullable_field(Some(value), options.null_marker.as_deref()),
                 ))
             } else if options.ignore_error {
-                Ok((pair.to_owned(), None))
+                Ok((pair, None))
             } else {
                 Err(Error::Usage(format!(
                     "no header key separator found in pair '{pair}'"
@@ -3758,34 +3762,16 @@ async fn consume(
         .timeout_ms
         .filter(|timeout| *timeout != u64::MAX)
         .map(Duration::from_millis);
-    let mut subscription = args
-        .include
-        .as_deref()
-        .map(|pattern| crate::java_subscription::JavaSubscription::new(pattern, &config))
-        .transpose()?;
-    if let Some(partition) = args.partition {
-        let topic = args
-            .topic
-            .as_deref()
-            .ok_or_else(|| Error::Usage("--topic is required with --partition".into()))?;
-        let mut assignment = TopicPartitionList::new();
-        assignment.add_partition_offset(topic, partition, manual_offset.unwrap_or(Offset::End))?;
-        consumer.assign(&assignment)?;
-    } else if let Some(subscription) = &mut subscription {
-        if should_consume_more(args.max_messages, 0) && receive_budget != Some(Duration::ZERO) {
-            subscription.refresh(
-                &consumer,
-                receive_budget.map_or(timeout, |budget| budget.min(timeout)),
-                true,
-            )?;
-        }
-    } else {
-        let topic = args
-            .topic
-            .as_deref()
-            .ok_or_else(|| Error::Usage("consume requires --topic or --include".into()))?;
-        consumer.subscribe(&[topic])?;
-    }
+    let mut subscription = configure_console_subscription(
+        &consumer,
+        &config,
+        &args,
+        manual_offset,
+        timeout,
+        receive_started,
+        receive_budget,
+    )
+    .await?;
 
     // An idle timeout is success only after a real broker connection has been
     // confirmed. librdkafka may suppress/delay bootstrap probe errors, so a
@@ -3839,32 +3825,96 @@ async fn consume(
                     }
                     Err(error) => return Err(Error::Kafka(error)),
                 };
-                if args.json {
-                    let record = ConsumedRecord {
-                        topic: message.topic(),
-                        partition: message.partition(),
-                        offset: message.offset(),
-                        timestamp: message.timestamp().to_millis(),
-                        key: message.key().map(|key| String::from_utf8_lossy(key).into_owned()),
-                        value: message.payload().map(|value| String::from_utf8_lossy(value).into_owned()),
-                        headers: collect_headers(message.headers()),
-                    };
-                    output::write_json_line(&record)?;
-                } else {
-                    match write_formatted_message(&message, &formatter) {
-                        Ok(()) => {},
-                        Err(error) if args.skip_message_on_error => {
-                            eprintln!("error processing message, skipping this message: {error}");
-                        },
-                        Err(error) => return Err(error),
-                    }
-                }
+                write_console_record(&message, &args, &formatter)?;
                 received += 1;
                 receive_started = Instant::now();
             }
         }
     }
     Ok(())
+}
+
+async fn configure_console_subscription(
+    consumer: &StreamConsumer,
+    config: &rdkafka::ClientConfig,
+    args: &crate::cli::ConsumeArgs,
+    offset: Option<Offset>,
+    timeout: Duration,
+    started: Instant,
+    budget: Option<Duration>,
+) -> Result<Option<crate::java_subscription::JavaSubscription>> {
+    let mut subscription = args
+        .include
+        .as_deref()
+        .map(|pattern| crate::java_subscription::JavaSubscription::new(pattern, config))
+        .transpose()?;
+    if let Some(partition) = args.partition {
+        let topic = args
+            .topic
+            .as_deref()
+            .ok_or_else(|| Error::Usage("--topic is required with --partition".into()))?;
+        let mut assignment = TopicPartitionList::new();
+        assignment.add_partition_offset(topic, partition, offset.unwrap_or(Offset::End))?;
+        consumer.assign(&assignment)?;
+    } else if let Some(subscription) = &mut subscription {
+        if should_consume_more(args.max_messages, 0) && budget != Some(Duration::ZERO) {
+            let budget = budget.unwrap_or(timeout);
+            loop {
+                let remaining = budget.saturating_sub(started.elapsed());
+                match subscription.refresh(consumer, remaining.min(timeout), true) {
+                    Ok(()) => break,
+                    Err(Error::Kafka(error))
+                        if retryable_consumer_transport(&error) && !remaining.is_zero() =>
+                    {
+                        let remaining = budget.saturating_sub(started.elapsed());
+                        if remaining.is_zero() {
+                            return Err(Error::Kafka(error));
+                        }
+                        tokio::time::sleep(remaining.min(Duration::from_millis(25))).await;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+    } else {
+        let topic = args
+            .topic
+            .as_deref()
+            .ok_or_else(|| Error::Usage("consume requires --topic or --include".into()))?;
+        consumer.subscribe(&[topic])?;
+    }
+    Ok(subscription)
+}
+
+fn write_console_record(
+    message: &rdkafka::message::BorrowedMessage<'_>,
+    args: &crate::cli::ConsumeArgs,
+    formatter: &MessageFormatterOptions,
+) -> Result<()> {
+    if args.json {
+        let record = ConsumedRecord {
+            topic: message.topic(),
+            partition: message.partition(),
+            offset: message.offset(),
+            timestamp: message.timestamp().to_millis(),
+            key: message
+                .key()
+                .map(|key| String::from_utf8_lossy(key).into_owned()),
+            value: message
+                .payload()
+                .map(|value| String::from_utf8_lossy(value).into_owned()),
+            headers: collect_headers(message.headers()),
+        };
+        output::write_json_line(&record)
+    } else {
+        match write_formatted_message(message, formatter) {
+            Err(error) if args.skip_message_on_error => {
+                eprintln!("error processing message, skipping this message: {error}");
+                Ok(())
+            }
+            result => result,
+        }
+    }
 }
 
 async fn share_consume(
