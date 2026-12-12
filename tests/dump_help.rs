@@ -32,4 +32,9 @@ fn dump_help_describes_the_five_implemented_native_decoders() {
         );
     }
     assert!(!help.contains("not implemented natively"));
+    for field in ["key", "value"] {
+        assert!(help.contains(&format!(
+            "Built-in {field} decoder: `StringDecoder`, `IntegerDecoder`, `LongDecoder` or `DefaultDecoder`"
+        )));
+    }
 }

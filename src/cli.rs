@@ -1035,10 +1035,10 @@ pub struct DumpLogArgs {
     /// Skip record metadata lines when printing records.
     #[arg(long = "skip-record-metadata")]
     pub skip_record_metadata: bool,
-    /// Key decoder class; only `StringDecoder` is supported natively.
+    /// Built-in key decoder: `StringDecoder`, `IntegerDecoder`, `LongDecoder` or `DefaultDecoder`.
     #[arg(long = "key-decoder-class")]
     pub key_decoder_class: Option<String>,
-    /// Value decoder class; only `StringDecoder` is supported natively.
+    /// Built-in value decoder: `StringDecoder`, `IntegerDecoder`, `LongDecoder` or `DefaultDecoder`.
     #[arg(long = "value-decoder-class")]
     pub value_decoder_class: Option<String>,
     /// Decode `__consumer_offsets` records using the built-in native decoder.

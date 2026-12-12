@@ -14,6 +14,10 @@ use krafka::protocol::{Compression, LazyRecordBatch};
 mod legacy_log;
 #[path = "offline_decoder.rs"]
 mod offline_decoder;
+#[path = "dump_log_decoder.rs"]
+mod payload_decoder;
+
+use payload_decoder::PayloadDecoders;
 
 use crate::error::{Error, Result};
 
@@ -64,6 +68,8 @@ impl DumpLogOptions {
 /// Dump Kafka log, index, and time-index segment files.
 pub fn dump_log_segments(opts: &DumpLogOptions) -> Result<()> {
     validate_options(opts)?;
+    let decoders =
+        PayloadDecoders::new(opts.key_decoder.as_deref(), opts.value_decoder.as_deref())?;
     let mut index_mismatches: BTreeMap<String, BTreeMap<i64, i64>> = BTreeMap::new();
     let mut non_consecutive: BTreeMap<String, BTreeMap<i64, i64>> = BTreeMap::new();
     let stdout = std::io::stdout();
@@ -93,6 +99,7 @@ pub fn dump_log_segments(opts: &DumpLogOptions) -> Result<()> {
                 opts.is_deep_iteration(),
                 opts.skip_record_metadata,
                 opts.max_bytes,
+                decoders,
                 &mut non_consecutive,
                 &mut out,
             )?,
@@ -107,6 +114,7 @@ pub fn dump_log_segments(opts: &DumpLogOptions) -> Result<()> {
                         opts.is_deep_iteration(),
                         opts.skip_record_metadata,
                         opts.max_bytes,
+                        decoders,
                         &mut non_consecutive,
                         &mut out,
                     )?;
@@ -139,6 +147,7 @@ pub fn dump_log_segments(opts: &DumpLogOptions) -> Result<()> {
                 opts.is_deep_iteration(),
                 opts.skip_record_metadata,
                 opts.max_bytes,
+                decoders,
                 &mut non_consecutive,
                 &mut out,
             )?,
@@ -191,18 +200,7 @@ fn validate_options(opts: &DumpLogOptions) -> Result<()> {
             "select only one dedicated record decoder".into(),
         ));
     }
-    for (name, class) in [
-        ("key", opts.key_decoder.as_deref()),
-        ("value", opts.value_decoder.as_deref()),
-    ] {
-        if let Some(class) = class
-            && !is_string_decoder(class)
-        {
-            return Err(Error::Unsupported(format!(
-                "custom {name} decoder class '{class}' is not supported natively; only StringDecoder is available"
-            )));
-        }
-    }
+    PayloadDecoders::new(opts.key_decoder.as_deref(), opts.value_decoder.as_deref())?;
     Ok(())
 }
 
@@ -229,7 +227,6 @@ fn checked_offset(base: i64, delta: i64) -> Result<i64> {
 
 #[expect(
     clippy::too_many_arguments,
-    clippy::too_many_lines,
     reason = "legacy rendering follows the same dump options as v2"
 )]
 fn print_legacy_batch(
@@ -238,6 +235,7 @@ fn print_legacy_batch(
     deep: bool,
     print_contents: bool,
     skip_metadata: bool,
+    decoders: PayloadDecoders,
     path: &Path,
     last_offset: &mut i64,
     non_consecutive: &mut BTreeMap<String, BTreeMap<i64, i64>>,
@@ -325,14 +323,8 @@ fn print_legacy_batch(
                 if print_contents {
                     format!(
                         " key: {} payload: {}",
-                        record.key.as_ref().map_or_else(
-                            || "null".into(),
-                            |v| String::from_utf8_lossy(v).into_owned()
-                        ),
-                        record.value.as_ref().map_or_else(
-                            || "null".into(),
-                            |v| String::from_utf8_lossy(v).into_owned()
-                        )
+                        decoders.key.decode(record.key.as_deref())?,
+                        decoders.value.decode(record.value.as_deref())?
                     )
                 } else {
                     String::new()
@@ -342,14 +334,8 @@ fn print_legacy_batch(
             writeln!(
                 out,
                 "{RECORD_INDENT} key: {} payload: {}",
-                record.key.as_ref().map_or_else(
-                    || "null".into(),
-                    |v| String::from_utf8_lossy(v).into_owned()
-                ),
-                record.value.as_ref().map_or_else(
-                    || "null".into(),
-                    |v| String::from_utf8_lossy(v).into_owned()
-                )
+                decoders.key.decode(record.key.as_deref())?,
+                decoders.value.decode(record.value.as_deref())?
             )?;
         }
     }
@@ -490,19 +476,17 @@ fn dump_decoded_file(path: &Path, group: &str, max_bytes: i32, out: &mut impl Wr
     Ok(())
 }
 
-fn is_string_decoder(class: &str) -> bool {
-    class == "kafka.serializer.StringDecoder"
-        || class == "org.apache.kafka.common.serialization.StringDeserializer"
-        || class.ends_with(".StringDecoder")
-        || class.eq_ignore_ascii_case("string")
-}
-
+#[expect(
+    clippy::too_many_arguments,
+    reason = "dump options and output bookkeeping"
+)]
 fn dump_log_file(
     path: &Path,
     print_contents: bool,
     deep: bool,
     skip_record_metadata: bool,
     max_bytes: i32,
+    decoders: PayloadDecoders,
     non_consecutive: &mut BTreeMap<String, BTreeMap<i64, i64>>,
     out: &mut impl Write,
 ) -> Result<()> {
@@ -558,6 +542,7 @@ fn dump_log_file(
             deep,
             print_contents,
             skip_record_metadata,
+            decoders,
             path,
             &mut last_offset,
             non_consecutive,
@@ -601,6 +586,7 @@ fn decode_and_print_batch(
     deep: bool,
     print_contents: bool,
     skip_record_metadata: bool,
+    decoders: PayloadDecoders,
     path: &Path,
     last_offset: &mut i64,
     non_consecutive: &mut BTreeMap<String, BTreeMap<i64, i64>>,
@@ -613,6 +599,7 @@ fn decode_and_print_batch(
             deep,
             print_contents,
             skip_record_metadata,
+            decoders,
             path,
             last_offset,
             non_consecutive,
@@ -718,8 +705,8 @@ fn decode_and_print_batch(
             } else {
                 " ".into()
             };
-            let key = decode_string_field(record.key.as_ref());
-            let value = decode_string_field(record.value.as_ref());
+            let key = decoders.key.decode(record.key.as_deref())?;
+            let value = decoders.value.decode(record.value.as_deref())?;
             write!(out, "{prefix}key: {key} payload: {value}")?;
         }
         writeln!(out)?;
@@ -839,16 +826,6 @@ fn format_named_control(
             bytes.len()
         ),
     }
-}
-
-fn decode_string_field(bytes: Option<&Bytes>) -> String {
-    bytes.map_or_else(
-        || "null".into(),
-        |bytes| {
-            std::str::from_utf8(bytes)
-                .map_or_else(|_| format!("<{} binary bytes>", bytes.len()), str::to_owned)
-        },
-    )
 }
 
 #[expect(
@@ -1251,6 +1228,7 @@ mod tests {
             true,
             false,
             i32::MAX,
+            PayloadDecoders::default(),
             &mut non_consecutive,
             &mut out,
         )
@@ -1265,11 +1243,21 @@ mod tests {
 
     #[test]
     fn string_decoder_detection_should_accept_kafka_defaults() {
-        assert!(is_string_decoder(
-            "org.apache.kafka.common.serialization.StringDeserializer"
-        ));
-        assert!(is_string_decoder("kafka.serializer.StringDecoder"));
-        assert!(!is_string_decoder("com.example.CustomDecoder"));
+        assert!(
+            payload_decoder::NativeDecoder::parse(
+                Some("org.apache.kafka.common.serialization.StringDeserializer"),
+                "key"
+            )
+            .is_ok()
+        );
+        assert!(
+            payload_decoder::NativeDecoder::parse(Some("kafka.serializer.StringDecoder"), "key")
+                .is_ok()
+        );
+        assert!(
+            payload_decoder::NativeDecoder::parse(Some("com.example.CustomDecoder"), "key")
+                .is_err()
+        );
     }
 
     fn control_batch_bytes(type_id: i16, value: &[u8]) -> Vec<u8> {
@@ -1325,6 +1313,7 @@ mod tests {
             true,
             false,
             i32::MAX,
+            PayloadDecoders::default(),
             &mut non_consecutive,
             &mut out,
         )
@@ -1351,6 +1340,7 @@ mod tests {
             true,
             false,
             i32::MAX,
+            PayloadDecoders::default(),
             &mut non_consecutive,
             &mut out,
         )
