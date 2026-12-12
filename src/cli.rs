@@ -108,6 +108,7 @@ fn compatibility_command(executable: &str) -> Option<&'static str> {
         "kafka-delegation-tokens" => Some("delegation-tokens"),
         "kafka-jmx" => Some("jmx"),
         "kafka-server-stop" => Some("server-stop"),
+        "trogdor" => Some("trogdor"),
         "connect-internal-topics" => Some("connect-internal-topics"),
         "connect-plugin-path" => Some("connect-plugin-path"),
         _ => None,
@@ -219,7 +220,7 @@ fn rewrite_legacy_action(args: &mut Vec<OsString>, command: &str) {
         return;
     }
     match command {
-        "delete-records" | "leader-election" | "server-stop" => {
+        "delete-records" | "leader-election" | "server-stop" | "trogdor" => {
             args.insert(2, OsString::from("--execute"));
         }
         "cluster" => {
@@ -375,6 +376,8 @@ fn rewrite_legacy_config_entities(args: &mut Vec<OsString>) {
 /// Top-level command suite.
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    /// Administer Trogdor agents/coordinators using native bounded REST requests.
+    Trogdor(crate::trogdor::Args),
     /// Preview or signal local Kafka processes without shell helpers.
     ServerStop(crate::server_stop::Args),
     /// Create Kafka Connect internal topics using a worker configuration.

@@ -105,7 +105,12 @@ fn write_mutation_rows(format: OutputFormat, command: &str, rows: &[MutationRow]
     clippy::large_stack_frames,
     reason = "top-level dispatch explicitly routes every Kafka command family"
 )]
-pub async fn execute(cli: Cli) -> Result<()> {
+pub async fn execute(mut cli: Cli) -> Result<()> {
+    let request_timeout = cli.timeout();
+    if let Command::Trogdor(args) = &mut cli.command {
+        args.verbose = cli.verbose > 0;
+        return crate::trogdor::execute(args, cli.output, request_timeout);
+    }
     if let Command::ServerStop(args) = &cli.command {
         return crate::server_stop::execute(args, cli.output);
     }
@@ -557,7 +562,8 @@ pub async fn execute(cli: Cli) -> Result<()> {
         | Command::ConnectInternalTopics(_)
         | Command::ConnectPluginPath(_)
         | Command::Jmx(_)
-        | Command::ServerStop(_) => {
+        | Command::ServerStop(_)
+        | Command::Trogdor(_) => {
             unreachable!("independently dispatched commands")
         }
     }

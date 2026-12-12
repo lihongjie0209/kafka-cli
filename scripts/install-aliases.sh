@@ -18,7 +18,7 @@ for name in \
     kafka-features kafka-transactions kafka-metadata-quorum \
     kafka-delegation-tokens kafka-get-offsets kafka-acls \
     kafka-reassign-partitions kafka-delete-records kafka-leader-election \
-    kafka-log-dirs kafka-broker-api-versions kafka-cluster connect-internal-topics connect-plugin-path
+    kafka-log-dirs kafka-broker-api-versions kafka-cluster connect-internal-topics connect-plugin-path trogdor
 do
     ln -sf "$(basename "$binary")" "$directory/$name"
     ln -sf "$(basename "$binary")" "$directory/$name.sh"
