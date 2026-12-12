@@ -19746,7 +19746,7 @@ mod tests {
         let mut file = tempfile::NamedTempFile::new().unwrap();
         writeln!(
             file,
-            "ssl.truststore.type=PKCS12\nssl.truststore.location=/not-read\n"
+            "ssl.truststore.type=UNKNOWN\nssl.truststore.location=/not-read\n"
         )
         .unwrap();
         let error = verifiable_config("cli:9092", Some(file.path()), None, -1).unwrap_err();
