@@ -1,7 +1,7 @@
 # 33 入口逐动作能力与证据审计
 
-审计日期：2026-12-12。当前代码冻结点为 master `e9db915`。
-本次为文档收口，未重新运行产品测试；下述 V 引用已合入提交的真实本地验收。
+审计日期：2026-12-12。当前代码冻结点为 master `5afa59c`。
+本次文档提交不重复运行产品测试；下述 V 引用已合入提交的真实本地验收。
 新增 CI 仅确认配置已合入，未查询或证明本轮远程运行通过。v0.1.2 release
 仍是旧代码，不包含这些主分支成果；父工作区最终回归数字待整合。
 原始审计提交为 `3ec43f2`（开发提交 `dac8798`），其残差不代表当前实现。
@@ -36,12 +36,12 @@ V历史是弱证据披露，不作为发布验收通过票。
 | G4 | `72bb81e` | E16；真实 ShareFetch MaxBytes 及 strace 成功 SO_RCVBUF 调用，三组 native/original 各消费20条；不是只读取 builder 值 |
 | G5 | guard `2d5e6c3` → 分页 `8826325`（开发 `e49b00e`） | E17；显式 limit 走 Rust API75 v0，完整遍历 cursor；Kafka4.3.1 limit1/2 请求数7/4、Java limit1为7，实际3.6.2明确 Unsupported且零API75请求 |
 | G6 | `d204a2d`、`0f79985` | E18；真正原生 JKS v1/v2 解析及内存 TLS identity，真实 broker 的 TLS/mTLS/RSA/EC/Unicode 密码正反向；旧 JKS audit 是历史风险审计，已非 loader 缺失 |
-| G7 | 尚存文案缺陷 | [cli.rs](../src/cli.rs) 五类 decoder 帮助仍写 `not implemented natively`，与 E8/E11 实现不符；本次只文档，不改帮助 |
+| G7 | `93136ab`（开发 `ef4c2df`） | 五类decoder帮助已修正，真实新binary `--help`对五flag/描述断言；E27的四类key/value内置decoder帮助也有真实断言 |
 
 G1/G2 官方源码依据固定在 Apache Kafka
 `89ccd6a1260130e1a5ea83a0aa98a7d397482ace` 的 RecordsToDelete /
 DeleteRecordsCommand / TopicFilter；真实运行证据另见 E13/E14，源码不代替运行。
-Java-only 插件/sensors、locale/week、未验证版本和服务端限制继续保留。
+Java-only插件/sensors、任意locale/完整历法、未验证版本和服务端限制继续保留。
 经典 streams-application-reset 已合入 `e3e6d40` / `2d3af7d`（E21），下表按已交付证据更新。
 
 ### 错误输出与 exit 0：必须分别处理
@@ -53,7 +53,7 @@ Java-only 插件/sensors、locale/week、未验证版本和服务端限制继续
 | delete-records | per-partition errors 保存在 MutationRow，`write_mutation_rows` 本身不转 Partial | 原版逐 partition catch 后打印错误，也可正常退出。须让错误可见，不能因 exit 0 断言每个分区删除成功；与 G1 无关 |
 | Streams reset / topology | `write_streams_reset_rows`、`write_streams_topologies` 可以打印 errors 后 Ok | 自动化调用须检查 errors。E19 已补真实 Streams group/状态恢复及逐分区错误差分；经典 streams-application-reset 策略/force 已由 E21 单独验收 |
 | offsets / log-dirs | 查询行内错误不自动转进程失败；G3 已保留错误目录并区分顶层失败 | “错误可作为查询数据返回”与“错误被丢弃”必须分开；E15 已修复信息丢失，不能把官方目录错误 exit0 改称失败退出缺陷 |
-| api-versions --broker 不存在 | 仅过滤 endpoint，可能返回空成功 | 原生扩展参数的空选择策略尚缺约定/负向测试；不是已证明的官方不兼容项 |
+| api-versions --broker 不存在 | `a89a16e`明确拒绝缺失的显式broker选择 | E26真实broker1/缺失999已验收；原生扩展契约，不再是空成功残差 |
 
 `output::write_value_with_errors` 是输出函数，返回 Ok 只代表写出成功，不负责
 业务错误分类。不能将项目内所有此类调用机械替换为 Err。
@@ -73,8 +73,8 @@ ACL empty authorization 假成功已有协议校验修复，不在未修复清�
 | E8 | [Offline README](../tests/fixtures/README.offline.md)、[官方验证](../tests/fixtures/verify_offline.py)：二进制 checkpoint 官方 reader、三种 format 真启动、SCRAM；不是仅检查文件存在 |
 | E9 | [storage quorum](../tests/fixtures/verify_storage_quorum.py)：三 controller 同 voter bootstrap、独立 broker、observer/voter 加入和重启、依赖新 voter 的多数派实际写入；对应 9febc43 |
 | E10 | [storage mapping oracle](../tests/fixtures/verify_storage_mapping.py)、[空 PATH corpus 测试](../tests/storage_mapping.rs)：Kafka 4.3.1 映射/依赖/streams.version 默认值；对应 0f9c5a4。不能用它验证另一个 `features_local` 实现的全部未来版本 |
-| E11 | [legacy oracle](../tests/fixtures/verify_legacy.py)、[版本 oracle](../tests/fixtures/verify_decoder_matrix.py)、[decoder corpus](../tests/decoder_versions.rs)：magic0/1 压缩/损坏、78 官方 record/version cases 加一个 schema-only，238 正常/截断/未知/legacy checks；不能把 schema-only 当官方类差分 |
-| E12 | [Perf audit](../tests/fixtures/PERF_NATIVE_AUDIT.md)、[date oracle](../tests/perf_date_java_integration.rs)、[real perf](../tests/fixtures/verify_perf_native.py)：七时区 1456 date 差分，真实 native/Java 各 producer/consumer，200 条/6400 payload bytes；不包含 locale/week 全历法，也不证明 Share fetch/socket 参数有效 |
+| E11 | [legacy oracle](../tests/fixtures/verify_legacy.py)、[版本 oracle](../tests/fixtures/verify_decoder_matrix.py)、[decoder corpus](../tests/decoder_versions.rs)：magic0/1 压缩/损坏、`e215791`扩为94官方record/version cases加一个schema-only，384正常/截断/未知/legacy/Share检查及32次原版Share输出比较；不能把 schema-only 当官方类差分 |
+| E12 | [Perf audit](../tests/fixtures/PERF_NATIVE_AUDIT.md)、[date oracle](../tests/perf_date_java_integration.rs)、[real perf](../tests/fixtures/verify_perf_native.py)：既有七时区1456 date差分（扩展33,280见E29），真实 native/Java 各 producer/consumer，200 条/6400 payload bytes；`ec01937`追加全部SDK numeric快照实际208/314字段；不包含任意locale/完整历法（US周字段见E29），也不证明Share fetch/socket参数有效 |
 | E13 | [DeleteRecords sentinel](../tests/fixtures/DELETE_RECORDS_SENTINEL.md)、[真实 oracle fixture](../tests/fixtures/verify_delete_records.py)：真实数据、低水位读回、预览不变、非法负数与混合逐分区错误 |
 | E14 | [Replica topic selection](../tests/fixtures/REPLICA_TOPIC_SELECTION.md)：双 broker 实际 Fetch 选择、物理 RF2 数据、官方全串匹配/规范化差分 |
 | E15 | [Log dirs acceptance](../tests/fixtures/LOG_DIRS_ACCEPTANCE.md)、[fixture](../tests/fixtures/verify_log_dirs.py)：真实双目录/消息，原版响应差分与顶层/传输故障 |
@@ -84,6 +84,16 @@ ACL empty authorization 假成功已有协议校验修复，不在未修复清�
 | E19 | [Streams recovery](../tests/fixtures/STREAMS_RECOVERY.md)、[wrapper](../tests/kafka_streams_recovery_integration.rs)：`433b210`/`7f43b18`/`1237c7b`，真实4.3.1 Streams协议应用、任务/成员/offset、changelog恢复与reset重放/内部topic重建；API89 v1图仍未真机验证 |
 | E20 | [Transactions recovery](../tests/fixtures/TRANSACTIONS_RECOVERY.md)、[wrapper](../tests/kafka_transactions_recovery_integration.rs)：`35d2a0b`/`0835a96`，实际open事务、marker abort、存活producer fencing、coordinator丢失后的orphan与read_committed/LSO恢复；API65/66断连不再假报hanging |
 | E21 | [Classic Streams reset](../tests/fixtures/CLASSIC_STREAMS_RESET.md)、[wrapper](../tests/kafka_classic_streams_reset_integration.rs)：`e3e6d40`/`2d3af7d`；15组真实策略、全CSV scope拒绝零offset/topic副作用、三partition assignment后stale force四组合；allowlist/force/CSV重复与负值安全差异明确披露 |
+
+| E22 | [活跃all-groups](../tests/fixtures/STREAMS_RECOVERY.md)：`a6f51f3`，真实Classic/Consumer/Share/Stable Streams同时存活，13组native/Java type/protocol/shortcut查询精确group集合；不是空列表或借另一入口验收 |
+| E23 | [Share offsets](../tests/fixtures/SHARE_GROUP_OFFSETS.md)：`937af00`，4.3.1实际earliest/latest/datetime/all-topics四策略与offset删除、active/非法输入状态保持、确认后不重投/earliest重放/latest不重放；4.4追加目标独立见E30，不能移用4.3 oracle |
+| E24 | [真实tiered](../tests/fixtures/TIERED_OFFSETS.md)：`7232b93`，160条实际上传/本地段驱逐、六种OffsetSpec与GetOffsetShell一致、Rust消费record0证明remote read；broker测试插件不进入CLI运行时 |
+| E25 | [unclean election](../tests/fixtures/UNCLEAN_ELECTION.md)：产品`0ed4ba5`/fixture`17acef6`，4.3.1 RF2失去ISR/leader=-1，显式选主后leader2/ISR[2]/LEO2→1，full+exact通过并清理；修真实non-null NO_ERROR误报Success |
+| E26 | [broker selector](../tests/fixtures/UNCLEAN_ELECTION.md)、[多broker脚本](../scripts/test-multi-broker.sh)：`a89a16e`正向broker1真API、missing999明确拒绝；这是原生扩展参数契约，不据空列表判全部API不支持 |
+| E27 | [内置decoder](../tests/fixtures/DUMP_BUILTIN_DECODERS.md)、[空PATH测试](../tests/dump_builtin_decoders.rs)：产品`883d490`/fixture`695b143`（开发`75ba3c3`/`b711414`）；四种官方类、77实际4.3.1/3.6.2 cases含压缩、数值/尾字节/短输入/UTF-8；显式null及raw数组显示差异保留，不加载Java类 |
+| E28 | [4.4 topology](../tests/fixtures/STREAMS_TOPOLOGY_V1.md)：`0c7aea0`，官方archive SHA512核验、实际API89 v1完整11节点图对Java/DSL全字段比较，停app图仍可查/重启续处理；InMemory插件不证明broker重启/故障转移持久，4.3仍Unsupported |
+| E29 | [有界US日期](../tests/fixtures/PERF_DATE_COMPAT.md)：`d2cda24`（开发`124611f`），Y/w/W/F/G/L固定Locale.US周规则，33,280真实Java差分/八时区/year10000；前1583含BCE/混合历法拒绝，前1900地域时区拒绝、固定UTC/GMT可用；非任意locale/CLDR/所有tzdata或全Java时间范围 |
+| E30 | [Share4.4扩展](../tests/fixtures/SHARE_GROUP_OFFSETS_44.md)：`f11ae47`（开发`e42b3e4`），六组追加目标/双向CSV roundtrip、真实Classic commit8导出后初始化absent Share，preview不创建、execute读回8/首次仅offset8；缺offset原生严格拒绝vsJava默认0/clamp差异保留；coordinator/KIP848/多topic/权限仅留有限验证边界，不新增任务 |
 
 原审计只读复核还找到既有运行日志。以下为日志文件名和 SHA256，不提交日志/机器路径，
 不声称它们由冻结点 master 新构建生成：
@@ -123,9 +133,9 @@ ACL empty authorization 假成功已有协议校验修复，不在未修复清�
 | 6 verifiable-consumer | KIP-848/static membership/assignor | V历史 / T / J | E1 代表性路径；全部 rebalance 故障矩阵未验收；仅内置 Java assignor 名称映射，不加载任意类 |
 | 7 consume（console-consumer） | topic/group/partition/offset、内置 formatter | V | E1/E5/E7/E12 实际消费与 TLS/SASL/ACL 拒绝；Java formatter/deserializer 插件为 J |
 | 8 consumer-perf-test | topic/include、timeout/周期/summary | V | E1/E12 真消费计数和日期差分；rebalance 时间为 native assignment 观测，不宣称 Java callback 精度 |
-| 8 consumer-perf-test | fetch/socket 参数、metrics/date | V / G / J | classic fetch/socket 确实写 native config；E12 核心 dates/native metrics 通过；完整日期/regex 和 Java sensors 有边界 |
+| 8 consumer-perf-test | fetch/socket 参数、metrics/date | V / G / J | classic fetch/socket 确实写 native config；E12/E29 固定US日期/真实native完整numeric快照通过；任意locale/全历法/regex和Java sensors有边界 |
 | 9 share-consume（console-share-consumer） | accept/release/reject、formatter、timeout | V历史 / V / S / J | E1 的消费与 E6/E5 授权拒绝；需要服务端 Share 能力；任意 Java 插件不支持 |
-| 10 share-consumer-perf-test | 多 consumer、周期/逐 consumer/summary、date | V历史 / V | E1 的 live Share；date 与 E12 同一 formatter，不能称本轮重新运行全部 Share perf |
+| 10 share-consumer-perf-test | 多 consumer、周期/逐 consumer/summary、date | V历史 / V | E1 的 live Share；date与E29同一有界US formatter，不能称本轮重新运行全部Share perf |
 | 10 share-consumer-perf-test | fetch/socket 参数、metrics | V / J | E16 fetch/socket实际请求和setsockopt；现有 krafka connection metrics 是 native，非 Java/librdkafka sensor |
 | 11 verifiable-share-consumer | Sync | V | E6；真实 commit、部分成功与失败单独事件 |
 | 11 verifiable-share-consumer | Async / Auto | V | E6；有界队列、真实回调、超时/ACL/drain、两 broker 部分成功；已不再是 commit_sync 伪异步 |
@@ -140,9 +150,9 @@ ACL empty authorization 假成功已有协议校验修复，不在未修复清�
 | 12 replica-verification | topics-include | V / G | E14真实RF2完整选择差分；Rust/Java regex全方言仍有边界 |
 | 13 dump-log | magic2 `.log`、压缩、CRC、截断/未知 | V | E8/E11；gzip/Snappy/LZ4/Zstd 代表性 fixture，不是所有 Kafka 未来 batch version |
 | 13 dump-log | magic0/1 原始/压缩日志 | V | E11 官方旧格式 corpus 正常/损坏；不要求 JVM 运行时 |
-| 13 dump-log | offsets / transaction / cluster / remote / share decoder | V / T | E8 五类官方代表 fixture；E11 扩展 record/version 矩阵不包括 Share 全族；未来/未覆盖类型版本仍须显式失败 |
+| 13 dump-log | offsets / transaction / cluster / remote / share decoder | V / T | E8/E11：扩展矩阵含六类group Share和两类state Share，各rich/default、tombstone及损坏边界；未来/未覆盖类型版本仍须显式失败 |
 | 13 dump-log | index/timeindex/txnindex、producer snapshot、KRaft snapshot/control | V / T | E8/E11 指定版本/corpus；未知 snapshot/record 版本拒绝；不能称所有版本已验证 |
-| 13 dump-log | 自定义 key/value decoder 类 | J / G | 原生只支持内置 StringDecoder；可另写原生 decoder，不会加载任意 Java 类；帮助过期见 G7（文案缺陷） |
+| 13 dump-log | 内置key/value decoder / 任意类 | V / J | E27实际String/Integer/Long/Default（raw bytes）和旧包名/短名；显式null、确定性raw数组与Java打印不同；任意Java类不加载 |
 | 14 storage | random-uuid | V | E8/普通 binary tests；合法 Kafka UUID，不证明 format |
 | 14 storage | info | V | E8 format 后读回、未格式化/不一致路径；problem 返回 Err，不是仅打印成功 |
 | 14 storage | format static/standalone/initial + feature/SCRAM | V | E8 官方 reader 和三种真启动，双机制登录，负输入/写失败保护；默认 release 保守且明确，不冒称与最新版默认相同 |
@@ -160,15 +170,15 @@ ACL empty authorization 假成功已有协议校验修复，不在未修复清�
 | 15 groups | delete-offsets | V / T | E19真实classic consumer active/inactive与Java逐partition差分；所有selector/授权/active-state组合非全量 |
 | 15 groups | reset-offsets / CSV import/export | V历史 | E1/depth 有真实 reset 与读回；active-group error/exit0 见上节；每种时间策略/多group故障不全部已验证 |
 | 15 groups | validate-regex | V / G | 离线执行/结构化错误单测；源码对照确认 Java exit0；Rust/Java Pattern 方言仍不同 |
-| 16 all-groups（groups） | list / consumer/share/streams/type/protocol filters | V历史 / T | E1实际Classic/Consumer/Share；E19真实Streams查询使用streams-groups入口，不能移作本入口活跃Streams过滤验收 |
+| 16 all-groups（groups） | list / consumer/share/streams/type/protocol filters | V | E22真实四类型同时活跃、13组原版查询精确集合对照；不推广所有版本/权限 |
 | 17 share-groups | list | V历史 | E1 有实际 Share group |
 | 17 share-groups | describe state/members/offsets | V历史 | E1 实际 Share 消费后查询；不是全部服务端版本 |
 | 17 share-groups | delete | V历史 | E1 调用 execute；readback/混合失败深度不一致，不能提升为全量 |
-| 17 share-groups | reset-offsets | V历史 / T | E1 有 earliest dry-run/execute；断言多为命令成功，需补消费/offset 读回和其他策略闭环 |
-| 17 share-groups | delete-offsets | V历史 / T | E1 实际 execute；逐 topic state/失败/读回覆盖仍弱 |
+| 17 share-groups | reset-offsets | V / T | E23四组4.3原版支持策略，真实start-offset读回/消费重放/active和非法输入无offset/topic副作用；E30补4.4六组追加目标/CSV/真实初始化；非所有权限/故障组合 |
+| 17 share-groups | delete-offsets | V / T | E23真实inactive offset状态移除、active拒绝、native preview不变，原版行内错误exit0；多topic部分失败/更多版本仍未穷尽 |
 | 18 streams-groups | list | V | E19真实Streams协议应用的Stable/Empty、list和成员 |
 | 18 streams-groups | describe state/members/offsets | V / S | E19实际4.3.1 API89 v0成员/process/task/commit与lag读回；其他版本未推广 |
-| 18 streams-groups | describe topology | T / S | E19真实4.3.1仅v0，完整图要求v1并明确拒绝；v1 codec/schema未见真实broker完整图 |
+| 18 streams-groups | describe topology | V / S / T | E28真实4.4/v1 11节点完整图对Java/DSL一致、停app/重启续处理；4.3明确Unsupported；缺插件/broker重启持久性/其他版本未验收 |
 | 18 streams-groups | delete | V | E19真实应用停机后删除group/内部topics并读回，用户输入输出topics保留 |
 | 18 streams-groups | reset-offsets | V / T | E19停止→earliest reset→实际内部topics删除→重启重放输出；全时间策略未穷尽 |
 | 18 streams-groups | delete-offsets / delete internal topics | V | E19真实active拒绝/inactive删除、offset读回及内部topics消失重建；逐分区错误exit0与Java一致 |
@@ -185,7 +195,7 @@ ACL empty authorization 假成功已有协议校验修复，不在未修复清�
 | 20 configs | describe quota / SCRAM | V历史 / S | broker E1；4.3.1 controller API48 未公布、API50 公布但实际拒绝（E3），不能写成 controller 查询成功 |
 | 20 configs | alter quota / SCRAM | V | E1/E3；controller quota 写入，双SCRAM create→真实登录→delete→拒绝；不等于上述查询可用 |
 | 21 offsets（get-offsets） | earliest/latest/timestamp、selectors | V历史 | E1 真数据；个别 partition 错误为行内错误，exit0 不是每行成功证明 |
-| 21 offsets | max-timestamp / earliest-local / latest-tiered / earliest-pending-upload | T / S | 有原生 OffsetSpec/协议分支；未见实际分层存储/offload fixture，API 版本存在不证明真实 tiered 结果 |
+| 21 offsets | max-timestamp / earliest-local / latest-tiered / earliest-pending-upload | V / S / T | E24实际4.3.1 offload/local eviction/remote read、六种offset与Java一致；fs测试插件，不外推云鉴权/remote故障/多broker迁移 |
 | 22 acls | list | V | E4 broker/controller，新旧 codec 与真实授权拒绝/合法空结果；empty native 结果协议二次校验已修 |
 | 22 acls | add | V | E4 USER/token/TwoPhaseCommit ACL CRUD、prefix/host/deny 的真实生产/token 效果；不证明 TwoPhaseCommit 事务执行 |
 | 22 acls | remove preview/execute | V | E4 拒绝时 ACL 保持、混合结果 decode 单元另列；不会从未授权空结果启动删除 |
@@ -197,14 +207,14 @@ ACL empty authorization 假成功已有协议校验修复，不在未修复清�
 | 23 reassign | list | V | E2/E3 实际 ongoing/空结果，含 controller failover/身份检查 |
 | 24 delete-records | preview / execute 非负 offset | V | E13实际-1 highwater、非负offset与混合失败；per-partition错误exit0与原版一致 |
 | 25 leader-election | preferred | V | E2 preferred leader 实际变动；E1 单 broker smoke 不是此证明 |
-| 25 leader-election | unclean | T / S | 参数与 FFI 存在；没有证据证明无 ISR 隔离场景的实际 unclean 选主及数据风险边界 |
+| 25 leader-election | unclean | V / S / T | E25真实RF2失ISR、leader=-1→2/ISR[2]，LEO2→1数据丢失读回；4.3.1 plaintext指定故障序，不外推全部权限/版本 |
 
 ### 集群、feature 与事务：入口 26–33
 
 | # / 入口 | 动作或模式 | 状态 | 证据与准确边界 |
 |---|---|---|---|
 | 26 log-dirs | describe brokers/topics/capacity/replicas | V | E1/E3/E15真实物理目录/未来副本、空目录和错误目录；顶层/传输失败非零，目录错误保留官方exit0 |
-| 27 api-versions（broker-api-versions） | broker 列举/指定 broker | V | E1/E5 实际授权/TLS/版本查询；未来-only/不存在 broker 选择策略非完整矩阵 |
+| 27 api-versions（broker-api-versions） | broker 列举/指定 broker | V | E1/E5 实际授权/TLS/版本查询；未来-only范围仍非完整矩阵；E26显式不存在broker现已明确拒绝 |
 | 28 cluster | id / cluster-id alias | V | E1/E3 broker/controller 实际 cluster ID；跨 cluster 输入拒绝有状态保持 |
 | 28 cluster | list-endpoints（含 fenced） | V | E3 unregister 前后 fenced 注册集合真实变化，不能用只隐藏 fenced 冒充注销 |
 | 28 cluster | api-versions | V历史 | 同 broker 协议查询复用；不等于 controller 的全部数据面 API 可用 |
@@ -247,7 +257,7 @@ ACL empty authorization 假成功已有协议校验修复，不在未修复清�
   或出现 `versions::*_MAX` 不是对应 Kafka 版本真启动/真运行证据。
 - Java reader/formatter/deserializer/assignor 任意类加载及 JVM sensors 属于 J。
   正则/locale/date等仍可原生实现或作范围选择；JKS、分页、socket/fetch已有上述有限范围实测，
-  不应混入“Rust 永远做不到”。本队列不继续扩张 locale/week 全历法实现。
+  不应混入“Rust 永远做不到”。E29已验证固定Locale.US周字段；任意locale/完整历法不宣称完成。
 - Connect 5 个入口、broker start/stop、run-class、JMX、Trogdor 和完整 metadata-shell
   合计 11 个是既定范围外产品。不能为了入口数量将其标成已支持或物理不可能。
 
@@ -256,18 +266,21 @@ ACL empty authorization 假成功已有协议校验修复，不在未修复清�
 当前 master 存在普通 CLI/offline/legacy/decoder/storage-mapping/topic-limit 与
 auth-config/secret-redaction 测试，以及 Kafka3/4/depth/full、controller token、
 mTLS/token/JKS、Share completion/partial/perf-options、replica faults、perf-date/native、
-DeleteRecords、log-dirs、topic-pagination、Streams/transactions recovery、classic Streams reset 集成 wrapper。
-文件存在不代表执行通过；ignored wrapper 需实际启动对应fixture。本次不汇总
-旧提交的 library/CLI 数字，也不推算当前通过数或覆盖率，父工作区最终回归待整合。
+DeleteRecords、log-dirs、topic-pagination、Streams/transactions recovery、classic Streams reset、Share offsets、tiered offsets、4.4 topology/Share extended集成wrapper，以及dump_help/dump_builtin_decoders与扩展US日期oracle。
+文件存在不代表执行通过；ignored wrapper 需实际启动对应fixture。本次不相加旧提交数字或推算当前覆盖率。父工作区已报告checkpoint `a21000b`：
+`cargo test --locked --all-features --lib --tests` 为484 passed/0 failed/45 ignored，其中405 lib，
+严格all-target/all-feature Clippy exit0；该checkpoint早于`f11ae47`新增wrapper和features最终树，
+不是当前master最终回归数，最终结果仍待整合。
 
 1. E21经典Streams reset已交付；internal allowlist保留安全差异：原版Java先commit再拒绝，
    Rust提前验证且拒绝时零offset/topic副作用。force在计划验证前驱逐成员，
    因此force dry-run/非法计划不保证成员不变；重复CSV/负offset原生拒绝与Java last-wins/clamp也不同。
-2. G7帮助文案、Java/Rust regex方言、locale/week全历法、Streams API89 v1完整图、
-   分层存储真实offload、unclean选主等按各行动作保留缺口/未验证标记。
+2. G7、Share corpus、四类内置decoder、固定US日期、all-groups、Share4.3 offsets、tiered、unclean和4.4 topology已按上述有限场景收口。
+   日期US周字段已由E29、4.4 Share扩展已由E30有限验收；features独立oracle/实际level改变仍在运行，暂保T；
+   Java/Rust regex、locale全历法与尚未验证版本/权限组合继续明确边界。
    经典reset已有E21有限策略/force实测，但不把E19的Streams协议应用恢复移作经典入口全拓扑证明。
 3. 对新增CI，仅确认配置提交：G1 `4951425`、G3 `ec8d169`、
    G4 `adf131b`/`b176f3b`、G5 `26a549f`、JKS `704be88`、
-   transactions `c115af3`、Streams `981cdf7`、经典reset `e9db915`；本审计没有本轮远程run结果。
+   transactions `c115af3`、Streams `981cdf7`、经典reset `e9db915`、Share offsets `e4e5f86`、4.4 topology/archive核验 `d248793`、4.4 Share `5afa59c`；本审计没有本轮远程run结果。
 4. v0.1.2 release仍为旧代码。父工作区负责当前master最终回归、远程CI与后续正式发布；
    已有真实本地fixture不等于新发布包、所有平台或版本全通过。
