@@ -14370,12 +14370,12 @@ fn validate_api_versions_broker(
     requested: Option<i32>,
     mut available: impl Iterator<Item = i32>,
 ) -> Result<()> {
-    if let Some(id) = requested {
-        if !available.any(|candidate| candidate == id) {
-            return Err(Error::Usage(format!(
-                "requested broker {id} is not present in the discovered cluster"
-            )));
-        }
+    if let Some(id) = requested
+        && !available.any(|candidate| candidate == id)
+    {
+        return Err(Error::Usage(format!(
+            "requested broker {id} is not present in the discovered cluster"
+        )));
     }
     Ok(())
 }

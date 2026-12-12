@@ -18,7 +18,10 @@ fn dump_help_describes_the_five_implemented_native_decoders() {
         ("--offsets-decoder", "`__consumer_offsets` records"),
         ("--transaction-log-decoder", "`__transaction_state` records"),
         ("--cluster-metadata-decoder", "cluster metadata records"),
-        ("--remote-log-metadata-decoder", "remote log metadata records"),
+        (
+            "--remote-log-metadata-decoder",
+            "remote log metadata records",
+        ),
         ("--share-group-state-decoder", "share group state records"),
     ] {
         assert!(
