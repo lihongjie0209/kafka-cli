@@ -108,3 +108,29 @@ and official quorum status, replication/catchup state, reader output and every
 server log are retained with `--keep`. All fixture processes are terminated on
 success or failure. No controller, authentication, or Share implementation is
 modified by this fixture; all format and quorum mutations use the Rust binary.
+
+Decoder record/version matrix
+-----------------------------
+
+`DecoderMatrixOracle.java` uses official Kafka 4.3.1 generated message serializers
+and JsonConverters, intersected with the pinned Apache schemas, to generate 78
+record/version cases. They include populated nested arrays and tagged structs,
+nullable defaults, quota float64 including NaN/Infinity, legacy offset records,
+and LeaderChange v0/v1. Share record families are excluded from this followup
+scope. For each normal case it also emits a schema-truncated payload and version
+32767 payload inside a new batch with a valid outer CRC, so these negatives must
+reach the dedicated decoder rather than merely fail batch validation.
+
+The source schemas contain UnregisterControllerRecord v0, which is absent from
+the Kafka 4.3.1 generated classes. It remains listed in `not_in_oracle`; a separate
+`schema_only_fixtures` case checks its pinned int32/tagged-field wire layout.
+This proves native parsing without that SDK class while explicitly avoiding a
+claim of official binary differential validation for the future class.
+
+Run `python3 tests/fixtures/verify_decoder_matrix.py --kafka-home KAFKA_4_3_1
+--binary NATIVE_BINARY --keep --export-corpus PATH`. Add `--actual-log LOG_PATH`
+to compare every decoded field object from a real KRaft log with official
+DumpLogSegments. The committed `decoder_version_official_corpus.json` is consumed
+by `tests/decoder_versions.rs` with an empty PATH: 78 official cases plus one
+schema-only case, 238 normal/truncated/unknown/legacy-version checks. No external
+runtime is required for these ordinary Rust tests or production decoding.

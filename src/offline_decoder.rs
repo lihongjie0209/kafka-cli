@@ -180,6 +180,19 @@ fn fields(
     Ok(Value::Object(result))
 }
 
+fn read_float64(reader: &mut Reader<'_>) -> Result<Value> {
+    let number = f64::from_be_bytes(reader.take(8)?.try_into().map_err(|_| invalid("float64"))?);
+    Ok(if number.is_nan() {
+        json!("NaN")
+    } else if number == f64::INFINITY {
+        json!("Infinity")
+    } else if number == f64::NEG_INFINITY {
+        json!("-Infinity")
+    } else {
+        json!(number)
+    })
+}
+
 fn field_value(
     reader: &mut Reader<'_>,
     field: &Value,
@@ -221,6 +234,7 @@ fn field_value(
         "int16" => json!(reader.integer(2)?),
         "int32" => json!(reader.integer(4)?),
         "int64" => json!(reader.integer(8)?),
+        "float64" => read_float64(reader)?,
         "uint16" => json!(u16::from_be_bytes(
             reader.take(2)?.try_into().map_err(|_| invalid("uint16"))?
         )),
@@ -255,6 +269,17 @@ fn field_value(
             }
         }
         _ => {
+            // A nullable struct has an int8 presence marker. Nullable arrays
+            // instead encode null in their length and do not mark each element.
+            if field["type"] == kind
+                && matches_version(
+                    field["nullableVersions"].as_str().unwrap_or("none"),
+                    version,
+                )
+                && reader.integer(1)? < 0
+            {
+                return Ok(Value::Null);
+            }
             let common = root["commonStructs"]
                 .as_array()
                 .and_then(|s| s.iter().find(|s| s["name"] == kind));
@@ -321,12 +346,6 @@ pub(super) fn decode(group: &str, key: Option<&[u8]>, value: Option<&[u8]>) -> R
         position: 0,
     };
     let kind = reader.integer(2)?;
-    // Legacy offset key versions 0 and 1 share the same schema.
-    let kind = if group == "offsets" && kind == 0 {
-        1
-    } else {
-        kind
-    };
     let key_schema = schemas
         .iter()
         .find(|s| s["apiKey"].as_i64() == Some(kind) && s["type"] == "coordinator-key")
@@ -360,8 +379,27 @@ pub(super) fn validate_control_version(key: Option<&[u8]>, value: Option<&[u8]>)
         return Err(invalid(format!("unknown control record type {kind}")));
     }
     let value = value.ok_or_else(|| invalid("control record missing value"))?;
-    if value.len() < 2 || value[..2] != [0, 0] {
+    if value.len() < 2 {
         return Err(invalid("unsupported control value version"));
+    }
+    let version = i16::from_be_bytes([value[0], value[1]]);
+    let supported = if kind == 0 || kind == 1 {
+        version == 0
+    } else {
+        schemas()?["control"]
+            .as_array()
+            .and_then(|s| {
+                s.iter()
+                    .find(|s| s["apiKey"].as_i64() == Some(i64::from(kind)))
+            })
+            .is_some_and(|s| {
+                matches_version(s["validVersions"].as_str().unwrap_or("none"), version)
+            })
+    };
+    if !supported {
+        return Err(invalid(format!(
+            "unsupported control value version {version}"
+        )));
     }
     Ok(())
 }
@@ -389,7 +427,11 @@ pub(super) fn validate_control(key: Option<&[u8]>, value: Option<&[u8]>) -> Resu
         data: value,
         position: 0,
     };
-    decode_body(&mut reader, schema, 0)
+    decode_body(
+        &mut reader,
+        schema,
+        i16::from_be_bytes([value[0], value[1]]),
+    )
 }
 
 #[cfg(test)]
