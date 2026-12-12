@@ -1,5 +1,41 @@
 # kafka-cli 与 Apache Kafka 原版工具功能对比报告
 
+## 当前能力修订（2026-12-12）
+
+本节以已合入主分支 `0a1759f` 及对应本地验收为准，优先于下方历史统计和旧详细节。v0.1.2 发布包不包含本轮新增实现；Agent 分支尚未合入的成果不计作已交付。入口仍为33/44，不能将入口覆盖率作为功能完成率。
+
+| 能力组 | 当前主分支 | 剩余能力 | 性质 / 下一步 |
+|---|---|---|---|
+| Topics、offsets、删除记录、选主、log dirs、API版本 | 常用路径实现并覆盖Kafka3/4；三broker掉队/恢复、过滤、迁移、限流和选主实测 | 多版本、故障和权限组合继续扩展 | 可实现，主要是验证深度 |
+| Consumer/Share/Streams groups、Streams reset | 主动作已实现 | 真实Streams topology复杂矩阵、regex方言边界 | 可实现或明确方言差异 |
+| Configs、features、cluster、quorum | 独立controller DescribeCluster引导已合入；四controller voter增删、默认broker配置、SCRAM写入、真实副本迁移通过 | controller TLS/SASL/failover/cancel/unregister后续分支已报告通过，待提交合并；controller-only generate/verify仍缺broker数据 | 前者待集成；后者需要额外broker连接/输入，不能从controller端点伪造broker topology |
+| Controller quota/SCRAM查询 | API49/51写入可用 | Kafka4.3.1 controller未公布API48；API50虽公布但真实拒绝 | 服务端版本/endpoint能力边界；使用broker查询，不应承诺任意controller可完成 |
+| ACL | 常见资源、过滤和角色快捷操作；Share topic/group真实拒绝已测 | 新资源/操作枚举、deny快捷组合、controller ACL | 当前librdkafka接口缺口，可用公开协议补齐；不是Kafka整体不可实现 |
+| TLS、SASL | 默认/bundled各7正向组合、80负向检查、SCRAM512 TLS token生命周期通过 | mTLS、JKS导入、旧Kafka鉴权矩阵、token-based SASL登录 | 可实现；mTLS配置已有但未实测，JKS需要转换或独立解析 |
+| Console producer/consumer/share | 内置reader/formatter及主要配置已实现 | 任意Java reader/formatter/deserializer类加载 | 纯原生进程无法直接加载Java字节码；可重写等价原生插件，或引入JVM桥接 |
+| Producer/Consumer/Share performance | 核心payload、吞吐、事务、统计可用 | Java metrics全集、SimpleDateFormat与Java regex全方言 | 可实现原生近似/兼容层；Java客户端内部指标不宜伪造为完全同义 |
+| Verifiable producer/consumer | 核心事件链已实现 | 版本/故障矩阵 | 可实现，验证任务 |
+| Verifiable Share async | 有界8批回调、broker确认计数、退出drain、超时和ACL失败事件已合入并实测 | 多broker部分成功的逐partition/offset结果正在分支开发 | 可实现，当前vendor结果接口需要扩展，仍评为部分支持 |
+| Replica verification | 实际RF=2消息校验零lag、多broker恢复通过 | 人为offset/CRC不一致、异常退出恢复 | 可实现，需隔离故障fixture |
+| Storage | 二进制checkpoint、双SCRAM、static/standalone/initial真启动和官方reader验证已合入 | 多controller初始化/加入既有quorum；version-mapping/deps实际实现及streams默认值正在分支修复 | 可实现，属于磁盘格式实现，不依赖librdkafka能力 |
+| Dump log | 五类专用decoder、官方16fixtures、gzip/Xerial Snappy/LZ4/Zstd、CRC/截断、snapshot版本验证已合入 | magic0/1官方12组差分分支已通过，待提交；schema未穷尽类型版本 | 可实现，离线格式解析；保持未知版本显式错误 |
+| 发布质量 | 完整CI依赖、解压/33别名检查、readelf静态断言、CentOS7启动配置已提交 | 新代码三平台正式打包与旧环境实际执行 | 必须CI执行验证；不能以workflow存在宣称通过 |
+
+最新主分支合并回归：352 library + 48 CLI + 15 offline tests 全部通过。当前修订不宣称下方旧400测试/约80%覆盖率仍代表本轮状态；覆盖率需重新测量。
+
+### 客户端限制的正确区分
+
+- **librdkafka未暴露 ≠ Kafka不能做**：controller引导、新ACL枚举、部分quota/Share API可经稳定公开wire protocol实现。本项目已用独立协议路径补齐多项。
+- **服务端endpoint限制**：controller listener不提供任意broker API，不能借由DescribeCluster获取另一种endpoint topology。需按版本协商并选择broker/controller连接；参见 [KIP-919](https://cwiki.apache.org/confluence/spaces/KAFKA/pages/255068731/KIP-919%2BAllow%2BAdminClient%2Bto%2BTalk%2BDirectly%2Bwith%2Bthe%2BKRaft%2BController%2BQuorum%2Band%2Badd%2BController%2BRegistration) 和 [协议定义](https://kafka.apache.org/protocol.html)。
+- **Java运行时语义**：任意Java插件、Java客户端内部metrics、JMX不属于librdkafka的原生能力；需要原生替代实现或明确引入JVM桥接，不能通过增加参数实现。
+- **产品范围**：Connect/Broker启动器、run-class、Trogdor和完整metadata-shell不是物理不可实现，而是现有原生客户端CLI的范围外产品。保留11个入口范围外，不应写成全部“Rust做不到”。
+
+建议继续优先完成可实现且影响实际运维的缺口：Share逐项结果 → controller后续合并 → magic0/1及storage映射 → ACL协议扩展 → 异常副本fixture → 统一版本/鉴权回归和发布。Java插件/指标逐字等价与范围外服务入口不作为追求100%入口数字的任务。
+
+---
+
+以下为历史审计正文，涉及旧实现或统计时以本节修订为准。
+
 报告日期：2026-08-06
 
 **维护约定**：每次新增或实质变更命令入口后，必须同步更新本报告（入口表、仪表盘计数、详细对比节、逐入口验收表、变更记录与测试现状），不得只改代码/README。
