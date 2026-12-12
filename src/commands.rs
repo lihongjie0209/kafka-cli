@@ -1574,16 +1574,14 @@ fn verifiable_config(
     acks: i32,
 ) -> Result<rdkafka::ClientConfig> {
     let config_path = share_perf_config_path(command_config, deprecated_config)?;
-    let mut client = config::client_config(bootstrap, None)?;
-    client
-        .set("acks", acks.to_string())
-        .set("message.send.max.retries", "0");
-    if let Some(path) = config_path {
-        for (key, value) in config::load_properties(path)? {
-            client.set(config::normalize_key(&key), value);
-        }
-    }
-    Ok(client)
+    config::client_config_with_defaults(
+        bootstrap,
+        config_path,
+        &[
+            ("acks", acks.to_string()),
+            ("message.send.max.retries", "0".into()),
+        ],
+    )
 }
 
 async fn print_verifiable_delivery(
@@ -19458,6 +19456,41 @@ mod tests {
         assert_eq!(config.get("acks"), Some("0"));
         assert_eq!(config.get("message.send.max.retries"), Some("0"));
         assert_eq!(config.get("retries"), Some("9"));
+    }
+
+    #[test]
+    fn verifiable_producer_uses_common_auth_validation() {
+        use base64::Engine;
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        writeln!(
+            file,
+            "ssl.truststore.type=PKCS12\nssl.truststore.location=/not-read\n"
+        )
+        .unwrap();
+        let error = verifiable_config("cli:9092", Some(file.path()), None, -1).unwrap_err();
+        assert!(error.to_string().contains("unsupported TLS store type"));
+        let mut store = tempfile::NamedTempFile::new().unwrap();
+        store
+            .write_all(
+                &base64::engine::general_purpose::STANDARD
+                    .decode(
+                        include_str!("../tests/fixtures/kafka-jks/server-ca.b64")
+                            .lines()
+                            .collect::<String>(),
+                    )
+                    .unwrap(),
+            )
+            .unwrap();
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        writeln!(file, "security.protocol=SSL\nssl.truststore.type=JKS\nssl.truststore.password=jks-store-password\nssl.truststore.location={}", store.path().display()).unwrap();
+        let client = verifiable_config("cli:9092", Some(file.path()), None, -1).unwrap();
+        assert!(
+            client
+                .get("ssl.ca.pem")
+                .unwrap()
+                .contains("BEGIN CERTIFICATE")
+        );
+        assert_eq!(client.get("ssl.truststore.type"), None);
     }
 
     #[test]

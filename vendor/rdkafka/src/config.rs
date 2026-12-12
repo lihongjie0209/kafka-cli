@@ -50,12 +50,45 @@ const SANITIZED_VALUE_PLACEHOLDER: &str = "[sanitized for safety]";
 // config_map's public value semantics stay upstream-compatible. Explicit
 // accessors can return raw PEM; implicit Debug and errors must never do so.
 fn private_config(key: &str) -> bool {
-    key == "ssl.key.pem" || SENSITIVE_CONFIG_KEYS.contains(&key)
+    key.ends_with(".password")
+        || key.ends_with(".secret")
+        || matches!(key, "ssl.key.pem" | "sasl.oauthbearer.config")
+        || SENSITIVE_CONFIG_KEYS.contains(&key)
+}
+
+fn zeroize_property(key: &str, value: &mut String) {
+    use zeroize::Zeroize;
+    if private_config(key) {
+        value.zeroize();
+    }
 }
 
 #[cfg(test)]
 mod sensitive_config_drop_tests {
     use super::ClientConfig;
+
+    #[test]
+    fn overwrite_remove_extend_share_secret_cleanup_without_changing_values() {
+        let mut secret = String::from("private-value");
+        super::zeroize_property("vendor.secret", &mut secret);
+        assert!(secret.is_empty());
+        let mut public = String::from("public-certificate");
+        super::zeroize_property("ssl.certificate.pem", &mut public);
+        assert_eq!(public, "public-certificate");
+        let mut config = ClientConfig::new();
+        config.set("ssl.key.pem", "first");
+        let copy = config.clone();
+        config.set("ssl.key.pem", "second");
+        assert_eq!(copy.get("ssl.key.pem"), Some("first"));
+        assert_eq!(config.get("ssl.key.pem"), Some("second"));
+        config.remove("ssl.key.pem");
+        assert_eq!(config.get("ssl.key.pem"), None);
+        config.extend([
+            ("sasl.password".into(), "first".into()),
+            ("sasl.password".into(), "last".into()),
+        ]);
+        assert_eq!(config.get("sasl.password"), Some("last"));
+    }
 
     #[test]
     fn drop_cleanup_zeroizes_sensitive_strings_and_preserves_public_certificate() {
@@ -216,12 +249,14 @@ impl NativeClientConfig {
         let mut err_buf = ErrBuf::new();
         let key_c = CString::new(key)?;
         let sensitive = private_config(key);
-        let value_c = CString::new(value)?;
+        // rd_kafka_conf_set copies its input. Clear the temporary FFI bytes
+        // afterward as well as the retained Rust configuration strings.
+        let value_c = zeroize::Zeroizing::new(CString::new(value)?.into_bytes_with_nul());
         let ret = unsafe {
             rdsys::rd_kafka_conf_set(
                 self.ptr(),
                 key_c.as_ptr(),
-                value_c.as_ptr(),
+                value_c.as_ptr().cast(),
                 err_buf.as_mut_ptr(),
                 err_buf.capacity(),
             )
@@ -284,11 +319,8 @@ impl Drop for ClientConfig {
 
 impl ClientConfig {
     fn zeroize_sensitive(&mut self) {
-        use zeroize::Zeroize;
         for (key, value) in &mut self.conf_map {
-            if private_config(key) {
-                value.zeroize();
-            }
+            zeroize_property(key, value);
         }
     }
 }
@@ -308,10 +340,12 @@ impl ClientConfig {
         }
     }
 
-    /// Returns a sanitized view of the underlying config map.
+    /// Returns the upstream-compatible view of the underlying config map.
     ///
-    /// Sensitive keys have their values replaced with a placeholder string so they never appear in
-    /// clear text when inspected.
+    /// The original password-key list uses placeholders. Other explicit values,
+    /// including `ssl.key.pem`, OAuth config and extension secret properties,
+    /// remain raw for API compatibility. Do not log this returned map; format
+    /// `ClientConfig` with Debug for a private-value-filtered diagnostic instead.
     pub fn config_map(&self) -> BTreeMap<&str, &str> {
         self.conf_map
             .iter()
@@ -347,13 +381,17 @@ impl ClientConfig {
         K: Into<String>,
         V: Into<String>,
     {
-        self.conf_map.insert(key.into(), value.into());
+        let (key, value) = (key.into(), value.into());
+        self.remove(&key);
+        self.conf_map.insert(key, value);
         self
     }
 
     /// Removes a parameter from the configuration.
     pub fn remove<'a>(&'a mut self, key: &str) -> &'a mut ClientConfig {
-        self.conf_map.remove(key);
+        if let Some(mut value) = self.conf_map.remove(key) {
+            zeroize_property(key, &mut value);
+        }
         self
     }
 
@@ -404,7 +442,9 @@ impl Extend<(String, String)> for ClientConfig {
     where
         I: IntoIterator<Item = (String, String)>,
     {
-        self.conf_map.extend(iter)
+        for (key, value) in iter {
+            self.set(key, value);
+        }
     }
 }
 

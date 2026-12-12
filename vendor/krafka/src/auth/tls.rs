@@ -240,10 +240,16 @@ fn finish_with_client_auth(
 
 /// Load certificates from a PEM file.
 fn load_certs(path: &str) -> Result<Vec<CertificateDer<'static>>> {
-    CertificateDer::pem_file_iter(Path::new(path))
+    let certs = CertificateDer::pem_file_iter(Path::new(path))
         .map_err(|e| KrafkaError::config(format!("Failed to open cert file {path}: {e}")))?
         .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(|e| KrafkaError::config(format!("Failed to parse cert file {path}: {e}")))
+        .map_err(|e| KrafkaError::config(format!("Failed to parse cert file {path}: {e}")))?;
+    if certs.is_empty() {
+        return Err(KrafkaError::config(
+            "PEM certificate file contains no certificates",
+        ));
+    }
+    Ok(certs)
 }
 
 /// Load a private key from a PEM file.

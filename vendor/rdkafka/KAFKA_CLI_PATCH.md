@@ -17,6 +17,14 @@ ClientConfig drops. The manifest adds only zeroize 1.8 (already in the root
 dependency graph). The existing zeroize crate supplies memory erasure rather
 than a local unsafe wiping implementation.
 
+The final configuration audit extends private detection to password/secret
+suffixes and OAuth config strings without changing public config_map semantics.
+set/remove/extend clear displaced owned secret values, not only the values left
+at Drop; extend remains last-value-wins. FFI scratch bytes are zeroized after
+CString conversion on both native setter success and failure. NUL conversion
+keeps its upstream error variant/payload and masked Debug/Display; this is not
+a claim that every caller-owned error payload or third-party copy is erased.
+
 Public constructors, signatures, Clone, set/get/remove/extend/from-iterator and
 native creation behavior remain unchanged. Debug is sanitized. `get` returns
 the configured value. `config_map` preserves upstream's existing behavior:

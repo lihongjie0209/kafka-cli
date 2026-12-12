@@ -1,21 +1,30 @@
 # JKS native support audit
 
-This initial audit's findings are preserved below. The subsequent bounded native
-implementation and its executed scope are documented in
-[the JKS fixture guide](../tests/fixtures/kafka-jks/README.md).
+Sun JKS v1/v2 native support was delivered in 8117df8 and merged into master.
+The executed native/bundled four-success/80-negative matrix and supported scope
+are documented in [the JKS fixture guide](../tests/fixtures/kafka-jks/README.md).
+Runtime remains one Rust executable: Java/keytool are test oracles only.
 
-Scope: trust anchors and TLS client private keys in genuine JKS, keeping one
-Rust executable at runtime. This is a dependency/source audit and reproducible
-parser probe, not delivered JKS CLI support. Cargo.toml/Cargo.lock and production
-auth code are unchanged. Java/keytool may generate test oracles only.
+This document preserves the initial dependency review and records the subsequent
+configuration/lifecycle audit. It is not the global compatibility matrix.
 
-## Current gap and feasible design
+Runtime dependency review found no Java, Python, keytool, helper process or
+environment-variable workaround in JKS decoding or either TLS material path.
+This audit adds no Cargo dependency or feature. The SDK's native/default and
+bundled build/link choices remain those documented by
+[native packaging](NATIVE_PACKAGING.md); one executable does not imply that
+every native/default platform build is fully static. Build/archive tools and
+test oracles are distinct from runtime dependencies.
 
-`config::client_config` currently maps Java truststore/keystore location names
-to PEM locations; `protocol_auth` uses PEM paths too. This normalization does
-not parse a JKS container. Therefore current PEM success must not be presented
-as Java JKS compatibility. Native implementation is feasible; no Kafka wire
-change or external runtime helper is needed.
+## Implemented design and scope
+
+`src/jks.rs` reads bounded genuine JKS stores and verifies their full digest;
+`config::client_config` supplies in-memory PEM to librdkafka and `protocol_auth`
+supplies in-memory DER to krafka. PEM alias normalization alone is not JKS
+compatibility. Neither path creates a decrypted key file, calls Java or mutates
+the process environment. Supported identities are one RSA or named-curve EC
+PKCS#8 v0 key with a chain. JCEKS, PKCS12, other key algorithms/attributes and
+ambiguous multiple-key identities remain explicitly unsupported.
 
 JKS v1/v2 contains trusted certificate entries and protected PKCS#8 private keys.
 The store integrity check and Sun key protector use SHA-1 for legacy format
@@ -33,7 +42,7 @@ PKCS12 (Java's dual-format loader may accept PKCS12 under a JKS name).
 | --- | --- | --- | --- |
 | `jks = 0.3.3`, MIT, defaults disabled | Narrow read API; avoids optional PKCS12/RNG dependencies | Confirmed DER panic; raw declared-length allocations; byte-wise password expansion; ordinary UTF-8 alias parsing | Do not adopt unchanged |
 | `keystore-jks = 1.0.0`, MIT OR Apache-2.0 | UTF-16 password handling, modified UTF reader, bounded input reads and constant-time digest comparison in reviewed paths | Mandatory keystore-crypto 1.0.0 has 44 direct crypto dependencies, including many unrelated ciphers/hashes; no narrow feature gate | Do not add full graph for JKS TLS |
-| Small JKS-only reader using existing `ring` | Existing dependency supplies legacy SHA-1; no broad new crypto graph; bounded DER and entry parser can have focused ownership | Local parser needs malformed-input and Java interoperability testing plus review | Preferred implementation direction after this audit |
+| Small JKS-only reader using existing `ring` | Existing dependency supplies legacy SHA-1; no broad new crypto graph; bounded DER and entry parser have focused ownership | Requires bounded-input and Java interoperability tests | Implemented; executed scope in fixture guide |
 
 Sources: [jks manifest](https://docs.rs/crate/jks/0.3.3/source/Cargo.toml.orig),
 [jks decoder](https://docs.rs/crate/jks/0.3.3/source/src/decoder.rs),
@@ -74,7 +83,7 @@ keystore-jks-1.0.0     a72214217774aa0652b12114b57d5d6f3307316680135c87c42dfbd44
 keystore-crypto-1.0.0  05b019e8a79d49d154f0f5df31a973805a9fdc26ceb73ae14897cded07cd42ce
 ```
 
-## Implementation boundaries and acceptance before shipping
+## Implemented boundaries and acceptance
 
 1. Dispatch explicit JKS types by magic/version, keeping existing PEM behavior;
    reject JCEKS, PKCS12 and unknown types with specific errors until supported.
@@ -85,7 +94,7 @@ keystore-crypto-1.0.0  05b019e8a79d49d154f0f5df31a973805a9fdc26ceb73ae14897cded0
    panic or attacker-controlled allocation. Compare digests in constant time.
 3. Convert trusted certificates and one selected key/chain in memory. Native
    librdkafka accepts `ssl.ca.pem`, `ssl.certificate.pem`, `ssl.key.pem`; krafka
-   needs additive in-memory TLS material support. Preserve `protocol_auth` and
+   has additive in-memory TLS material support. Preserve `protocol_auth` and
    existing public constructors. Avoid secret temp files and process environment
    mutation. Erase decrypted key/password scratch buffers using existing
    zeroization facilities where available.
@@ -99,8 +108,61 @@ keystore-crypto-1.0.0  05b019e8a79d49d154f0f5df31a973805a9fdc26ceb73ae14897cded0
    panic and bounded memory. Then execute real native/bundled Admin/produce/
    consume/protocol positive and wrong-CA/wrong-key/missing-cert negative matrices.
 
-Remaining gap: the reviewed implementation direction is not yet a JKS runtime
-feature. No claim of JKS login coverage is made by the existing PEM/token/mTLS
-matrices. The next change should implement only this bounded read/decrypt scope,
-with its independent interoperability/security evidence, rather than importing
-all keystore formats or requiring a Java runtime.
+The independent real JKS matrix covers four successful combinations and 80
+negative checks per build, including non-ASCII passwords through the CLI's Java
+properties decoder. The finite randomized parser corpus is not exhaustive fuzzing.
+No claim of JCEKS/PKCS12 or arbitrary PKCS#8 algorithm support is made.
+
+## Final configuration and lifecycle audit
+
+The follow-up audit found and fixed concrete gaps, with local unit/CLI tests
+rather than repeating the frozen whole authentication matrix:
+
+- Equivalent PEM location aliases are accepted; different values conflict.
+  SASL mechanism aliases compare case-insensitively and normalize to the native
+  canonical property. Different representations (file/inline, JKS/explicit PEM)
+  conflict even when their string values happen to match. No HashMap iteration
+  order decides which trust source wins.
+- PEM store-type metadata is consumed by the CLI, never forwarded as an unknown
+  librdkafka property. Store-password properties require explicit JKS type;
+  unsupported types cannot succeed by silently falling through to PEM.
+- Explicit PEM CAs pin roots in the Rust transport. Empty or binary containers
+  yielding zero PEM certificates are errors, rather than keeping system roots.
+  Java PEM certificate-location aliases work in both transports.
+- Direct user inline PEM and encrypted-PEM password options remain native-SDK
+  capabilities; for SSL/SASL_SSL the Rust protocol transport rejects them before connecting,
+  instead of ignoring them. This does not affect internal JKS DER builders or
+  JKS-generated native in-memory PEM. Token SCRAM and JKS TLS are independent
+  layers and may be combined; tokenauth still requires SASL plus SCRAM.
+- Verifiable producer now uses common auth conversion/validation, including JKS.
+  Its existing file-over-CLI-default precedence is retained and regression-tested;
+  normal client_config still makes its explicit bootstrap argument authoritative.
+  This matches [Kafka 4.3.1 VerifiableProducer createFromArgs](https://github.com/apache/kafka/blob/4.3.1/tools/src/main/java/org/apache/kafka/tools/VerifiableProducer.java):
+  defaults are installed before either selected configuration file is loaded.
+  Repeated identical property names retain Java properties' last-value behavior;
+  equivalent aliases are a separate normalization rule. The bundled librdkafka
+  definition declares sasl.mechanism as an alias of sasl.mechanisms, with one
+  mechanism rather than a list.
+- Internal owned auth maps erase recognized passwords, secrets and private-key
+  PEM on success/error, including skipped JKS password fields. Duplicate parsed
+  secret entries are erased before replacement. Protocol-admin drops this map
+  before awaiting a connection. SDK set/remove/extend and Drop erase displaced
+  or retained recognized secrets; temporary successful FFI value buffers are
+  zeroized. Debug and native setter errors remain redacted.
+
+Ownership boundaries are explicit: public load_properties still returns an
+ordinary caller-owned HashMap on success; its partially parsed owned secrets are
+cleaned on error before ownership transfer. Borrowed protocol_auth cannot erase that caller's
+map. Public get and config_map retain their original values/placeholder rules,
+including raw key PEM from explicit accessors. Controller/storage/external
+callers using these raw APIs own their copies. Parser scratch space, caller
+clones and native/key-provider internals are not claimed to be universally
+erased. Public certificate data is not classified as a private key.
+
+Focused checks: config selection, equivalent/conflicting aliases, no-certificate
+PEM rejection in both SDKs, token+JKS construction, verifiable file precedence,
+secret cleanup, and twelve offline special-format rejections across native and
+direct-controller CLI routes. All preserve the existing protocol_auth signature.
+The twelve cases include unsupported types even when the supplied file is PEM,
+JCEKS/PKCS12 bytes labeled JKS, and unsupported JKS versions. No broker, helper
+runtime or product-range expansion is needed for these rejection tests.

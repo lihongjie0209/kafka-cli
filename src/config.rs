@@ -1,6 +1,12 @@
 //! Kafka client property loading and normalization.
 
-use std::{collections::HashMap, fs::File, path::Path};
+use std::{
+    collections::HashMap,
+    fs::File,
+    ops::{Deref, DerefMut},
+    path::Path,
+};
+use zeroize::Zeroize;
 
 use krafka::{
     admin::{AdminClient, AdminClientBuilder},
@@ -12,26 +18,103 @@ use crate::error::{Error, Result};
 
 /// Loads a Kafka properties file.
 pub fn load_properties(path: &Path) -> Result<HashMap<String, String>> {
-    let file = File::open(path)?;
-    java_properties::read(file).map_err(|error| Error::Config(error.to_string()))
+    let mut values = AuthProperties::load(Some(path))?;
+    Ok(std::mem::take(&mut values.0))
+}
+
+// Public load_properties keeps its owned HashMap API. Internal auth loading
+// additionally clears owned credential strings on success and every error path.
+#[derive(Default)]
+struct AuthProperties(HashMap<String, String>);
+fn secret_property(key: &str) -> bool {
+    key.ends_with(".password")
+        || key.ends_with(".secret")
+        || matches!(key, "ssl.key.pem" | "sasl.oauthbearer.config")
+}
+impl AuthProperties {
+    fn clear_secrets(&mut self) {
+        for (key, value) in &mut self.0 {
+            if secret_property(key) {
+                value.zeroize();
+            }
+        }
+    }
+    fn load(path: Option<&Path>) -> Result<Self> {
+        let mut values = Self::default();
+        if let Some(path) = path {
+            java_properties::PropertiesIter::new(File::open(path)?)
+                .read_into(|key, value| {
+                    let secret = secret_property(&key);
+                    if let Some(mut previous) = values.0.insert(key, value)
+                        && secret
+                    {
+                        previous.zeroize();
+                    }
+                })
+                .map_err(|error| Error::Config(error.to_string()))?;
+        }
+        Ok(values)
+    }
+}
+impl Deref for AuthProperties {
+    type Target = HashMap<String, String>;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+impl DerefMut for AuthProperties {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+impl Drop for AuthProperties {
+    fn drop(&mut self) {
+        self.clear_secrets();
+    }
 }
 
 /// Builds an rdkafka configuration from Java-compatible properties.
 pub fn client_config(bootstrap: &str, path: Option<&Path>) -> Result<ClientConfig> {
-    let mut values = match path {
-        Some(path) => load_properties(path)?,
-        None => HashMap::new(),
-    };
+    let mut values = AuthProperties::load(path)?;
     values.insert("bootstrap.servers".into(), bootstrap.into());
-    token_auth(&values)?;
-    let material = jks_material(&values)?;
+    build_client_config(&values)
+}
+
+pub(crate) fn client_config_with_defaults(
+    bootstrap: &str,
+    path: Option<&Path>,
+    defaults: &[(&str, String)],
+) -> Result<ClientConfig> {
+    let mut values = AuthProperties::load(path)?;
+    values
+        .entry("bootstrap.servers".into())
+        .or_insert_with(|| bootstrap.into());
+    for (key, value) in defaults {
+        values.entry((*key).into()).or_insert_with(|| value.clone());
+    }
+    build_client_config(&values)
+}
+
+fn build_client_config(values: &HashMap<String, String>) -> Result<ClientConfig> {
+    token_auth(values)?;
+    validate_auth_selection(values)?;
+    let material = jks_material(values)?;
 
     let mut config = ClientConfig::new();
     for (key, value) in values {
-        if is_jks_property(&key, &material) {
+        if is_jks_property(key, &material) {
             continue;
         }
-        config.set(normalize_key(&key), value);
+        if matches!(key.as_str(), "ssl.truststore.type" | "ssl.keystore.type")
+            && value.eq_ignore_ascii_case("PEM")
+        {
+            continue;
+        }
+        if matches!(key.as_str(), "sasl.mechanism" | "sasl.mechanisms") {
+            config.set("sasl.mechanisms", value.to_ascii_uppercase());
+        } else {
+            config.set(normalize_key(key), value);
+        }
     }
     if let Some(certs) = material.ca {
         let mut pem = String::new();
@@ -57,10 +140,7 @@ pub async fn protocol_admin(
     timeout: std::time::Duration,
     path: Option<&Path>,
 ) -> Result<AdminClient> {
-    let values = match path {
-        Some(path) => load_properties(path)?,
-        None => HashMap::new(),
-    };
+    let values = AuthProperties::load(path)?;
     let connect_timeout = timeout.min(std::time::Duration::from_secs(10));
     let mut builder = AdminClientBuilder::default()
         .bootstrap_servers(bootstrap)
@@ -68,6 +148,7 @@ pub async fn protocol_admin(
         .connect_timeout(connect_timeout)
         .request_timeout(timeout);
     let auth = protocol_auth(&values)?;
+    drop(values);
     if let Some(auth) = auth {
         builder = builder.auth(auth);
     }
@@ -76,42 +157,13 @@ pub async fn protocol_admin(
 
 pub(crate) fn protocol_auth(values: &HashMap<String, String>) -> Result<Option<AuthConfig>> {
     let token_auth = token_auth(values)?;
+    validate_auth_selection(values)?;
     let material = jks_material(values)?;
     let security = values
         .get("security.protocol")
         .map_or("PLAINTEXT", String::as_str)
         .to_ascii_uppercase();
-    let tls = || -> Result<TlsConfig> {
-        let mut tls = material.ca.as_ref().map_or_else(
-            || TlsConfig::new().with_native_roots(),
-            |certs| TlsConfig::new().with_ca_cert_der(certs.clone()),
-        );
-        if material.ca.is_none()
-            && let Some(ca) = values
-                .get("ssl.ca.location")
-                .or_else(|| values.get("ssl.truststore.location"))
-        {
-            tls = tls.with_ca_cert(ca);
-        }
-        if let Some((chain, key)) = &material.identity {
-            tls = tls.with_client_cert_der(chain.clone(), key.to_vec());
-        } else {
-            match (
-                values.get("ssl.certificate.location"),
-                values.get("ssl.key.location"),
-            ) {
-                (Some(cert), Some(key)) => tls = tls.with_client_cert(cert, key),
-                (None, None) => {}
-                _ => {
-                    return Err(Error::Config(
-                        "ssl.certificate.location and ssl.key.location must be configured together"
-                            .into(),
-                    ));
-                }
-            }
-        }
-        Ok(tls)
-    };
+    let tls = || protocol_tls(values, &material);
     let credentials = || -> Result<(&str, &str)> {
         let username = values
             .get("sasl.username")
@@ -171,6 +223,109 @@ pub(crate) fn protocol_auth(values: &HashMap<String, String>) -> Result<Option<A
         }
     };
     Ok(auth.map(|auth| auth.with_scram_token_auth(token_auth)))
+}
+
+fn validate_auth_selection(values: &HashMap<String, String>) -> Result<()> {
+    for prefix in ["ssl.truststore", "ssl.keystore"] {
+        if values.contains_key(&format!("{prefix}.password"))
+            && !values
+                .get(&format!("{prefix}.type"))
+                .is_some_and(|kind| kind.eq_ignore_ascii_case("JKS"))
+        {
+            return Err(Error::Config("store passwords require explicit JKS type; encrypted PEM and PKCS12 stores are not supported through Java store options".into()));
+        }
+    }
+    for keys in [
+        &["ssl.ca.location", "ssl.truststore.location", "ssl.ca.pem"][..],
+        &[
+            "ssl.certificate.location",
+            "ssl.keystore.location",
+            "ssl.certificate.pem",
+        ],
+        &["ssl.key.location", "ssl.key.pem"],
+    ] {
+        let selected = keys
+            .iter()
+            .filter_map(|key| values.get(*key))
+            .collect::<Vec<_>>();
+        let file_aliases_only = !values.contains_key(keys[keys.len() - 1]);
+        let jks_store = match keys[0] {
+            "ssl.ca.location" => values.get("ssl.truststore.type"),
+            "ssl.certificate.location" => values.get("ssl.keystore.type"),
+            _ => None,
+        }
+        .is_some_and(|kind| kind.eq_ignore_ascii_case("JKS"));
+        if selected.len() > 1
+            && !(file_aliases_only
+                && !jks_store
+                && selected.windows(2).all(|pair| pair[0] == pair[1]))
+        {
+            return Err(Error::Config(format!(
+                "conflicting authentication properties: {}",
+                keys.join(", ")
+            )));
+        }
+    }
+    if let (Some(one), Some(many)) = (values.get("sasl.mechanism"), values.get("sasl.mechanisms"))
+        && !one.eq_ignore_ascii_case(many)
+    {
+        return Err(Error::Config(
+            "conflicting authentication properties: sasl.mechanism, sasl.mechanisms".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn protocol_tls(values: &HashMap<String, String>, material: &JksMaterial) -> Result<TlsConfig> {
+    if ["ssl.ca.pem", "ssl.certificate.pem", "ssl.key.pem"]
+        .iter()
+        .any(|key| values.contains_key(*key))
+    {
+        return Err(Error::Config("direct inline PEM properties are unsupported by the Rust protocol transport; use PEM locations or JKS stores".into()));
+    }
+    if material.identity.is_none() && values.contains_key("ssl.key.password") {
+        return Err(Error::Config("encrypted PEM key passwords are unsupported by the Rust protocol transport; use a JKS identity".into()));
+    }
+    let ca_path = values
+        .get("ssl.ca.location")
+        .or_else(|| values.get("ssl.truststore.location"));
+    let mut tls = material.ca.as_ref().map_or_else(
+        || {
+            if ca_path.is_some() {
+                TlsConfig::new()
+            } else {
+                TlsConfig::new().with_native_roots()
+            }
+        },
+        |certs| TlsConfig::new().with_ca_cert_der(certs.clone()),
+    );
+    if material.ca.is_none()
+        && let Some(ca) = values
+            .get("ssl.ca.location")
+            .or_else(|| values.get("ssl.truststore.location"))
+    {
+        tls = tls.with_ca_cert(ca);
+    }
+    if let Some((chain, key)) = &material.identity {
+        tls = tls.with_client_cert_der(chain.clone(), key.to_vec());
+    } else {
+        match (
+            values
+                .get("ssl.certificate.location")
+                .or_else(|| values.get("ssl.keystore.location")),
+            values.get("ssl.key.location"),
+        ) {
+            (Some(cert), Some(key)) => tls = tls.with_client_cert(cert, key),
+            (None, None) => {}
+            _ => {
+                return Err(Error::Config(
+                    "ssl.certificate.location and ssl.key.location must be configured together"
+                        .into(),
+                ));
+            }
+        }
+    }
+    Ok(tls)
 }
 
 #[derive(Default)]
@@ -301,6 +456,182 @@ mod tests {
     use std::io::Write;
 
     use super::*;
+
+    #[test]
+    fn equivalent_aliases_are_deterministic_but_different_representations_conflict() {
+        let mut values = HashMap::from([
+            ("security.protocol".into(), "SASL_SSL".into()),
+            ("ssl.ca.location".into(), "/same/ca.pem".into()),
+            ("ssl.truststore.location".into(), "/same/ca.pem".into()),
+            ("ssl.truststore.type".into(), "PEM".into()),
+            ("sasl.mechanism".into(), "plain".into()),
+            ("sasl.mechanisms".into(), "PLAIN".into()),
+            ("sasl.username".into(), "alice".into()),
+            ("sasl.password".into(), "SECRET-MARKER".into()),
+        ]);
+        let native = build_client_config(&values).unwrap();
+        assert_eq!(native.get("ssl.ca.location"), Some("/same/ca.pem"));
+        assert_eq!(native.get("sasl.mechanisms"), Some("PLAIN"));
+        assert_eq!(native.get("sasl.mechanism"), None);
+        let auth = protocol_auth(&values).unwrap().unwrap();
+        assert!(!auth.tls_config().unwrap().use_native_roots());
+        values.insert("ssl.ca.pem".into(), "/same/ca.pem".into());
+        assert!(build_client_config(&values).is_err());
+        values.remove("ssl.ca.pem");
+        values.insert("ssl.truststore.type".into(), "JKS".into());
+        assert!(
+            build_client_config(&values)
+                .unwrap_err()
+                .to_string()
+                .contains("conflicting")
+        );
+    }
+
+    #[test]
+    fn auth_alias_conflicts_are_rejected_before_any_backend_or_store_io() {
+        for pair in [
+            ["ssl.ca.location", "ssl.truststore.location"],
+            ["ssl.ca.location", "ssl.ca.pem"],
+            ["ssl.certificate.location", "ssl.keystore.location"],
+            ["ssl.key.location", "ssl.key.pem"],
+            ["sasl.mechanism", "sasl.mechanisms"],
+        ] {
+            let values = HashMap::from([
+                (pair[0].into(), "SECRET-A".into()),
+                (pair[1].into(), "SECRET-B".into()),
+            ]);
+            for error in [
+                build_client_config(&values).unwrap_err(),
+                protocol_auth(&values).unwrap_err(),
+            ] {
+                let error = error.to_string();
+                assert!(error.contains("conflicting authentication"));
+                assert!(!error.contains("SECRET-A") && !error.contains("SECRET-B"));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn explicit_pem_aliases_pin_roots_and_binary_or_empty_files_cannot_fall_back() {
+        for payload in [
+            &b""[..],
+            &b"\xce\xce\xce\xce\0\0\0\x02"[..],
+            &b"\x30\x82\0\x10"[..],
+        ] {
+            let mut file = tempfile::NamedTempFile::new().unwrap();
+            file.write_all(payload).unwrap();
+            let values = HashMap::from([
+                ("security.protocol".into(), "SSL".into()),
+                ("ssl.truststore.type".into(), "PEM".into()),
+                (
+                    "ssl.truststore.location".into(),
+                    file.path().to_str().unwrap().into(),
+                ),
+            ]);
+            let native = build_client_config(&values).unwrap();
+            assert!(native.get("ssl.truststore.type").is_none());
+            assert!(native.create::<rdkafka::producer::BaseProducer>().is_err());
+            let auth = protocol_auth(&values).unwrap().unwrap();
+            let tls = auth.tls_config().unwrap();
+            assert!(!tls.use_native_roots());
+            assert!(tls.verify_server_cert());
+            assert!(krafka::auth::build_tls_config(tls).await.is_err());
+        }
+        let values = HashMap::from([
+            ("security.protocol".into(), "SSL".into()),
+            ("ssl.keystore.type".into(), "PEM".into()),
+            ("ssl.keystore.location".into(), "/fixture/cert.pem".into()),
+            ("ssl.key.location".into(), "/fixture/key.pem".into()),
+        ]);
+        let auth = protocol_auth(&values).unwrap().unwrap();
+        assert_eq!(
+            auth.tls_config().unwrap().client_cert_path(),
+            Some("/fixture/cert.pem")
+        );
+        for key in [
+            "ssl.ca.pem",
+            "ssl.certificate.pem",
+            "ssl.key.pem",
+            "ssl.key.password",
+        ] {
+            let mut values = HashMap::from([("security.protocol".into(), "SSL".into())]);
+            values.insert(key.into(), "PRIVATE-SECRET-MARKER".into());
+            let error = protocol_auth(&values).unwrap_err().to_string();
+            assert!(error.contains("unsupported"));
+            assert!(!error.contains("PRIVATE-SECRET-MARKER"));
+        }
+    }
+
+    #[test]
+    fn owned_auth_properties_cleanup_covers_skipped_store_passwords_and_secret_strings() {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        writeln!(file, "sasl.password=first\nsasl.password=last\n").unwrap();
+        let loaded = AuthProperties::load(Some(file.path())).unwrap();
+        assert_eq!(loaded["sasl.password"], "last");
+        let mut values = AuthProperties::default();
+        for key in [
+            "ssl.truststore.password",
+            "ssl.keystore.password",
+            "ssl.key.password",
+            "ssl.key.pem",
+            "sasl.password",
+            "sasl.oauthbearer.config",
+            "vendor.secret",
+        ] {
+            values.insert(key.into(), "SECRET-MARKER".into());
+        }
+        values.insert("ssl.certificate.pem".into(), "PUBLIC-CERT".into());
+        values.clear_secrets();
+        for (key, value) in values.iter() {
+            if secret_property(key) {
+                assert!(value.is_empty());
+            }
+        }
+        assert_eq!(values["ssl.certificate.pem"], "PUBLIC-CERT");
+        drop(values);
+    }
+
+    #[test]
+    fn delegation_token_and_jks_remain_independent_auth_layers() {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(
+                include_str!("../tests/fixtures/kafka-jks/server-ca.b64")
+                    .lines()
+                    .collect::<String>(),
+            )
+            .unwrap();
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        file.write_all(&bytes).unwrap();
+        let values = HashMap::from([
+            ("security.protocol".into(), "SASL_SSL".into()),
+            ("sasl.mechanism".into(), "SCRAM-SHA-512".into()),
+            ("sasl.token.auth".into(), "true".into()),
+            ("sasl.username".into(), "token-id".into()),
+            ("sasl.password".into(), "TOKEN-HMAC-MARKER".into()),
+            ("ssl.truststore.type".into(), "JKS".into()),
+            (
+                "ssl.truststore.location".into(),
+                file.path().to_str().unwrap().into(),
+            ),
+            (
+                "ssl.truststore.password".into(),
+                "jks-store-password".into(),
+            ),
+        ]);
+        let native = build_client_config(&values).unwrap();
+        assert!(
+            native
+                .get("ssl.ca.pem")
+                .unwrap()
+                .contains("BEGIN CERTIFICATE")
+        );
+        assert_eq!(native.get("sasl.password"), Some("TOKEN-HMAC-MARKER"));
+        let auth = protocol_auth(&values).unwrap().unwrap();
+        assert!(auth.scram_token_auth());
+        assert!(!auth.tls_config().unwrap().use_native_roots());
+        assert!(!format!("{native:?} {auth:?}").contains("TOKEN-HMAC-MARKER"));
+    }
 
     #[test]
     fn java_unicode_password_escapes_support_pairs_without_echoing_invalid_input() {

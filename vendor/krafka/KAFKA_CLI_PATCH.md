@@ -26,6 +26,13 @@ Upgrade by comparing these two auth source files with the baseline; drop this
 delta if upstream gains an equivalent memory API, retaining PEM/JKS TLS/mTLS
 tests and Debug redaction checks.
 
+Final TLS audit: a PEM certificate loader returning zero certificates is now a
+configuration error, including empty files and non-PEM binary containers. This
+prevents explicit CA paths from silently leaving an existing root store usable.
+The CLI separately pins explicitly selected PEM CAs; an SDK caller's explicit
+with_native_roots additive choice is preserved. Existing file APIs/signatures
+and internal JKS in-memory DER builders remain unchanged.
+
 Delegation-token delta: AuthConfig::with_scram_token_auth and
 ScramClient::with_token_auth append tokenauth=true to client-first-message-bare.
 The existing SCRAM proof calculation signs the full message including this

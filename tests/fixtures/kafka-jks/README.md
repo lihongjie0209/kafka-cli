@@ -22,6 +22,23 @@ keystore password when omitted. Store passwords are required, including explicit
 empty passwords, because integrity verification is never skipped. Select JKS
 explicitly; existing PEM location properties keep their behavior. An explicit
 JKS truststore pins its trusted entries rather than adding platform roots.
+Explicit PEM CAs now pin roots too; a file with no PEM certificates is rejected.
+
+Equivalent PEM location aliases are allowed; conflicting values are rejected.
+SASL mechanism aliases accept equivalent case-insensitive values and normalize
+to one canonical native setting. File/inline and JKS/explicit-PEM sources cannot
+override each other. PEM `type` metadata is consumed locally. Store passwords
+require explicit JKS; JCEKS/PKCS12 are not inferred from a filename or silently
+treated as PEM. Token SCRAM login and JKS TLS are independent, compatible layers.
+
+Direct inline PEM and encrypted PEM passwords supplied by users are supported
+only where the native SDK supports them; Rust protocol SSL/SASL_SSL connections
+reject these options before connecting. Use PEM locations with unencrypted keys or JKS for
+the shared path. Internal JKS memory builders remain supported. Verifiable
+producer uses the same auth conversion while retaining file-over-default order.
+For repeated identical property names the Java properties last-value rule is
+unchanged. This is distinct from alias conflicts: equivalent aliases produce
+the same normalized configuration, while contradictory sources are errors.
 
 ## Read-only scope and bounds
 
@@ -53,6 +70,10 @@ Password/key scratch buffers use zeroize. ClientConfig's retained sensitive
 strings are zeroized on Drop; krafka's shared identity is zeroized when its final
 owner drops. Native SDK/key-provider allocations remain under their own lifetime
 management; this does not claim erasure of every internal third-party copy.
+Internal owned auth maps, displaced SDK values and temporary successful FFI
+buffers are also cleaned. Public load_properties/borrowed protocol_auth and
+explicit accessor results remain caller-owned boundaries; parser scratch,
+external copies and every provider allocation are not claimed to be erased.
 
 rust-rdkafka Debug and setter errors are protected by the small
 [local patch](../../../vendor/rdkafka/KAFKA_CLI_PATCH.md).
@@ -69,6 +90,7 @@ bash scripts/test-jks.sh /tmp/kafka-auth-target/debug/kafka
 CARGO_TARGET_DIR=/tmp/kafka-auth-target cargo test --locked --features bundled --test kafka_jks_integration -- --ignored --nocapture
 CARGO_TARGET_DIR=/tmp/kafka-auth-target cargo test --locked --lib jks::tests
 CARGO_TARGET_DIR=/tmp/kafka-auth-target cargo test --locked --test config_secret_redaction
+CARGO_TARGET_DIR=/tmp/kafka-auth-target cargo test --locked --test auth_config_audit
 NATIVE_SECRET_AUDIT_TARGET_DIR=/tmp/kafka-sdk-secret-audit-target bash scripts/audit-native-config-secrets.sh
 CARGO_TARGET_DIR=/tmp/kafka-sdk-secret-audit-target cargo test --manifest-path vendor/rdkafka/Cargo.toml --features ssl --lib drop_cleanup_zeroizes_sensitive_strings_and_preserves_public_certificate
 CARGO_TARGET_DIR=/tmp/kafka-jks-package-target cargo package --manifest-path vendor/rdkafka/Cargo.toml --allow-dirty --no-verify
