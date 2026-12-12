@@ -110,9 +110,11 @@ fn redirects_are_typed_errors_without_a_second_connection() {
 
 #[test]
 fn invalid_json_and_response_and_header_limits_fail_closed() {
-    let headers = (0..80)
-        .map(|number| format!("X-{number}: {}\r\n", "x".repeat(1000)))
-        .collect::<String>();
+    let mut headers = String::new();
+    for number in 0..80 {
+        use std::fmt::Write as _;
+        write!(headers, "X-{number}: {}\r\n", "x".repeat(1000)).unwrap();
+    }
     for (reply, kind) in [
         (response("200 OK", b"not-json", ""), "json"),
         (
