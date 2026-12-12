@@ -1,0 +1,217 @@
+{
+  "oracle": "Kafka 4.4.0 actual StorageTool",
+  "mappings": [
+    {
+      "release": null,
+      "output": "metadata.version=33 (4.4-IV2)\nkraft.version=1\ntransaction.version=2\ngroup.version=1\neligible.leader.replicas.version=1\nshare.version=2\nstreams.version=1\n"
+    },
+    {
+      "release": "3.9-IV0",
+      "output": "metadata.version=21 (3.9-IV0)\nkraft.version=1\ntransaction.version=0\ngroup.version=0\neligible.leader.replicas.version=0\nshare.version=0\nstreams.version=0\n"
+    },
+    {
+      "release": "4.3-IV0",
+      "output": "metadata.version=30 (4.3-IV0)\nkraft.version=1\ntransaction.version=2\ngroup.version=1\neligible.leader.replicas.version=1\nshare.version=1\nstreams.version=1\n"
+    },
+    {
+      "release": "4.4-IV0",
+      "output": "metadata.version=31 (4.4-IV0)\nkraft.version=1\ntransaction.version=2\ngroup.version=1\neligible.leader.replicas.version=1\nshare.version=2\nstreams.version=1\n"
+    },
+    {
+      "release": "4.4-IV1",
+      "output": "metadata.version=32 (4.4-IV1)\nkraft.version=1\ntransaction.version=2\ngroup.version=1\neligible.leader.replicas.version=1\nshare.version=2\nstreams.version=1\n"
+    },
+    {
+      "release": "4.4-IV2",
+      "output": "metadata.version=33 (4.4-IV2)\nkraft.version=1\ntransaction.version=2\ngroup.version=1\neligible.leader.replicas.version=1\nshare.version=2\nstreams.version=1\n"
+    },
+    {
+      "release": "4.4",
+      "output": "metadata.version=33 (4.4)\nkraft.version=1\ntransaction.version=2\ngroup.version=1\neligible.leader.replicas.version=1\nshare.version=2\nstreams.version=1\n"
+    },
+    {
+      "release": "4.4.0",
+      "output": "metadata.version=33 (4.4.0)\nkraft.version=1\ntransaction.version=2\ngroup.version=1\neligible.leader.replicas.version=1\nshare.version=2\nstreams.version=1\n"
+    },
+    {
+      "release": "4.5-IV0",
+      "output": "metadata.version=34 (4.5-IV0)\nkraft.version=1\ntransaction.version=2\ngroup.version=1\neligible.leader.replicas.version=1\nshare.version=2\nstreams.version=1\n"
+    }
+  ],
+  "dependencies": [
+    {
+      "feature": "metadata.version=7",
+      "output": "metadata.version=7 (3.3-IV3) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=8",
+      "output": "metadata.version=8 (3.4-IV0) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=9",
+      "output": "metadata.version=9 (3.5-IV0) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=10",
+      "output": "metadata.version=10 (3.5-IV1) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=11",
+      "output": "metadata.version=11 (3.5-IV2) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=12",
+      "output": "metadata.version=12 (3.6-IV0) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=13",
+      "output": "metadata.version=13 (3.6-IV1) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=14",
+      "output": "metadata.version=14 (3.6-IV2) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=15",
+      "output": "metadata.version=15 (3.7-IV0) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=16",
+      "output": "metadata.version=16 (3.7-IV1) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=17",
+      "output": "metadata.version=17 (3.7-IV2) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=18",
+      "output": "metadata.version=18 (3.7-IV3) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=19",
+      "output": "metadata.version=19 (3.7-IV4) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=20",
+      "output": "metadata.version=20 (3.8-IV0) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=21",
+      "output": "metadata.version=21 (3.9-IV0) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=22",
+      "output": "metadata.version=22 (4.0-IV0) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=23",
+      "output": "metadata.version=23 (4.0-IV1) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=24",
+      "output": "metadata.version=24 (4.0-IV2) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=25",
+      "output": "metadata.version=25 (4.0-IV3) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=26",
+      "output": "metadata.version=26 (4.1-IV0) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=27",
+      "output": "metadata.version=27 (4.1-IV1) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=28",
+      "output": "metadata.version=28 (4.2-IV0) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=29",
+      "output": "metadata.version=29 (4.2-IV1) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=30",
+      "output": "metadata.version=30 (4.3-IV0) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=31",
+      "output": "metadata.version=31 (4.4-IV0) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=32",
+      "output": "metadata.version=32 (4.4-IV1) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=33",
+      "output": "metadata.version=33 (4.4-IV2) has no dependencies.\n"
+    },
+    {
+      "feature": "metadata.version=34",
+      "output": "metadata.version=34 (4.5-IV0) has no dependencies.\n"
+    },
+    {
+      "feature": "kraft.version=0",
+      "output": "kraft.version=0 has no dependencies.\n"
+    },
+    {
+      "feature": "kraft.version=1",
+      "output": "kraft.version=1 has no dependencies.\n"
+    },
+    {
+      "feature": "transaction.version=0",
+      "output": "transaction.version=0 has no dependencies.\n"
+    },
+    {
+      "feature": "transaction.version=1",
+      "output": "transaction.version=1 has no dependencies.\n"
+    },
+    {
+      "feature": "transaction.version=2",
+      "output": "transaction.version=2 has no dependencies.\n"
+    },
+    {
+      "feature": "group.version=0",
+      "output": "group.version=0 has no dependencies.\n"
+    },
+    {
+      "feature": "group.version=1",
+      "output": "group.version=1 has no dependencies.\n"
+    },
+    {
+      "feature": "eligible.leader.replicas.version=0",
+      "output": "eligible.leader.replicas.version=0 has no dependencies.\n"
+    },
+    {
+      "feature": "eligible.leader.replicas.version=1",
+      "output": "eligible.leader.replicas.version=1 requires:\n    metadata.version=23 (4.0-IV1)\n"
+    },
+    {
+      "feature": "share.version=0",
+      "output": "share.version=0 has no dependencies.\n"
+    },
+    {
+      "feature": "share.version=1",
+      "output": "share.version=1 has no dependencies.\n"
+    },
+    {
+      "feature": "share.version=2",
+      "output": "share.version=2 has no dependencies.\n"
+    },
+    {
+      "feature": "streams.version=0",
+      "output": "streams.version=0 has no dependencies.\n"
+    },
+    {
+      "feature": "streams.version=1",
+      "output": "streams.version=1 has no dependencies.\n"
+    }
+  ],
+  "oracle_artifacts": {
+    "kafka_2.13-4.4.0.jar": "2880caa1bd99e060f7a8e33df1d49f6b1a989385a6758c6a127ef8bcb38bb0b1",
+    "kafka-server-common-4.4.0.jar": "987786824a52518d63f532e7460cce551149a9e97654efa7aaf7a0a34e4004cc",
+    "kafka-metadata-4.4.0.jar": "26ba6ebbf022a19e9420e18fa1d382fff1c007828b6bf32032c854dd00e81079",
+    "kafka-clients-4.4.0.jar": "9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de"
+  }
+}

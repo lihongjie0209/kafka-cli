@@ -21,6 +21,10 @@ fn storage_queries_match_official_corpus_without_external_runtimes() {
         "fixtures/storage_mapping_official_corpus.json"
     ))
     .unwrap();
+    let latest: Value = serde_json::from_str(include_str!(
+        "fixtures/storage_mapping_44_official_corpus.json"
+    ))
+    .unwrap();
     for mapping in corpus["mappings"].as_array().unwrap() {
         let mut arguments = vec!["storage", "version-mapping"];
         if let Some(release) = mapping["release"].as_str() {
@@ -32,10 +36,21 @@ fn storage_queries_match_official_corpus_without_external_runtimes() {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        assert_eq!(
-            String::from_utf8(output.stdout).unwrap(),
-            mapping["output"].as_str().unwrap()
-        );
+        let actual = String::from_utf8(output.stdout).unwrap();
+        if mapping["release"].is_null() || mapping["release"] == "4.4-IV0" {
+            // 4.3.1's implicit default and experimental 31 are historical
+            // observations; the current storage catalog targets actual 4.4.
+            let expected = latest["mappings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|entry| entry["release"] == mapping["release"])
+                .unwrap();
+            assert_eq!(actual, expected["output"].as_str().unwrap());
+            assert_ne!(actual, mapping["output"].as_str().unwrap());
+        } else {
+            assert_eq!(actual, mapping["output"].as_str().unwrap());
+        }
     }
     for dependency in corpus["dependencies"].as_array().unwrap() {
         let output = native(&[
@@ -59,7 +74,7 @@ fn storage_queries_match_official_corpus_without_external_runtimes() {
 #[test]
 fn invalid_storage_query_is_not_a_successful_referral() {
     for arguments in [
-        vec!["storage", "version-mapping", "--release-version", "4.4-IV1"],
+        vec!["storage", "version-mapping", "--release-version", "4.5-IV1"],
         vec![
             "storage",
             "feature-dependencies",

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Real three-controller initialization and Rust-formatted observer/voter joining.
 
-All format and quorum mutations use the Rust binary. Kafka 4.3.1 Java processes
+All format and quorum mutations use the Rust binary. Official Kafka Java processes
 are servers and read-only test oracles, never production runtime dependencies.
 python3 tests/fixtures/verify_storage_quorum.py --kafka-home KAFKA_HOME --binary NATIVE --keep
+Use --release-version 4.4-IV2 with the official 4.4.0 distribution for its production catalog.
 """
 import argparse
 import base64
@@ -21,6 +22,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--kafka-home",type=Path,required=True)
 parser.add_argument("--binary",type=Path,required=True)
 parser.add_argument("--keep",action="store_true")
+parser.add_argument("--release-version",default="4.3-IV0",choices=["4.3-IV0","4.4-IV0","4.4-IV1","4.4-IV2"])
 args = parser.parse_args()
 binary = args.binary.resolve()
 root = Path(tempfile.mkdtemp(prefix="kafka-storage-quorum-"))
@@ -133,7 +135,7 @@ try:
         if node == 4:
             text += f"advertised.listeners=BROKER://127.0.0.1:{ports[node]}\n"
         config.write_text(text); configs[node] = config
-        arguments = ["storage","format","--config",str(config),"--cluster-id",cluster,"--release-version","4.3-IV0"]
+        arguments = ["storage","format","--config",str(config),"--cluster-id",cluster,"--release-version",args.release_version]
         arguments += ["--initial-controllers",initial] if node in (1,2,3) else ["--no-initial-controllers"]
         native(*arguments)
         if node in directories:
@@ -144,10 +146,11 @@ try:
     # The same voter set/UUIDs must be embedded identically on all initial nodes.
     snapshots = [(root/f"data-{node}"/"__cluster_metadata-0"/"00000000000000000000-0000000000.checkpoint").read_bytes() for node in (1,2,3)]
     assert snapshots[0] == snapshots[1] == snapshots[2]
-    run(["javac","-proc:none","-cp",classpath,"-d",root,Path(__file__).with_name("OfflineKafkaOracle.java")])
+    run(["javac","-proc:none","-cp",classpath,"-d",root,Path(__file__).with_name("Storage44Reader.java")])
     for node in (1,2,3,5):
-        reader = run(java("OfflineKafkaOracle","read",root/f"data-{node}"))
-        assert "metadata.version" in reader and "featureLevel=30" in reader
+        reader = run(java("Storage44Reader",root/f"data-{node}"))
+        level = {"4.3-IV0": 30, "4.4-IV0": 31, "4.4-IV1": 32, "4.4-IV2": 33}[args.release_version]
+        assert f"metadata.version={level}\n" in reader
         (root/f"reader-{node}.txt").write_text(reader)
     (root/"topology.json").write_text(json.dumps({"ports":ports,"directories":directories,"initial_controllers":initial},indent=2))
     for node in (1,2,3):
