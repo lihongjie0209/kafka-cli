@@ -259,6 +259,10 @@ jobs:
         env:
           KAFKA_OPERATIONS_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.3.1
         run: cargo test --locked --features bundled --test kafka_classic_streams_reset_integration -- --ignored --nocapture
+      - name: Verify real remote offload eviction and tiered offsets
+        env:
+          KAFKA_OPERATIONS_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.3.1
+        run: cargo test --locked --features bundled --test kafka_tiered_offsets_integration -- --ignored --nocapture
 
   kafka-controller-integration:
     runs-on: ubuntu-latest
