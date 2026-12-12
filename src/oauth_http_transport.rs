@@ -18,6 +18,8 @@ use super::{AuthMethod, HttpConfig, HttpError, encoded, form};
 const BODY_LIMIT: usize = 2 * 1024 * 1024;
 const HEADER_LIMIT: usize = 64 * 1024;
 const POLL: Duration = Duration::from_millis(25);
+// Official curl 8.21 multi.h: CURLOPTTYPE_LONG + 21; not yet in curl-sys bindings.
+const QUICK_EXIT: curl_sys::CURLMoption = 21;
 
 struct State {
     upload: Zeroizing<String>,
@@ -127,7 +129,6 @@ fn multi() -> Result<Multi, HttpError> {
     let multi = Multi::new();
     // Official curl 8.21 multi.h: CURLOPTTYPE_LONG + 21. curl-sys includes
     // that source but has not exposed this particular additive option yet.
-    const QUICK_EXIT: curl_sys::CURLMoption = 21;
     let enabled: libc::c_long = 1;
     let code = unsafe { curl_sys::curl_multi_setopt(multi.raw(), QUICK_EXIT, enabled) };
     if code != curl_sys::CURLM_OK {
@@ -136,6 +137,28 @@ fn multi() -> Result<Multi, HttpError> {
         ));
     }
     Ok(multi)
+}
+
+#[expect(
+    unsafe_code,
+    reason = "zeroizing temporary C strings avoid the wrapper's non-zeroizing credential CString; libcurl copies the option synchronously"
+)]
+fn credential(
+    easy: &mut Easy2<State>,
+    option: curl_sys::CURLoption,
+    value: &str,
+) -> Result<(), HttpError> {
+    let mut bytes = Zeroizing::new(Vec::with_capacity(value.len() + 1));
+    bytes.extend_from_slice(value.as_bytes());
+    bytes.push(0);
+    let code = unsafe {
+        curl_sys::curl_easy_setopt(easy.raw(), option, bytes.as_ptr().cast::<libc::c_char>())
+    };
+    if code == curl_sys::CURLE_OK {
+        Ok(())
+    } else {
+        Err(HttpError::Transport(code))
+    }
 }
 
 fn easy(
@@ -176,13 +199,21 @@ fn easy(
     easy.http_headers(headers)?;
     match config.auth_method {
         AuthMethod::Basic => {
-            easy.username(&config.client_id)?;
-            easy.password(&config.client_secret)?;
+            credential(&mut easy, curl_sys::CURLOPT_USERNAME, &config.client_id)?;
+            credential(&mut easy, curl_sys::CURLOPT_PASSWORD, &config.client_secret)?;
             easy.http_auth(Auth::new().basic(true))?;
         }
         AuthMethod::BasicUrlEncoded => {
-            easy.username(&encoded(&config.client_id))?;
-            easy.password(&encoded(&config.client_secret))?;
+            credential(
+                &mut easy,
+                curl_sys::CURLOPT_USERNAME,
+                &encoded(&config.client_id),
+            )?;
+            credential(
+                &mut easy,
+                curl_sys::CURLOPT_PASSWORD,
+                &encoded(&config.client_secret),
+            )?;
             easy.http_auth(Auth::new().basic(true))?;
         }
         AuthMethod::Post | AuthMethod::ClientAssertion(_) | AuthMethod::JwtBearer(_) => {}
@@ -219,8 +250,9 @@ pub(super) fn perform(
     started: Instant,
 ) -> Result<Zeroizing<Vec<u8>>, HttpError> {
     check(config, &cancelled, started)?;
+    let observer = Arc::clone(&cancelled);
     let multi = multi()?;
-    let easy = easy(config, Arc::clone(&cancelled), started)?;
+    let easy = easy(config, cancelled, started)?;
     let handle = multi.add2(easy)?;
     let mut transfer = Transfer {
         handle,
@@ -228,7 +260,7 @@ pub(super) fn perform(
         _material: config,
     };
     loop {
-        check(config, &cancelled, started)?;
+        check(config, &observer, started)?;
         let running = transfer.multi.perform()?;
         let mut completion = None;
         transfer.multi.messages(|message| {
@@ -237,7 +269,7 @@ pub(super) fn perform(
             }
         });
         if let Some(result) = completion {
-            check(config, &cancelled, started)?;
+            check(config, &observer, started)?;
             if let Some(part) = transfer.handle.get_ref().limit {
                 return Err(HttpError::Limit(part));
             }
@@ -251,11 +283,11 @@ pub(super) fn perform(
         if running == 0 {
             return Err(HttpError::InvalidResponse);
         }
-        let remaining = check(config, &cancelled, started)?;
+        let remaining = check(config, &observer, started)?;
         let before = Instant::now();
         let events = transfer.multi.wait(&mut [], remaining.min(POLL))?;
         if events == 0 && before.elapsed() < Duration::from_millis(1) {
-            std::thread::sleep(check(config, &cancelled, started)?.min(Duration::from_millis(5)));
+            std::thread::sleep(check(config, &observer, started)?.min(Duration::from_millis(5)));
         }
     }
 }

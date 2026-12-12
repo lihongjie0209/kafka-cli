@@ -16,9 +16,15 @@ use zeroize::{Zeroize, Zeroizing};
 #[path = "oauth_http_transport.rs"]
 mod transport;
 
+#[cfg(test)]
+#[path = "oauth_http_tests.rs"]
+mod tests;
+
 /// Token-endpoint authentication; assertion strings must be refreshed by the caller.
+#[derive(Default)]
 pub enum AuthMethod {
     /// Kafka-compatible UTF-8 HTTP Basic credentials, without URL encoding.
+    #[default]
     Basic,
     /// RFC6749 HTTP Basic credentials with individual form encoding first.
     BasicUrlEncoded,
@@ -28,12 +34,6 @@ pub enum AuthMethod {
     ClientAssertion(Zeroizing<String>),
     /// RFC7523 JWT bearer grant, with an already-created assertion.
     JwtBearer(Zeroizing<String>),
-}
-
-impl Default for AuthMethod {
-    fn default() -> Self {
-        Self::Basic
-    }
 }
 
 /// Owned input material. Explicit HTTP URLs select plaintext; HTTPS never downgrades.
@@ -57,7 +57,7 @@ pub struct HttpConfig {
     pub ca_pem: Option<Vec<u8>>,
     /// In-memory client certificate chain, paired with the key.
     pub client_certificate_pem: Option<Vec<u8>>,
-    /// In-memory unencrypted client private key; passed with CURL_BLOB_NOCOPY.
+    /// In-memory unencrypted client private key; passed with `CURL_BLOB_NOCOPY`.
     pub client_key_pem: Option<Zeroizing<Vec<u8>>>,
     /// Optional OpenSSL TLS1.2 cipher list; verification and minimum TLS stay enabled.
     pub cipher_list: Option<String>,
@@ -151,6 +151,7 @@ impl From<curl::MultiError> for HttpError {
 }
 
 /// Reusable credential owner. Each fetch gets an independent easy/multi transfer.
+#[derive(Debug)]
 pub struct HttpClient {
     config: HttpConfig,
 }
@@ -170,9 +171,10 @@ impl HttpClient {
     /// Multi polling is at most 25ms; callbacks check cancellation as well.
     pub fn fetch_token(&self, cancelled: Arc<AtomicBool>) -> Result<HttpToken, HttpError> {
         let started = Instant::now();
-        let bytes = transport::perform(&self.config, Arc::clone(&cancelled), started)?;
+        let observer = Arc::clone(&cancelled);
+        let bytes = transport::perform(&self.config, cancelled, started)?;
         let token = parse_response(&bytes)?;
-        if cancelled.load(Ordering::Acquire) {
+        if observer.load(Ordering::Acquire) {
             return Err(HttpError::Cancelled);
         }
         if started.elapsed() >= self.config.timeout {
@@ -204,8 +206,7 @@ fn validate(config: &HttpConfig) -> Result<(), HttpError> {
     let authority = config
         .endpoint
         .split_once("://")
-        .map(|(_, tail)| tail)
-        .unwrap_or("")
+        .map_or("", |(_, tail)| tail)
         .split(['/', '?'])
         .next()
         .unwrap_or("");
@@ -361,7 +362,7 @@ fn parse_response(bytes: &[u8]) -> Result<HttpToken, HttpError> {
         ),
     };
     if value.0.get("scope").is_some_and(|value| {
-        !value.is_null() && !value.as_str().is_some_and(|value| value.len() <= 65536)
+        !value.is_null() && value.as_str().is_none_or(|value| value.len() > 65536)
     }) {
         return Err(HttpError::InvalidResponse);
     }
