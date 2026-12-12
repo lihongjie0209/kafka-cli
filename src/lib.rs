@@ -3,6 +3,8 @@
 pub mod cli;
 pub mod commands;
 pub mod config;
+pub mod connect_internal_topics;
+mod console_deserializer;
 mod controller;
 mod controller_retry;
 pub mod dump_log;

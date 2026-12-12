@@ -65,6 +65,7 @@ use crate::{
         VerifiableShareConsumerArgs,
     },
     config,
+    console_deserializer::NativeDeserializer,
     error::{Error, Result},
     ffi::{
         self, AclBinding, AclBindingFilter, AclOperation, AclPatternType, AclPermissionType,
@@ -104,6 +105,9 @@ fn write_mutation_rows(format: OutputFormat, command: &str, rows: &[MutationRow]
     reason = "top-level dispatch explicitly routes every Kafka command family"
 )]
 pub async fn execute(cli: Cli) -> Result<()> {
+    if let Command::ConnectInternalTopics(args) = &cli.command {
+        return crate::connect_internal_topics::execute(args).await;
+    }
     if let Command::Groups(args) = &cli.command
         && let GroupAction::ValidateRegex { regex } = &args.action
     {
@@ -534,7 +538,9 @@ pub async fn execute(cli: Cli) -> Result<()> {
             .await
         }
         // Handled earlier without a broker bootstrap.
-        Command::DumpLog(_) | Command::Storage(_) => unreachable!("local-only commands"),
+        Command::DumpLog(_) | Command::Storage(_) | Command::ConnectInternalTopics(_) => {
+            unreachable!("independently dispatched commands")
+        }
     }
 }
 
@@ -5205,43 +5211,16 @@ impl FormatterArgs for ShareConsumeArgs {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum NativeDeserializer {
-    #[default]
-    Raw,
-    Utf8String,
-}
-
 fn native_deserializer(class: Option<&str>, field: &str) -> Result<NativeDeserializer> {
-    match class {
-        None | Some("") => Ok(NativeDeserializer::Raw),
-        Some("org.apache.kafka.common.serialization.StringDeserializer") => {
-            Ok(NativeDeserializer::Utf8String)
-        }
-        Some(class) => Err(Error::Unsupported(format!(
-            "Java {field} deserializer class {class} cannot be loaded by the native client"
-        ))),
-    }
+    NativeDeserializer::parse(class, field)
 }
 
 fn deserialize_for_display(
     bytes: Option<&[u8]>,
     deserializer: NativeDeserializer,
     null_literal: &[u8],
-) -> Vec<u8> {
-    let bytes = bytes.unwrap_or(null_literal);
-    match deserializer {
-        NativeDeserializer::Raw => bytes.to_vec(),
-        NativeDeserializer::Utf8String => String::from_utf8_lossy(bytes).into_owned().into_bytes(),
-    }
-}
-
-fn is_utf8_encoding(value: &str) -> bool {
-    value
-        .chars()
-        .filter(|character| !matches!(character, '-' | '_'))
-        .collect::<String>()
-        .eq_ignore_ascii_case("UTF8")
+) -> Result<Vec<u8>> {
+    deserializer.render(bytes, null_literal)
 }
 
 fn message_formatter_options(args: &impl FormatterArgs) -> Result<MessageFormatterOptions> {
@@ -5258,37 +5237,18 @@ fn message_formatter_options(args: &impl FormatterArgs) -> Result<MessageFormatt
             .map(String::as_str)
             .or_else(|| args.key_deserializer()),
         "key",
-    )?;
+    )?
+    .configured("key", &properties)?;
     let value_deserializer = native_deserializer(
         value("value.deserializer")
             .map(String::as_str)
             .or_else(|| args.value_deserializer()),
         "value",
-    )?;
+    )?
+    .configured("value", &properties)?;
     let headers_deserializer =
-        native_deserializer(value("headers.deserializer").map(String::as_str), "headers")?;
-    for (key, applies) in [
-        (
-            "deserializer.encoding",
-            key_deserializer == NativeDeserializer::Utf8String
-                || value_deserializer == NativeDeserializer::Utf8String,
-        ),
-        (
-            "key.deserializer.encoding",
-            key_deserializer == NativeDeserializer::Utf8String,
-        ),
-        (
-            "value.deserializer.encoding",
-            value_deserializer == NativeDeserializer::Utf8String,
-        ),
-    ] {
-        if applies && let Some(encoding) = value(key).filter(|encoding| !is_utf8_encoding(encoding))
-        {
-            return Err(Error::Unsupported(format!(
-                "StringDeserializer encoding {encoding} is not supported by the native client"
-            )));
-        }
-    }
+        native_deserializer(value("headers.deserializer").map(String::as_str), "headers")?
+            .configured("headers", &properties)?;
     let flag = |key: &str, default: bool| value(key).map_or(default, |value| bool_property(value));
     Ok(MessageFormatterOptions {
         print_timestamp: flag("print.timestamp", false),
@@ -5346,21 +5306,21 @@ fn write_formatted_message(
         fields.push(formatted_leader_epoch(ffi::message_leader_epoch(message)));
     }
     if options.print_headers {
-        fields.push(formatted_headers(message.headers(), options));
+        fields.push(formatted_headers(message.headers(), options)?);
     }
     if options.print_key {
         fields.push(deserialize_for_display(
             message.key(),
             options.key_deserializer,
             &options.null_literal,
-        ));
+        )?);
     }
     if options.print_value {
         fields.push(deserialize_for_display(
             message.payload(),
             options.value_deserializer,
             &options.null_literal,
-        ));
+        )?);
     }
     let mut stdout = io::stdout().lock();
     for (index, field) in fields.iter().enumerate() {
@@ -5404,21 +5364,21 @@ fn write_formatted_share_message(
         fields.push(formatted_leader_epoch(record.leader_epoch));
     }
     if options.print_headers {
-        fields.push(formatted_share_headers(&record.headers, options));
+        fields.push(formatted_share_headers(&record.headers, options)?);
     }
     if options.print_key {
         fields.push(deserialize_for_display(
             record.key.as_deref(),
             options.key_deserializer,
             &options.null_literal,
-        ));
+        )?);
     }
     if options.print_value {
         fields.push(deserialize_for_display(
             record.value.as_deref(),
             options.value_deserializer,
             &options.null_literal,
-        ));
+        )?);
     }
     let mut stdout = io::stdout().lock();
     for (index, field) in fields.iter().enumerate() {
@@ -5443,9 +5403,9 @@ fn formatted_leader_epoch(epoch: Option<i32>) -> Vec<u8> {
 fn formatted_headers(
     headers: Option<&rdkafka::message::BorrowedHeaders>,
     options: &MessageFormatterOptions,
-) -> Vec<u8> {
+) -> Result<Vec<u8>> {
     let Some(headers) = headers.filter(|headers| headers.count() > 0) else {
-        return b"NO_HEADERS".to_vec();
+        return Ok(b"NO_HEADERS".to_vec());
     };
     let mut result = Vec::new();
     for (index, header) in headers.iter().enumerate() {
@@ -5458,17 +5418,17 @@ fn formatted_headers(
             header.value,
             options.headers_deserializer,
             &options.null_literal,
-        ));
+        )?);
     }
-    result
+    Ok(result)
 }
 
 fn formatted_share_headers(
     headers: &[(bytes::Bytes, Option<bytes::Bytes>)],
     options: &MessageFormatterOptions,
-) -> Vec<u8> {
+) -> Result<Vec<u8>> {
     if headers.is_empty() {
-        return b"NO_HEADERS".to_vec();
+        return Ok(b"NO_HEADERS".to_vec());
     }
     let mut result = Vec::new();
     for (index, (key, value)) in headers.iter().enumerate() {
@@ -5481,9 +5441,9 @@ fn formatted_share_headers(
             value.as_deref(),
             options.headers_deserializer,
             &options.null_literal,
-        ));
+        )?);
     }
-    result
+    Ok(result)
 }
 
 async fn next_consumer_message<'a>(
@@ -17994,15 +17954,19 @@ mod tests {
                 Some(b"valid UTF-8"),
                 NativeDeserializer::Utf8String,
                 b"null"
-            ),
+            )
+            .expect("valid string"),
             b"valid UTF-8"
         );
         assert_eq!(
-            String::from_utf8(deserialize_for_display(
-                Some(&[b'a', 0xff, b'b']),
-                NativeDeserializer::Utf8String,
-                b"null"
-            ))
+            String::from_utf8(
+                deserialize_for_display(
+                    Some(&[b'a', 0xff, b'b']),
+                    NativeDeserializer::Utf8String,
+                    b"null"
+                )
+                .expect("string decoding")
+            )
             .expect("lossy UTF-8 result"),
             "a\u{fffd}b"
         );
@@ -18054,7 +18018,8 @@ mod tests {
                     (bytes::Bytes::from_static(b"empty"), None),
                 ],
                 &options,
-            ),
+            )
+            .expect("share headers"),
             b"trace:abc|empty:null"
         );
     }

@@ -1299,6 +1299,7 @@ dependencies = [
  "comfy-table",
  "crc32fast",
  "csv",
+ "encoding_rs",
  "flate2",
  "futures",
  "hmac",

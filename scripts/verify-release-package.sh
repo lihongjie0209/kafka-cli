@@ -37,8 +37,8 @@ for name in ['NOTICE.offline', 'APACHE-2.0.txt']:
 PY
 test -x "$package/kafka"
 sh "$package/install-aliases.sh" "$package/kafka"
-aliases=("$package"/kafka-*.sh)
-test "${#aliases[@]}" -eq 33
+aliases=("$package"/kafka-*.sh "$package"/connect-*.sh)
+test "${#aliases[@]}" -eq 34
 run_binary() {
     if [[ -n "$runner" ]]; then
         "$runner" "$@"

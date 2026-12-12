@@ -105,6 +105,7 @@ fn compatibility_command(executable: &str) -> Option<&'static str> {
         "kafka-transactions" => Some("transactions"),
         "kafka-metadata-quorum" => Some("metadata-quorum"),
         "kafka-delegation-tokens" => Some("delegation-tokens"),
+        "connect-internal-topics" => Some("connect-internal-topics"),
         _ => None,
     }
 }
@@ -370,6 +371,8 @@ fn rewrite_legacy_config_entities(args: &mut Vec<OsString>) {
 /// Top-level command suite.
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    /// Create Kafka Connect internal topics using a worker configuration.
+    ConnectInternalTopics(crate::connect_internal_topics::Args),
     /// Manage topics.
     Topics(TopicsArgs),
     /// Produce records from stdin.
