@@ -144,7 +144,7 @@ fn decode_java_asian(mut bytes: &[u8], gbk: bool) -> String {
     output
 }
 
-fn java_utf8(mut bytes: &[u8]) -> String {
+pub fn java_utf8(mut bytes: &[u8]) -> String {
     let mut text = String::new();
     while !bytes.is_empty() {
         match std::str::from_utf8(bytes) {
