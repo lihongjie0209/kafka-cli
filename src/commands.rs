@@ -2191,15 +2191,18 @@ impl ReplicaBuffer {
             .map(|(replica_id, batches)| (replica_id, 0_usize, batches))
             .collect::<Vec<_>>();
         while let Some(next_offset) =
-            advance_matching_batches(key, &mut cursors, &high_watermarks, println)
+            advance_matching_batches(key, &mut cursors, &high_watermarks, println)?
         {
             self.fetch_offsets.insert(key.clone(), next_offset);
         }
 
         let verified_offset = self.offset(key);
-        if max_hw - verified_offset > self.max_lag {
+        let lag = max_hw
+            .checked_sub(verified_offset)
+            .ok_or_else(|| Error::Config("replica high watermark lag overflow".into()))?;
+        if lag > self.max_lag {
             self.offset_with_max_lag = verified_offset;
-            self.max_lag = max_hw - verified_offset;
+            self.max_lag = lag;
             self.max_lag_partition = Some(key.clone());
         }
         if let Some(cache) = self.records_cache.get_mut(key) {
@@ -2216,13 +2219,15 @@ fn advance_matching_batches(
     cursors: &mut [(i32, usize, Vec<ParsedBatch>)],
     high_watermarks: &HashMap<i32, i64>,
     println: &mut dyn FnMut(String),
-) -> Option<i64> {
+) -> Result<Option<i64>> {
     let mut first_message: Option<BatchMessageInfo> = None;
     for (replica_id, index, batches) in cursors.iter_mut() {
-        let batch = batches.get(*index).copied()?;
+        let Some(batch) = batches.get(*index).copied() else {
+            return Ok(None);
+        };
         let high_watermark = high_watermarks.get(replica_id).copied().unwrap_or(-1);
         if batch.last_offset >= high_watermark {
-            return None;
+            return Ok(None);
         }
         if let Some(first) = first_message {
             if first.last_offset != batch.last_offset {
@@ -2235,7 +2240,13 @@ fn advance_matching_batches(
                     replica_id,
                     batch.last_offset
                 ));
-                process::exit(1);
+                // Invalid data from a replica remains exit 1 at the CLI boundary,
+                // while Result propagation lets clients/fetch futures unwind.
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "replica verification stopped due to offset mismatch",
+                )
+                .into());
             }
             if first.checksum != batch.checksum {
                 println(format!(
@@ -2259,7 +2270,7 @@ fn advance_matching_batches(
         }
         *index = index.saturating_add(1);
     }
-    first_message.map(|message| message.next_offset)
+    Ok(first_message.map(|message| message.next_offset))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -2288,8 +2299,14 @@ fn parse_record_batches(records: &[u8]) -> Result<Vec<ParsedBatch>> {
                 "invalid record batch length: {batch_length}"
             )));
         }
-        let total_size = 12 + usize::try_from(batch_length).unwrap_or(usize::MAX);
-        if offset + total_size > records.len() {
+        let total_size = usize::try_from(batch_length)
+            .ok()
+            .and_then(|length| length.checked_add(12))
+            .ok_or_else(|| Error::Config("record batch size overflow".into()))?;
+        let end = offset
+            .checked_add(total_size)
+            .ok_or_else(|| Error::Config("record batch end overflow".into()))?;
+        if end > records.len() {
             break;
         }
         let magic = records[offset + 16];
@@ -2308,13 +2325,23 @@ fn parse_record_batches(records: &[u8]) -> Result<Vec<ParsedBatch>> {
                 .try_into()
                 .map_err(|_| Error::Config("truncated record batch last offset delta".into()))?,
         );
-        let last_offset = base_offset + i64::from(last_offset_delta);
+        if last_offset_delta < 0 {
+            return Err(Error::Config(
+                "negative record batch last offset delta".into(),
+            ));
+        }
+        let last_offset = base_offset
+            .checked_add(i64::from(last_offset_delta))
+            .ok_or_else(|| Error::Config("record batch last offset overflow".into()))?;
+        let next_offset = last_offset
+            .checked_add(1)
+            .ok_or_else(|| Error::Config("record batch next offset overflow".into()))?;
         batches.push(ParsedBatch {
             last_offset,
-            next_offset: last_offset + 1,
+            next_offset,
             checksum,
         });
-        offset += total_size;
+        offset = end;
     }
     Ok(batches)
 }
@@ -2510,7 +2537,10 @@ async fn run_replica_verification_loop(
                 fetch_size,
                 max_wait_ms,
             ) => {
-                result?;
+                if let Err(error) = result {
+                    eprintln!("Stopping all fetchers");
+                    return Err(error);
+                }
             }
         }
     }
@@ -19546,6 +19576,95 @@ mod tests {
         assert!(output.contains("among 3 partitions"));
         assert!(output.contains("max lag is 10"));
         assert!(output.contains("at offset 10"));
+    }
+
+    #[test]
+    fn replica_offset_mismatch_returns_exit_one_instead_of_exiting_test_process() {
+        let key = TopicPartitionKey::new("replica-fault", 0);
+        let mut buffer = ReplicaBuffer::new(
+            HashMap::from([(key.clone(), 2)]),
+            HashMap::from([(key.clone(), 0)]),
+            1000,
+        );
+        for (id, offset) in [(1, 0), (2, 1)] {
+            buffer.add_fetched_data(
+                key.clone(),
+                id,
+                ReplicaPartitionData {
+                    high_watermark: 4,
+                    records: encode_test_batch(offset, &[("k", "v")]),
+                },
+            );
+        }
+        let mut lines = Vec::new();
+        let error = buffer
+            .verify_checksum(&mut |line| lines.push(line))
+            .expect_err("offset mismatch");
+        assert_eq!(error.exit_code(), 1);
+        assert!(lines.join("\n").contains("doesn't match"));
+        assert_eq!(buffer.offset(&key), 0);
+    }
+
+    #[test]
+    fn replica_crc_mismatch_reports_and_continues_to_next_offset() {
+        let key = TopicPartitionKey::new("replica-fault", 0);
+        let mut buffer = ReplicaBuffer::new(
+            HashMap::from([(key.clone(), 2)]),
+            HashMap::from([(key.clone(), 0)]),
+            1000,
+        );
+        let mut lines = Vec::new();
+        for (id, value) in [(1, "original"), (2, "altered")] {
+            buffer.add_fetched_data(
+                key.clone(),
+                id,
+                ReplicaPartitionData {
+                    high_watermark: 1,
+                    records: encode_test_batch(0, &[("k", value)]),
+                },
+            );
+        }
+        buffer
+            .verify_checksum(&mut |line| lines.push(line))
+            .expect("checksum diagnostic is nonfatal");
+        assert!(lines.join("\n").contains("unmatched checksum at offset 0"));
+        assert_eq!(buffer.offset(&key), 1);
+        for id in [1, 2] {
+            buffer.add_fetched_data(
+                key.clone(),
+                id,
+                ReplicaPartitionData {
+                    high_watermark: 2,
+                    records: encode_test_batch(1, &[("k", "matching")]),
+                },
+            );
+        }
+        buffer
+            .verify_checksum(&mut |line| lines.push(line))
+            .expect("next fetch round continues");
+        assert_eq!(buffer.offset(&key), 2);
+    }
+
+    #[test]
+    fn replica_batch_offset_overflow_is_an_error_without_a_panic() {
+        let mut encoded = encode_test_batch(0, &[("k", "v")]).to_vec();
+        encoded[..8].copy_from_slice(&i64::MAX.to_be_bytes());
+        let error = parse_record_batches(&encoded).expect_err("next offset overflows");
+        assert!(error.to_string().contains("next offset overflow"));
+        encoded[23..27].copy_from_slice(&1_i32.to_be_bytes());
+        assert!(
+            parse_record_batches(&encoded)
+                .expect_err("last offset overflows")
+                .to_string()
+                .contains("last offset overflow")
+        );
+        encoded[23..27].copy_from_slice(&(-1_i32).to_be_bytes());
+        assert!(
+            parse_record_batches(&encoded)
+                .expect_err("negative delta")
+                .to_string()
+                .contains("negative")
+        );
     }
 
     #[test]
