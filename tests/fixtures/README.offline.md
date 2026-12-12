@@ -46,3 +46,23 @@ compare its key/payload `data` objects with the corpus.
 Server properties are templates: substitute `@DATA_DIR@` with a new temporary
 directory. Their ports are dedicated fixture ports. Passwords in client fixtures
 are public test credentials. Never use them with real data.
+
+Legacy magic 0 / 1
+------------------
+
+`LegacyKafkaOracle.java` uses unmodified Apache Kafka 3.6.2 jars because Kafka 4
+removed the legacy writing API. It creates magic 0 and magic 1 message sets with
+nonzero base offsets, tombstones, none/gzip/Xerial Snappy/LZ4 compression, and
+both magic 1 timestamp types. Magic 0 LZ4 exercises the historical KAFKA-3160
+descriptor checksum. Legacy messages use IEEE CRC32, rather than v2 CRC32C.
+
+Run `python3 tests/fixtures/verify_legacy.py --kafka-home KAFKA_3_6_2 --binary
+NATIVE_BINARY --keep`. The verifier compares decoded offset, timestamp, key/value
+length, CRC and payload fields with official `kafka.tools.DumpLogSegments`, and
+saves both readers' diagnostics for truncated and CRC-damaged variants. Kafka's
+reader can print `isvalid: false` and still exit zero; the native tool rejects
+these files with a nonzero exit. Unknown magic with a recomputed valid CRC also
+fails. `--export-corpus PATH` exports deterministic official bytes and expected
+fields for ordinary Rust regression tests.
+The checked-in result is `legacy_official_corpus.json`; `tests/legacy_dump.rs`
+checks all 12 variants and their damaged forms without requiring Java.

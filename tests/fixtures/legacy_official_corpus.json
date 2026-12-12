@@ -1,0 +1,294 @@
+{
+  "kafka_version": "3.6.2",
+  "generator": "LegacyKafkaOracle.java",
+  "fixtures": [
+    {
+      "name": "magic0-gzip-CREATE_TIME.log",
+      "bytes": "AAAAAAAAACoAAABNMU+/nAAB/////wAAAD8fiwgAAAAAAAD/Y2AAA00glnry/4QmmMeanVqpawBksJcl5pSmgpkgoAXEwt//ex9AqDL8DwQAlbOpP0UAAAA=",
+      "records": [
+        {
+          "offset": 41,
+          "NoTimestampType": -1,
+          "keySize": 5,
+          "valueSize": 7,
+          "crc": 3841968169,
+          "key": "key-0",
+          "value": "value-0"
+        },
+        {
+          "offset": 42,
+          "NoTimestampType": -1,
+          "keySize": 5,
+          "valueSize": -1,
+          "crc": 4160703424,
+          "key": "key-1",
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "magic0-lz4-CREATE_TIME.log",
+      "bytes": "AAAAAAAAACoAAABcGfr96gAD/////wAAAE4EIk0YYEAaPwAAABIAAQCAKQAAABrk/8gIAPECAAAFa2V5LTAAAAAHdmFsdWULAAACAJAqAAAAE/f/S8ANALAABWtleS0x/////wAAAAA=",
+      "records": [
+        {
+          "offset": 41,
+          "NoTimestampType": -1,
+          "keySize": 5,
+          "valueSize": 7,
+          "crc": 3841968169,
+          "key": "key-0",
+          "value": "value-0"
+        },
+        {
+          "offset": 42,
+          "NoTimestampType": -1,
+          "keySize": 5,
+          "valueSize": -1,
+          "crc": 4160703424,
+          "key": "key-1",
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "magic0-none-CREATE_TIME.log",
+      "bytes": "AAAAAAAAACkAAAAa5P/IKQAAAAAABWtleS0wAAAAB3ZhbHVlLTAAAAAAAAAAKgAAABP3/0vAAAAAAAAFa2V5LTH/////",
+      "records": [
+        {
+          "offset": 41,
+          "NoTimestampType": -1,
+          "keySize": 5,
+          "valueSize": 7,
+          "crc": 3841968169,
+          "key": "key-0",
+          "value": "value-0"
+        },
+        {
+          "offset": 42,
+          "NoTimestampType": -1,
+          "keySize": 5,
+          "valueSize": -1,
+          "crc": 4160703424,
+          "key": "key-1",
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "magic0-snappy-CREATE_TIME.log",
+      "bytes": "AAAAAAAAACoAAABhG0alRwAC/////wAAAFOCU05BUFBZAAAAAAEAAAABAAAAP0UAAAkBHCkAAAAa5P/IAQhAAAAFa2V5LTAAAAAHdmFsdWUFCwEBXCoAAAAT9/9LwAAAAAAABWtleS0x/////w==",
+      "records": [
+        {
+          "offset": 41,
+          "NoTimestampType": -1,
+          "keySize": 5,
+          "valueSize": 7,
+          "crc": 3841968169,
+          "key": "key-0",
+          "value": "value-0"
+        },
+        {
+          "offset": 42,
+          "NoTimestampType": -1,
+          "keySize": 5,
+          "valueSize": -1,
+          "crc": 4160703424,
+          "key": "key-1",
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "magic1-gzip-CREATE_TIME.log",
+      "bytes": "AAAAAAAAACoAAABaqEVsHQEBAAAAAAAABNP/////AAAARB+LCAAAAAAAAP9jYIADJdfEL9sZoRyWS0CCNTu1UtcAyGAvS8wpTQUzQQCkSHr2rEcFcNWXYaoN/wMBABuA3AZVAAAA",
+      "records": [
+        {
+          "offset": 41,
+          "CreateTime": 1234,
+          "keySize": 5,
+          "valueSize": 7,
+          "crc": 1164047543,
+          "key": "key-0",
+          "value": "value-0"
+        },
+        {
+          "offset": 42,
+          "CreateTime": 1235,
+          "keySize": 5,
+          "valueSize": -1,
+          "crc": 2610618992,
+          "key": "key-1",
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "magic1-gzip-LOG_APPEND_TIME.log",
+      "bytes": "AAAAAAAAACoAAABYQbdLKgEJAAAAAAAAJw//////AAAAQh+LCAAAAAAAAP9jYIADpXpbp2pGDghHnR9IsGanVuoaABnsZYk5palgJggwArG06RvVo5iqDf8DAQBLG3HAVQAAAA==",
+      "records": [
+        {
+          "offset": 41,
+          "LogAppendTime": 9999,
+          "keySize": 5,
+          "valueSize": 7,
+          "crc": 2134721147,
+          "key": "key-0",
+          "value": "value-0"
+        },
+        {
+          "offset": 42,
+          "LogAppendTime": 9999,
+          "keySize": 5,
+          "valueSize": -1,
+          "crc": 904668613,
+          "key": "key-1",
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "magic1-lz4-CREATE_TIME.log",
+      "bytes": "AAAAAAAAACoAAABm/USCrQEDAAAAAAAABNP/////AAAAUAQiTRhgQIJBAAAAFgABAGMiRWH0twEQAPEFBNIAAAAFa2V5LTAAAAAHdmFsdWULAAACAAAlAFAbm5ricAkAAAIAJATTLgBQMf////8AAAAA",
+      "records": [
+        {
+          "offset": 41,
+          "CreateTime": 1234,
+          "keySize": 5,
+          "valueSize": 7,
+          "crc": 1164047543,
+          "key": "key-0",
+          "value": "value-0"
+        },
+        {
+          "offset": 42,
+          "CreateTime": 1235,
+          "keySize": 5,
+          "valueSize": -1,
+          "crc": 2610618992,
+          "key": "key-1",
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "magic1-lz4-LOG_APPEND_TIME.log",
+      "bytes": "AAAAAAAAACoAAABgI6Js1wELAAAAAAAAJw//////AAAASgQiTRhgQII7AAAAFgABAHIifz1CewEIEQDxBScPAAAABWtleS0wAAAAB3ZhbHVlCwAAAgCeAQAAABs17CXFLgBQMf////8AAAAA",
+      "records": [
+        {
+          "offset": 41,
+          "LogAppendTime": 9999,
+          "keySize": 5,
+          "valueSize": 7,
+          "crc": 2134721147,
+          "key": "key-0",
+          "value": "value-0"
+        },
+        {
+          "offset": 42,
+          "LogAppendTime": 9999,
+          "keySize": 5,
+          "valueSize": -1,
+          "crc": 904668613,
+          "key": "key-1",
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "magic1-none-CREATE_TIME.log",
+      "bytes": "AAAAAAAAACkAAAAiRWH0twEAAAAAAAAABNIAAAAFa2V5LTAAAAAHdmFsdWUtMAAAAAAAAAAqAAAAG5ua4nABAAAAAAAAAATTAAAABWtleS0x/////w==",
+      "records": [
+        {
+          "offset": 41,
+          "CreateTime": 1234,
+          "keySize": 5,
+          "valueSize": 7,
+          "crc": 1164047543,
+          "key": "key-0",
+          "value": "value-0"
+        },
+        {
+          "offset": 42,
+          "CreateTime": 1235,
+          "keySize": 5,
+          "valueSize": -1,
+          "crc": 2610618992,
+          "key": "key-1",
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "magic1-none-LOG_APPEND_TIME.log",
+      "bytes": "AAAAAAAAACkAAAAifz1CewEIAAAAAAAAJw8AAAAFa2V5LTAAAAAHdmFsdWUtMAAAAAAAAAAqAAAAGzXsJcUBCAAAAAAAACcPAAAABWtleS0x/////w==",
+      "records": [
+        {
+          "offset": 41,
+          "LogAppendTime": 9999,
+          "keySize": 5,
+          "valueSize": 7,
+          "crc": 2134721147,
+          "key": "key-0",
+          "value": "value-0"
+        },
+        {
+          "offset": 42,
+          "LogAppendTime": 9999,
+          "keySize": 5,
+          "valueSize": -1,
+          "crc": 904668613,
+          "key": "key-1",
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "magic1-snappy-CREATE_TIME.log",
+      "bytes": "AAAAAAAAACoAAABtXP2DfgECAAAAAAAABNP/////AAAAV4JTTkFQUFkAAAAAAQAAAAEAAABDVQAAGQEUIkVh9LcBDRBMBNIAAAAFa2V5LTAAAAAHdmFsdWUFCwEBASUQG5ua4nABCQEBOATTAAAABWtleS0x/////w==",
+      "records": [
+        {
+          "offset": 41,
+          "CreateTime": 1234,
+          "keySize": 5,
+          "valueSize": 7,
+          "crc": 1164047543,
+          "key": "key-0",
+          "value": "value-0"
+        },
+        {
+          "offset": 42,
+          "CreateTime": 1235,
+          "keySize": 5,
+          "valueSize": -1,
+          "crc": 2610618992,
+          "key": "key-1",
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "magic1-snappy-LOG_APPEND_TIME.log",
+      "bytes": "AAAAAAAAACoAAABlVm6djQEKAAAAAAAAJw//////AAAAT4JTTkFQUFkAAAAAAQAAAAEAAAA7VQAAGQEYIn89QnsBCAkRTCcPAAAABWtleS0wAAAAB3ZhbHVlBQsBASABAAAAGzXsJcVGLgAQMf////8=",
+      "records": [
+        {
+          "offset": 41,
+          "LogAppendTime": 9999,
+          "keySize": 5,
+          "valueSize": 7,
+          "crc": 2134721147,
+          "key": "key-0",
+          "value": "value-0"
+        },
+        {
+          "offset": 42,
+          "LogAppendTime": 9999,
+          "keySize": 5,
+          "valueSize": -1,
+          "crc": 904668613,
+          "key": "key-1",
+          "value": null
+        }
+      ]
+    }
+  ]
+}

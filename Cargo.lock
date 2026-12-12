@@ -1299,11 +1299,14 @@ dependencies = [
  "chrono",
  "clap",
  "comfy-table",
+ "crc32fast",
  "csv",
+ "flate2",
  "futures",
  "hmac",
  "java-properties",
  "krafka",
+ "lz4_flex",
  "pbkdf2",
  "predicates",
  "rdkafka",
@@ -1319,6 +1322,7 @@ dependencies = [
  "testcontainers-modules",
  "thiserror",
  "tokio",
+ "twox-hash",
  "uuid",
 ]
 

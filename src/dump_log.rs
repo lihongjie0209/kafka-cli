@@ -10,6 +10,8 @@ use std::{
 use bytes::Bytes;
 use krafka::protocol::{Compression, LazyRecordBatch};
 
+#[path = "legacy_log.rs"]
+mod legacy_log;
 #[path = "offline_decoder.rs"]
 mod offline_decoder;
 
@@ -225,6 +227,135 @@ fn checked_offset(base: i64, delta: i64) -> Result<i64> {
         .ok_or_else(|| Error::Config("record/index offset or timestamp overflow".into()))
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "legacy rendering follows the same dump options as v2"
+)]
+fn print_legacy_batch(
+    bytes: &[u8],
+    position: i64,
+    deep: bool,
+    print_contents: bool,
+    skip_metadata: bool,
+    path: &Path,
+    last_offset: &mut i64,
+    non_consecutive: &mut BTreeMap<String, BTreeMap<i64, i64>>,
+    out: &mut impl Write,
+) -> Result<()> {
+    let records = legacy_log::decode(bytes)?;
+    let offset = i64::from_be_bytes(
+        bytes[..8]
+            .try_into()
+            .map_err(|_| Error::Config("legacy offset".into()))?,
+    );
+    let crc = u32::from_be_bytes(
+        bytes[12..16]
+            .try_into()
+            .map_err(|_| Error::Config("legacy CRC".into()))?,
+    );
+    let codec = Compression::from_u8(bytes[17])
+        .ok_or_else(|| Error::Config("unknown legacy compression".into()))?;
+    write!(out, "offset: {offset} position: {position}")?;
+    if bytes[16] == 1 {
+        let timestamp = i64::from_be_bytes(
+            bytes[18..26]
+                .try_into()
+                .map_err(|_| Error::Config("legacy timestamp".into()))?,
+        );
+        write!(
+            out,
+            " {}: {timestamp}",
+            if bytes[17] & 8 == 0 {
+                "CreateTime"
+            } else {
+                "LogAppendTime"
+            }
+        )?;
+    } else {
+        write!(out, " NoTimestampType: -1")?;
+    }
+    writeln!(
+        out,
+        " size: {} magic: {} compresscodec: {} crc: {crc} isvalid: true",
+        bytes.len(),
+        bytes[16],
+        compression_name(codec)
+    )?;
+    if !deep {
+        return Ok(());
+    }
+    for record in records {
+        if *last_offset >= 0 && Some(record.offset) != last_offset.checked_add(1) {
+            non_consecutive
+                .entry(path.display().to_string())
+                .or_default()
+                .insert(*last_offset, record.offset);
+        }
+        *last_offset = record.offset;
+        if !skip_metadata {
+            write!(out, "{RECORD_INDENT} offset: {}", record.offset)?;
+            if let Some(timestamp) = record.timestamp {
+                write!(
+                    out,
+                    " {}: {timestamp}",
+                    if record.log_append_time {
+                        "LogAppendTime"
+                    } else {
+                        "CreateTime"
+                    }
+                )?;
+            } else {
+                write!(out, " NoTimestampType: -1")?;
+            }
+            writeln!(
+                out,
+                " keySize: {} valueSize: {} magic: {} compresscodec: {} crc: {} isvalid: true{}",
+                record
+                    .key
+                    .as_ref()
+                    .map_or(-1, |v| i64::try_from(v.len()).unwrap_or(i64::MAX)),
+                record
+                    .value
+                    .as_ref()
+                    .map_or(-1, |v| i64::try_from(v.len()).unwrap_or(i64::MAX)),
+                record.magic,
+                record.compression,
+                record.crc,
+                if print_contents {
+                    format!(
+                        " key: {} payload: {}",
+                        record.key.as_ref().map_or_else(
+                            || "null".into(),
+                            |v| String::from_utf8_lossy(v).into_owned()
+                        ),
+                        record.value.as_ref().map_or_else(
+                            || "null".into(),
+                            |v| String::from_utf8_lossy(v).into_owned()
+                        )
+                    )
+                } else {
+                    String::new()
+                }
+            )?;
+        } else if print_contents {
+            writeln!(
+                out,
+                "{RECORD_INDENT} key: {} payload: {}",
+                record.key.as_ref().map_or_else(
+                    || "null".into(),
+                    |v| String::from_utf8_lossy(v).into_owned()
+                ),
+                record.value.as_ref().map_or_else(
+                    || "null".into(),
+                    |v| String::from_utf8_lossy(v).into_owned()
+                )
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// Kafka's Java writer uses the Xerial Snappy stream wrapper for magic v2 too.
 /// Validate the original CRC before converting that wrapper for krafka's raw codec.
 fn decode_batch(bytes: &[u8]) -> Result<LazyRecordBatch> {
@@ -312,7 +443,7 @@ fn dump_decoded_file(path: &Path, group: &str, max_bytes: i32, out: &mut impl Wr
                 .try_into()
                 .map_err(|_| Error::Config("invalid batch length".into()))?,
         );
-        if length < 49 {
+        if length < 14 {
             return Err(Error::Config(format!(
                 "invalid batch length {length} at {position}"
             )));
@@ -322,6 +453,15 @@ fn dump_decoded_file(path: &Path, group: &str, max_bytes: i32, out: &mut impl Wr
         let bytes = remaining
             .get(..total)
             .ok_or_else(|| Error::Config(format!("truncated batch at {position}")))?;
+        if matches!(bytes.get(16), Some(0 | 1)) {
+            for record in legacy_log::decode(bytes)? {
+                let decoded =
+                    offline_decoder::decode(group, record.key.as_deref(), record.value.as_deref())?;
+                writeln!(out, "offset: {} {decoded}", record.offset)?;
+            }
+            position += total;
+            continue;
+        }
         let batch = decode_batch(bytes)
             .map_err(|e| Error::Config(format!("invalid batch at {position}: {e}")))?;
         for record in batch
@@ -403,7 +543,7 @@ fn dump_log_file(
             break;
         }
         let batch_length = i32::from_be_bytes(remaining[8..12].try_into().unwrap_or([0; 4]));
-        if batch_length < 49 {
+        if batch_length < 14 {
             break;
         }
         let total = 12 + usize::try_from(batch_length).unwrap_or(usize::MAX);
@@ -452,6 +592,7 @@ fn dump_log_file(
 
 #[expect(
     clippy::too_many_arguments,
+    clippy::too_many_lines,
     reason = "batch dump mirrors DumpLogSegments print path"
 )]
 fn decode_and_print_batch(
@@ -465,6 +606,19 @@ fn decode_and_print_batch(
     non_consecutive: &mut BTreeMap<String, BTreeMap<i64, i64>>,
     out: &mut impl Write,
 ) -> Result<()> {
+    if matches!(batch_bytes.get(16), Some(0 | 1)) {
+        return print_legacy_batch(
+            batch_bytes,
+            position,
+            deep,
+            print_contents,
+            skip_record_metadata,
+            path,
+            last_offset,
+            non_consecutive,
+            out,
+        );
+    }
     let lazy = decode_batch(batch_bytes)?;
     let last_batch_offset = checked_offset(lazy.base_offset, i64::from(lazy.last_offset_delta))?;
     let count = lazy.records_count;
@@ -850,7 +1004,10 @@ fn base_offset_from_name(path: &Path) -> Result<i64> {
 }
 
 fn first_batch_last_offset(bytes: &[u8]) -> Option<i64> {
-    if bytes.len() < 27 {
+    if matches!(bytes.get(16), Some(0 | 1)) && bytes.len() >= 26 {
+        return Some(i64::from_be_bytes(bytes[..8].try_into().ok()?));
+    }
+    if bytes.len() < 27 || bytes[16] != 2 {
         return None;
     }
     let base = i64::from_be_bytes(bytes[0..8].try_into().ok()?);
