@@ -9,11 +9,12 @@ import tempfile
 import time
 
 class BrokerFixture:
-    def __init__(self,binary,kafka_home,keep=False,log_dirs=1,extra_properties=""):
+    def __init__(self,binary,kafka_home,keep=False,log_dirs=1,extra_properties="",release_version="4.3-IV0"):
         self.binary=Path(binary).resolve(); self.home=Path(kafka_home).resolve()
         self.root=Path(tempfile.mkdtemp(prefix="kafka-native-operations-"))
         self.keep=keep; self.log_dirs=log_dirs; self.broker=None; self.used=set(); self.passed=False
         self.extra_properties=extra_properties
+        self.release_version=release_version
     def port(self):
         while True:
             with socket.socket() as sock:
@@ -21,8 +22,8 @@ class BrokerFixture:
             if value not in self.used: self.used.add(value); return value
     def java_args(self,klass,*args):
         return ["java","-Xms32m","-Xmx384m","-XX:ActiveProcessorCount=2",f"-Dlog4j2.configurationFile={self.root/'log4j2.xml'}","-cp",str(self.home/"libs"/"*"),klass,*map(str,args)]
-    def run(self,label,args,input=None,success=True,timeout=45):
-        result=subprocess.run(list(map(str,args)),input=input,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=timeout)
+    def run(self,label,args,input=None,success=True,timeout=45,env=None):
+        result=subprocess.run(list(map(str,args)),input=input,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=timeout,env=env)
         text=result.stdout.decode(); (self.root/(label+".log")).write_text(text)
         if success: assert result.returncode==0,(label,result.returncode,text)
         return result.returncode,text
@@ -35,7 +36,7 @@ class BrokerFixture:
             self.directories=[self.root/f"data-{i}" for i in range(self.log_dirs)]
             config=self.root/"server.properties"
             config.write_text(f"process.roles=broker,controller\nnode.id=1\ncontroller.quorum.voters=1@127.0.0.1:{controller}\ncontroller.listener.names=CONTROLLER\nlisteners=PLAINTEXT://{self.endpoint},CONTROLLER://127.0.0.1:{controller}\nadvertised.listeners=PLAINTEXT://{self.endpoint}\nlistener.security.protocol.map=PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT\nlog.dirs={','.join(map(str,self.directories))}\noffsets.topic.replication.factor=1\n"+self.extra_properties)
-            self.cli("format","storage","format","--config",config,"--cluster-id","MkU3OEVBNTcwNTJENDM2Qk","--release-version","4.3-IV0")
+            self.cli("format","storage","format","--config",config,"--cluster-id","MkU3OEVBNTcwNTJENDM2Qk","--release-version",self.release_version)
             with (self.root/"broker.log").open("wb") as log:
                 self.broker=subprocess.Popen(self.java_args("kafka.Kafka",config),stdout=log,stderr=subprocess.STDOUT)
             deadline=time.monotonic()+90

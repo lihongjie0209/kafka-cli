@@ -4,7 +4,7 @@ use predicates::str::contains;
 use std::time::Duration;
 
 #[test]
-fn explicit_topic_partition_limit_is_not_silently_ignored() {
+fn nonpositive_topic_partition_limit_is_rejected_before_connecting() {
     Command::cargo_bin("kafka")
         .expect("binary")
         .args([
@@ -17,10 +17,10 @@ fn explicit_topic_partition_limit_is_not_silently_ignored() {
             "--topic",
             "unused",
             "--partition-size-limit-per-response",
-            "1",
+            "0",
         ])
         .timeout(Duration::from_secs(2))
         .assert()
-        .code(1)
-        .stderr(contains("requires DescribeTopicPartitions pagination"));
+        .code(2)
+        .stderr(contains("partition-size-limit-per-response"));
 }

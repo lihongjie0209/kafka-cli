@@ -241,7 +241,19 @@ pub async fn execute(cli: Cli) -> Result<()> {
     let verbose = cli.verbose > 0;
 
     match cli.command {
-        Command::Topics(args) => topics(&client_config, timeout, format, args.action).await,
+        Command::Topics(args) => match args.action {
+            TopicAction::Describe(args) if args.partition_size_limit_per_response.is_some() => {
+                Box::pin(topic_partitions_tool::describe(
+                    bootstrap,
+                    command_config.as_deref(),
+                    timeout,
+                    format,
+                    &args,
+                ))
+                .await
+            }
+            action => topics(&client_config, timeout, format, action).await,
+        },
         Command::Produce(args) => produce(client_config, args).await,
         Command::ProducerPerfTest(args) => {
             producer_perf_test(
@@ -573,6 +585,9 @@ struct TopicSummary {
     replication_factor: usize,
 }
 
+#[path = "topic_partitions_tool.rs"]
+mod topic_partitions_tool;
+
 #[derive(Debug, Serialize)]
 struct PartitionSummary {
     topic: String,
@@ -666,11 +681,6 @@ async fn topics(
             })
         }
         TopicAction::Describe(args) => {
-            if args.partition_size_limit_per_response.is_some() {
-                return Err(Error::Unsupported(
-                    "--partition-size-limit-per-response requires DescribeTopicPartitions pagination; the current native describe path cannot apply this limit".into(),
-                ));
-            }
             let selector = TopicSelector::from(&args);
             validate_topic_id(selector.topic_id.as_deref())?;
             let consumer = base_consumer(config)?;
