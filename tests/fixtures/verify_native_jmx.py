@@ -62,7 +62,7 @@ def main():
 
     try:
         source = Path(__file__).with_name("NativeJmxFixture.java")
-        run("compile", ["javac", "-d", root, source])
+        run("compile", ["javac", "-J-Xmx128m", "-J-XX:ActiveProcessorCount=2", "-d", root, source])
         (root / "binary-sha256.txt").write_text(hashlib.sha256(Path(binary).read_bytes()).hexdigest() + "\n")
         for auth in [False, True]:
             label = "auth" if auth else "plain"

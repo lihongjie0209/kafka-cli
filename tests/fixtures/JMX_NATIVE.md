@@ -42,3 +42,45 @@ Reference source: Kafka 4.4 JmxTool uses JMXConnectorFactory, queryNames,
 getMBeanInfo/getAttributes. The native route is registry.lookup -> RMIServer
 newClient -> RMIConnection getAttribute -> close. Method hashes were checked
 against the installed JDK's standard stubs, not guessed from Kafka API numbers.
+
+## Standard TLS acceptance
+
+Product 6783c66 implements standard UnicastRef2/SslRMIClientSocketFactory with
+existing krafka TLS APIs, no dependency/vendor/auth changes. `--jmx-ssl-enable`
+selects registry TLS; returned stubs independently select standard remote TLS.
+`--jmx-config` reads native SSL properties via the existing configuration loader.
+CA and hostname checks remain enabled. Arbitrary custom Java socket factories
+are explicitly distinguished from the supported standard SSL factory.
+
+Frozen debug/bundled `/tmp/kafka-native-jmx-tls-bin` SHA256:
+`538a46f09f56e169c09632572f57452608853aac7c6d8d4c552d6cf2b2d8f0b5`.
+Real evidence `/tmp/controller-jmx-tls-live.log`,
+`/tmp/kafka-native-jmx-tls-9atjmy3z`:
+
+- Plain registry with SSL remote stub and SSL registry with SSL stub both read
+  actual values under password authentication, with Java oracle/session close.
+- Wrong CA produced exactly one observed TLS TCP connection, prefix
+  `16030100d5`, and no plaintext downgrade/retry or JMX session.
+- Advertised 127.0.0.2 endpoint with certificate valid only for 127.0.0.1 was
+  rejected by both Rust and Java. Independent local server channel read COUNT 0.
+- Mandatory client certificates accepted the configured native PEM identity;
+  absent identity was refused and the local server channel again read COUNT 0.
+
+Four dedicated servers exited zero, forced=false. A previous fixture iteration
+incorrectly expected Java to accept a wrong hostname; that run is preserved as
+failed under `/tmp/kafka-native-jmx-tls-exs_zd1n`, not counted as a product defect
+or passing full acceptance. The corrected oracle retains strict rejection.
+The same five groups, including mandatory client identity, passed on JDK17 in
+`/tmp/controller-jmx-tls-jdk17.log`, directory
+`/tmp/kafka-native-jmx-tls-5hecystm`. Its four dedicated servers also exited zero
+without forced cleanup. Java, javac and keytool fixture workloads are explicitly
+bounded to 128 MiB heaps and two active processors.
+
+The same frozen binary passed the original plain/auth core regression in
+`/tmp/controller-jmx-tls-core-regression.log`, directory
+`/tmp/kafka-native-jmx-5gemodsg`, both servers exited zero without forced cleanup.
+Strict library/wrapper Clippy and Rust1.88 incremental native check passed in
+`/tmp/controller-jmx-tls-clippy.log` and `/tmp/controller-jmx-tls-check188.log`.
+If TLS verification fails after a session exists, later attributes are explicitly
+not attempted and close is reported unverified; no verification retry occurs.
+This failure is never represented as a completed/closed successful query.
