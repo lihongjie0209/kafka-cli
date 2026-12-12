@@ -258,6 +258,21 @@ mod tests {
     }
 
     #[test]
+    fn both_sdk_entrypoints_reject_external_commands_before_client_creation() {
+        let mut values = properties();
+        values.insert(
+            "sasl.kerberos.kinit.cmd".into(),
+            "never-execute-this-sentinel".into(),
+        );
+        let native = super::super::build_client_config(&values).unwrap_err();
+        let protocol = super::super::protocol_auth(&values).unwrap_err();
+        for error in [native, protocol] {
+            assert!(error.to_string().contains("external"));
+            assert!(!error.to_string().contains("never-execute-this-sentinel"));
+        }
+    }
+
+    #[test]
     fn credential_sources_are_explicit_and_mutually_exclusive() {
         let mut values = properties();
         values.insert("sasl.kerberos.ccache".into(), "FILE:/not-read".into());

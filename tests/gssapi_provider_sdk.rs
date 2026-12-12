@@ -138,7 +138,8 @@ fn filtering_provider_state_preserves_explicit_credentials_required_marker() {
             sys::rd_kafka_resp_err_t::RD_KAFKA_RESP_ERR_NO_ERROR
         );
         let mut filters = [c"gssapi_".as_ptr()];
-        let filtered = sys::rd_kafka_conf_dup_filter(conf.ptr(), filters.len(), filters.as_mut_ptr());
+        let filtered =
+            sys::rd_kafka_conf_dup_filter(conf.ptr(), filters.len(), filters.as_mut_ptr());
         assert!(!filtered.is_null());
         let mut value = [0; 16];
         let mut size = value.len();
