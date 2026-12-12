@@ -5,16 +5,16 @@
 旧报告的“范围外/本轮完成”、33入口、旧测试总数不能用于描述当前开发树。
 已发布 v0.2.1 与当前开发树也不是同一版本；本轮没有发布新版本。
 
-## 仍须完成
+## 重点队列检查点
 
 | 队列 | 当前进度 | 结束条件 |
 | --- | --- | --- |
-| N04 OAuth/GSSAPI | 双SDK原生刷新/凭据接口开发中；curl0.4.50实际MSRV1.88检查通过 | 真服务登录、刷新、错误、双client隔离/释放，禁止外部kinit或Java运行时替代 |
-| N06 全JDK charset | 173 canonical均已有原生decoder；`ebc28cc`状态编码6515870及`e337e73` Auto526116实际差分通过；有界Result/资产校验收口未完成 | 有效/畸形/别名与状态转换实际差分、无静默fallback，资产校验失败返回错误 |
-| N09 实验版本opt-in | 4.4生产31..33已完成；官方实际支持配置启用metadata34（4.5-IV0） | 原生显式opt-in、默认仍拒绝、官方reader/真启动，不把实验版本宣称生产稳定 |
+| N04 OAuth/GSSAPI | OAuth基础双构建各64正/40负通过，assertion/JWT-bearer与刷新收口仍在开发；GSS同实例MIT/Cyrus、owned lease、双SDK路由已接，Rust1.88 feature编译通过，真实KDC矩阵进行中 | 整体未完成。真服务登录、刷新、错误、双client隔离/释放，禁止外部kinit或Java运行时替代；基础OAuth冻结早于fileURI增量，不冒充当前树全矩阵 |
+| N06 全JDK charset | 已交付：173 canonical、有界Result、完整12153381差分和973名称；真实broker14正向字节一致，3负向明确区别Java wrapper错误后raw fallback | 固定Linux JDK21基线；Windows Auto分支未实测。坏资产返回错误，未知编码原生明确拒绝，不照搬Java wrapper错误成功 |
+| N09 实验版本opt-in | 已交付`73350e0`：显式unstable=true支持metadata34=4.5-IV0、16组官方reader差分、真实broker及五节点quorum | true无selector默认34；false保守默认/生产guard保留，实验版本不称生产稳定，公开enum存在不等于StorageTool支持 |
 | N14 有限故障/授权 | A–D已交付：`b145f74`/`490cf24`/`d98f66c`，真实混合权限、coordinator切换、KIP848 epoch与68记录提交 | 指定4.4有限场景通过，不外推任意版本/权限组合；普通mutation timeout结果可能unknown |
 | N17 server-stop | `a18712c`已交付，最终owned真实broker三次停止21.05s通过，4unit/alltargets strict通过 | 预览/筛选/信号/空PATH、PID身份防护与旧内核边界；绝不对其他fixture发信号 |
-| N18 Trogdor客户端 | 模块`f660327`及CLI接线`0951bd1`已合，待编译/真实验收；不以接线算通过 | 真Agent/Coordinator NoOp任务生命周期/错误/清理；工作进程及任意Java workload执行不伪称原生 |
+| N18 Trogdor客户端 | 已交付`4338798`：正式wrapper21.31s，8 coordinator/6 agent动作、真实NoOp生命周期及11单测；空PATH/alias/preview均过 | 仅原生REST客户端。工作进程及任意Java workload执行不伪称原生；原Java workerId解析缺陷与native i64扩展写实 |
 | 安全回归 | `0509309`已修JAAS及大小写敏感属性错误泄漏；独立CLI/SDK和清理测试通过 | 根树后续门禁继续；公开getter显式取值语义保留，不解析任意Java LoginModule |
 
 ## 已新增且有指定场景证据
@@ -36,6 +36,12 @@
 bundled all-targets严格Clippy通过；这不是后续所有合并提交的最终总数，忽略项不算通过。
 CI接线与远程实际通过分别记录；未本地构建musl，未证明真实ARM全功能矩阵。
 
+GSS主分支`b3c7f79`的实际C ABI所有权/过滤3项、OAuth SDK5项与JAAS安全2项
+回归通过；`0a489b4`双路由已由同实例静态MIT缓存完成Rust1.88 feature check/build。
+这些不替代真实KDC成功、协议最终broker确认或完整凭据失效/续期验收。
+测试realm profile的短主机名补全问题已独立定位；产品不写环境变量，但MIT可读取
+既有realm配置，不能宣称完全不读环境。
+
 ## 真正需要单列的差异
 
 任意第三方Java类加载/构造器/动态provider和JVM内部sensors不在原生进程中存在；
@@ -44,5 +50,5 @@ CI接线与远程实际通过分别记录；未本地构建musl，未证明真�
 plugin-path静态候选不冒充运行时loadability/version；Java仅用于独立测试oracle。
 服务端不支持的API/endpoint、权限拒绝、实验开关和客户端缺口必须分别说明。
 
-兼容入口已验收增加metadata-shell、JMX、Connect两辅助工具和server-stop；第39个Trogdor入口已接线待验。
+兼容入口已验收增加metadata-shell、JMX、Connect两辅助工具、server-stop及第39个Trogdor客户端入口。
 入口数不是功能完成率。原报告§11历史记录保留，不将过去的范围决策当成当前永久边界。
