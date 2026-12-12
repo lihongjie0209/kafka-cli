@@ -8591,6 +8591,20 @@ async fn streams_application_reset(
                 .map(|partition| (topic.clone(), partition.id(), input_topics.contains(topic))),
         );
     }
+    if let Some(plan) = &reset_plan {
+        for (topic, partition) in plan.keys() {
+            if !partitions
+                .iter()
+                .any(|(selected_topic, selected_partition, is_input)| {
+                    *is_input && selected_topic == topic && selected_partition == partition
+                })
+            {
+                return Err(Error::Usage(format!(
+                    "reset CSV target {topic}:{partition} is not a selected input partition"
+                )));
+            }
+        }
+    }
     let mut requested = TopicPartitionList::new();
     for (topic, partition, _) in &partitions {
         requested.add_partition(topic, *partition);
