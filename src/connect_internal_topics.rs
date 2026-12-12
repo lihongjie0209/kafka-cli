@@ -14,11 +14,13 @@ use krafka::{
         VersionedDecode, VersionedEncode, versions,
     },
 };
+use serde::Serialize;
 use zeroize::Zeroize;
 
 use crate::{
     config,
     error::{Error, Result},
+    output::{self, OutputFormat},
 };
 
 /// Kafka Connect internal-topic management arguments.
@@ -257,23 +259,114 @@ async fn create(
     unreachable!("bounded controller attempts always return a result")
 }
 
-async fn create_all(client: &mut AdminClient, plan: &Plan, properties: &Properties) -> Result<()> {
+#[derive(Debug, Serialize)]
+struct Row {
+    topic: String,
+    status: &'static str,
+    error: Option<String>,
+}
+
+fn failed_row(topic: &str, error: &Error) -> Row {
+    Row {
+        topic: topic.into(),
+        // Only a typed broker rejection proves this request did not create
+        // the topic. A lost transport response can follow an actual mutation.
+        status: if matches!(error, Error::Krafka(krafka::KrafkaError::Broker { .. })) {
+            "NOT_CREATED"
+        } else {
+            "UNVERIFIED"
+        },
+        error: Some(error.to_string()),
+    }
+}
+
+fn compat_row(row: &Row) {
+    match row.status {
+        "CREATED" => println!("Created internal topic: {}", row.topic),
+        "EXISTS" => println!("Internal topic already exists: {}", row.topic),
+        _ => println!(
+            "Internal topic {} (existence unverified): {} ({})",
+            if row.status == "NOT_CREATED" {
+                "not created"
+            } else {
+                "outcome unverified"
+            },
+            row.topic,
+            row.error.as_deref().unwrap_or("unknown outcome")
+        ),
+    }
+}
+
+fn write_rows(format: OutputFormat, rows: &[Row], error: Option<&Error>) -> Result<()> {
+    let errors = error
+        .map(ToString::to_string)
+        .into_iter()
+        .collect::<Vec<_>>();
+    output::write_value_with_errors(
+        format,
+        "connect-internal-topics.create",
+        &rows,
+        &errors,
+        |rows| {
+            output::table(
+                ["TOPIC", "STATUS", "ERROR"],
+                rows.iter().map(|row| {
+                    [
+                        row.topic.clone(),
+                        row.status.into(),
+                        row.error.as_deref().unwrap_or("-").into(),
+                    ]
+                }),
+            )
+        },
+    )
+}
+
+async fn create_all(
+    client: &mut AdminClient,
+    plan: &Plan,
+    properties: &Properties,
+    rows: &mut Vec<Row>,
+    compat: bool,
+) -> Result<()> {
     let mut unverified = 0;
     for topic in &plan.topics {
-        match create(client, plan, properties, topic).await? {
-            Creation::Created => println!("Created internal topic: {}", topic.name),
-            Creation::Exists => println!("Internal topic already exists: {}", topic.name),
+        let creation = match create(client, plan, properties, topic).await {
+            Ok(creation) => creation,
+            Err(error) => {
+                let row = failed_row(&topic.name, &error);
+                if compat {
+                    compat_row(&row);
+                }
+                rows.push(row);
+                return Err(error);
+            }
+        };
+        let (status, error) = match creation {
+            Creation::Created => ("CREATED", None),
+            Creation::Exists => ("EXISTS", None),
             Creation::Unverified(code) => {
                 unverified += 1;
-                println!(
-                    "Internal topic not created (existence unverified): {} ({code:?})",
-                    topic.name
-                );
+                (
+                    "NOT_CREATED",
+                    Some(format!("{code:?}; existence unverified")),
+                )
             }
+        };
+        let row = Row {
+            topic: topic.name.clone(),
+            status,
+            error,
+        };
+        if compat {
+            compat_row(&row);
         }
+        rows.push(row);
     }
     if unverified == 0 {
-        println!("Command executed successfully");
+        if compat {
+            println!("Command executed successfully");
+        }
         Ok(())
     } else {
         Err(Error::Partial {
@@ -285,25 +378,62 @@ async fn create_all(client: &mut AdminClient, plan: &Plan, properties: &Properti
 
 /// Executes the original create workflow without starting a Connect worker or JVM.
 pub async fn execute(args: &Args) -> Result<()> {
+    run(args, None).await
+}
+
+/// Executes topic creation with the native command's global output format.
+pub async fn execute_with_output(args: &Args, format: OutputFormat) -> Result<()> {
+    run(args, Some(format)).await
+}
+
+async fn run(args: &Args, format: Option<OutputFormat>) -> Result<()> {
     let Action::Create { worker_config } = &args.action;
     let properties = Properties(config::load_properties(worker_config)?);
     let plan = Plan::parse(&properties.0)?;
-    println!(
-        "Parsed arguments and loaded worker properties\nSubcommand: create\nRunning create command for internal topics"
-    );
-    for ignored in &plan.ignored {
-        println!("Ignoring '{ignored}'");
+    let compat = format.is_none();
+    if compat {
+        println!(
+            "Parsed arguments and loaded worker properties\nSubcommand: create\nRunning create command for internal topics"
+        );
     }
-    let mut client = admin(&plan, &properties).await?;
-    println!("Admin properties loaded for topic admin");
+    for ignored in &plan.ignored {
+        if compat {
+            println!("Ignoring '{ignored}'");
+        } else {
+            eprintln!("Ignoring '{ignored}'");
+        }
+    }
+    let mut client = match admin(&plan, &properties).await {
+        Ok(client) => client,
+        Err(error) => {
+            if let Some(format) = format {
+                write_rows(format, &[], Some(&error))?;
+            }
+            return Err(error);
+        }
+    };
+    if compat {
+        println!("Admin properties loaded for topic admin");
+    }
+    let mut rows = Vec::new();
     let result = tokio::time::timeout(
         plan.api_timeout,
-        create_all(&mut client, &plan, &properties),
+        create_all(&mut client, &plan, &properties, &mut rows, compat),
     )
     .await;
     client.close().await;
     drop(client);
-    result.map_err(|_| Error::Config("timed out creating Connect internal topics".into()))?
+    let result = result.unwrap_or_else(|_| {
+        let error = Error::Config("timed out creating Connect internal topics".into());
+        if let Some(topic) = plan.topics.get(rows.len()) {
+            rows.push(failed_row(&topic.name, &error));
+        }
+        Err(error)
+    });
+    if let Some(format) = format {
+        write_rows(format, &rows, result.as_ref().err())?;
+    }
+    result
 }
 
 #[cfg(test)]
@@ -399,5 +529,28 @@ mod tests {
             Creation::Unverified(ErrorCode::TopicAuthorizationFailed)
         );
         assert!(classify(ErrorCode::InvalidReplicationFactor).is_err());
+    }
+
+    #[test]
+    fn a_lost_response_is_unverified_instead_of_claiming_no_creation() {
+        let timeout = Error::Krafka(krafka::KrafkaError::timeout("CreateTopics"));
+        assert_eq!(failed_row("offsets", &timeout).status, "UNVERIFIED");
+        let broker = Error::Krafka(krafka::KrafkaError::broker(
+            ErrorCode::InvalidReplicationFactor,
+            "CreateTopics",
+        ));
+        assert_eq!(failed_row("offsets", &broker).status, "NOT_CREATED");
+    }
+
+    #[test]
+    fn topic_values_and_setting_prefix_case_are_preserved() {
+        let mut values = worker();
+        values.insert("offset.storage.topic".into(), " MiXeD.OffSets ".into());
+        values.insert("Offset.storage.retention.ms".into(), "ignored".into());
+        values.insert("offset.storage.Custom.Key".into(), "Value".into());
+        let plan = Plan::parse(&values).unwrap();
+        assert_eq!(plan.topics[0].name, "MiXeD.OffSets");
+        assert!(!plan.topics[0].configs.contains_key("retention.ms"));
+        assert_eq!(plan.topics[0].configs["Custom.Key"], "Value");
     }
 }
