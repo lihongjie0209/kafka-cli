@@ -340,6 +340,51 @@ jobs:
             gss-sdk-build.jsonl
           if-no-files-found: warn
 
+  native-oauth-broker-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [native, bundled]
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.96
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: Swatinem/rust-cache@v2.9.1
+        with:
+          key: oauth-broker-${{ matrix.mode }}
+      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake pkg-config libssl-dev zlib1g-dev jq python3-cryptography
+      - name: Build matching CLI and real refresh test artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          features=()
+          if [[ '${{ matrix.mode }}' == bundled ]]; then features=(--features bundled); fi
+          cargo build --locked "${features[@]}" --bin kafka
+          cargo test --locked "${features[@]}" --test oauth_broker_refresh --no-run --message-format=json > oauth-refresh-build.jsonl
+          probe="$(jq --raw-output 'select(.reason == "compiler-artifact" and .target.name == "oauth_broker_refresh" and .profile.test == true) | .executable // empty' oauth-refresh-build.jsonl)"
+          test -n "$probe" && test -x "$probe"
+          echo "OAUTH_REFRESH_PROBE=$probe" >> "$GITHUB_ENV"
+      - name: Download verified official broker and retriever oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .kafka
+          curl --fail --location --retry 3 https://archive.apache.org/dist/kafka/4.4.0/kafka_2.13-4.4.0.tgz --output "$RUNNER_TEMP/oauth-kafka44.tgz"
+          curl --fail --location --retry 3 https://archive.apache.org/dist/kafka/4.4.0/kafka_2.13-4.4.0.tgz.sha512 --output "$RUNNER_TEMP/oauth-kafka44.sha512"
+          python3 scripts/verify-apache-sha512.py "$RUNNER_TEMP/oauth-kafka44.tgz" "$RUNNER_TEMP/oauth-kafka44.sha512"
+          tar -xzf "$RUNNER_TEMP/oauth-kafka44.tgz" -C .kafka
+      - name: Verify complete assertion matrix and actual broker reauthentication
+        run: python3 tests/fixtures/verify_oauth_native.py --binary target/debug/kafka --kafka-home .kafka/kafka_2.13-4.4.0 --refresh-test-binary "$OAUTH_REFRESH_PROBE"
+
   native-calendar-oracle:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
