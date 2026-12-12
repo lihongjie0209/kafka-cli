@@ -144,6 +144,28 @@ build tree. Generated tool SHA-256 values (also in the local provenance file):
 
 No KDC service was started by this dependency/tool verification.
 
+## Enabled-adapter and archive freeze
+
+After adapter/context merges `e5abaa6`/`a397502`, source checkpoint
+`f65cceb556bac8eede924a4bfa3a04deef159981` passed incremental Rust 1.88
+native-gssapi check/build (default mode). Its fresh binary SHA-256 is
+`bb483f73b15363a4f1405bdfed2a6958870237d3803df5e0fab200572cb6dd0b`;
+the same static ABI/plugin/API probe passed on this binary. This does not
+claim protocol wiring that was still pending at that checkpoint, or a live
+KDC/broker authentication result owned by the separate integration fixture.
+
+Local audit archives, not published releases, were actually created and read
+back. The source archive retains unchanged complete wrapper trees (4,617
+krb5-src files and 547 sasl2-sys files), and its embedded MIT source passed the
+same 4,598-file signature/SHA/byte verification after unpacking. Every binary
+license inventory hash and full MIT/Cyrus text was read back and compared,
+along with the exact fresh binary hash above.
+
+| Local audit artifact | SHA-256 |
+|---|---|
+| source archive, revision f65cceb | `86c558843f17a80859fa9e9133eaa997a66dd6677b452db36493700995bf6b2c` |
+| binary archive, native-gssapi | `ce6ffb723b78b3f8d9645f02403446c6b6e86455952a2ef9ee9d0b132a0af5bd` |
+
 ## Cross-build plan, not local cross evidence
 
 Future CI must select a target compiler/ar via `CC_<target_with_underscores>`
