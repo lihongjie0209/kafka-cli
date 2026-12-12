@@ -28,3 +28,24 @@ Upgrade: replace with the next official rdkafka-sys crate, reapply only missing
 tokenauth support, preserve all license files, and rerun token/auth/mTLS matrices
 for both default and bundled builds. Remove this patch when upstream exposes an
 equivalent SCRAM extension. Never edit the global Cargo registry source cache.
+
+## Dedicated OAuth callback ownership
+
+Additive C entry points attach an OAuth-only opaque pointer, optionally with
+clone/destroy hooks. The existing general opaque pointer and callback fallback
+remain compatible. Configuration duplication invokes the ownership hook;
+filtered duplication clears the associated callback if its dedicated state was
+excluded. The Rust bindings expose these functions without changing old APIs.
+Token strings owned by the OAuth native state are cleared on replacement and
+destruction; this is not a claim about every native protocol buffer or copy.
+
+The Make build refreshes its OUT_DIR source copy on each relevant source change
+and declares the vendored native directory as a rebuild input. This prevents an
+incremental build from linking stale native code after a local source patch.
+The CMake build continues to consume the same vendored source directly. No
+system library installation or process environment mutation is required.
+
+Upgrade: compare upstream dedicated opaque ownership and conf_dup behavior,
+reapply only missing API/cleanup changes, regenerate bindings, and run the real
+SDK lifecycle tests in default and bundled builds. Retain the MIT binding and
+BSD-2-Clause native licenses and all bundled dependency notices.

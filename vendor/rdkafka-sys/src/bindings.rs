@@ -871,6 +871,24 @@ extern "C" {
     pub fn rd_kafka_conf_enable_sasl_queue(conf: *mut rd_kafka_conf_t, enable: c_int);
 }
 extern "C" {
+    pub fn rd_kafka_conf_set_oauthbearer_token_refresh_cb_opaque(
+        conf: *mut rd_kafka_conf_t,
+        opaque: *mut c_void,
+    );
+    pub fn rd_kafka_conf_set_oauthbearer_token_refresh_cb_opaque_owned(
+        conf: *mut rd_kafka_conf_t,
+        opaque: *mut c_void,
+        clone: Option<unsafe extern "C" fn(*mut c_void) -> *mut c_void>,
+        destroy: Option<unsafe extern "C" fn(*mut c_void)>,
+    );
+    pub fn rd_kafka_conf_get_oauthbearer_token_refresh_cb_opaque(
+        conf: *const rd_kafka_conf_t,
+        callback: Option<unsafe extern "C" fn(*mut rd_kafka_t, *const c_char, *mut c_void)>,
+        clone: Option<unsafe extern "C" fn(*mut c_void) -> *mut c_void>,
+        destroy: Option<unsafe extern "C" fn(*mut c_void)>,
+    ) -> *mut c_void;
+}
+extern "C" {
     pub fn rd_kafka_conf_set_socket_cb(
         conf: *mut rd_kafka_conf_t,
         socket_cb: Option<

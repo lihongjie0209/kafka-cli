@@ -382,6 +382,11 @@ struct rd_kafka_conf_s {
                         void (*token_refresh_cb)(rd_kafka_t *rk,
                                                  const char *oauthbearer_config,
                                                  void *opaque);
+                        /* Optional callback-only opaque; does not replace the
+                         * application's general configuration opaque. */
+                        void *token_refresh_cb_opaque;
+                        void *(*token_refresh_cb_opaque_clone)(void *opaque);
+                        void (*token_refresh_cb_opaque_destroy)(void *opaque);
                 } oauthbearer;
         } sasl;
 

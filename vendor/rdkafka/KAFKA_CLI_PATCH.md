@@ -5,8 +5,7 @@ Baseline: crates.io rdkafka 0.39.0, MIT. Archive SHA-256:
 Upstream LICENSE, README, original manifest and all library source are retained.
 External examples/tests/benches/tooling are omitted and their target declarations
 removed from the normalized manifest; upstream dev-dependencies remain for
-embedded library unit tests. No upstream source file other than src/config.rs
-has a functional change.
+embedded library unit tests. Additional OAuth changes are described below.
 The retained original manifest is excluded from packaging under its reserved
 Cargo.toml.orig name; Cargo generates the package's own original manifest.
 
@@ -60,8 +59,8 @@ comparison script, root redaction/unit/clippy checks, native/bundled JKS and
 ordinary PEM/token regressions. Check `cargo package --allow-dirty --no-verify`
 against this manifest so trimming does not leave missing targets/assets.
 Also run `cargo package --allow-dirty --features ssl` to build-verify the
-generated archive. The executed verification includes LICENSE and all 19 library
-source files; only config.rs differs from the pinned archive.
+generated archive. The earlier security-only verification included LICENSE and
+all retained library source; it predates the OAuth delta.
 Once upstream covers these fixes, remove this patch and the root Cargo override.
 # Java JAAS diagnostic guard
 
@@ -74,3 +73,25 @@ rejects this Java-only login-module setting before native construction, without
 parsing or echoing its value. Reapply this one-key classification when upgrading
 the SDK; `tests/jaas_secret_rejection.rs` checks real CLI and SDK diagnostics with
 new synthetic sentinels, including explicit-access compatibility.
+
+# Configured OAuth refresh provider
+
+The additive `oauth` module supplies a provider independent of ClientContext.
+The general native opaque pointer retains its existing meaning. Each native
+client owns an independent cancellation state; native configuration duplication
+clones an owned reference through dedicated clone/destroy hooks. Native destroy
+finishes before the Rust provider reference is released. Failed native creation
+destroys the still-caller-owned configuration instead of leaking it. Public
+get/config_map semantics are unchanged; returned values are caller-owned data.
+
+Providers execute on the native SASL background queue, including Admin clients
+without application polling. Tokens and temporary FFI buffers owned here are
+zeroized. This does not promise erasure of opaque third-party copies. External
+providers may print or panic: catch_unwind cannot suppress their panic hook, so
+their diagnostics remain the caller's responsibility. Built-in providers must
+return sanitized errors rather than panic on input.
+
+On upgrade compare native configuration ownership, background SASL callback
+support and callback clone/drop ordering before reapplying this delta. Run
+`tests/oauth_provider_sdk.rs` in both build modes; it exercises real C callback,
+configuration duplication, failed creation and concurrent destroy behavior.

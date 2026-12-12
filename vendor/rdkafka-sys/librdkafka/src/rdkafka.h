@@ -2277,6 +2277,42 @@ void rd_kafka_conf_set_oauthbearer_token_refresh_cb(
                                          void *opaque));
 
 /**
+ * @brief Set a callback-specific borrowed opaque pointer for OAuth refresh.
+ *
+ * When non-NULL this pointer is passed only to the OAuth refresh callback.
+ * NULL retains the existing rd_kafka_conf_set_opaque() behavior. The pointer
+ * must outlive all configurations/clients using it, including callback cleanup.
+ * Other callback opaque values and existing API signatures are unchanged.
+ */
+RD_EXPORT void rd_kafka_conf_set_oauthbearer_token_refresh_cb_opaque(
+    rd_kafka_conf_t *conf, void *opaque);
+
+/**
+ * @brief Transfer one owned callback-specific opaque reference to conf.
+ *
+ * clone returns an independent owned reference for rd_kafka_conf_dup(); destroy
+ * releases it on replacement/configuration destruction. Both hooks must be
+ * supplied for a non-NULL owned pointer and must not throw across the C ABI.
+ * Filtering this internal opaque property also removes its associated callback.
+ * General callback opaque behavior remains unchanged.
+ */
+RD_EXPORT void rd_kafka_conf_set_oauthbearer_token_refresh_cb_opaque_owned(
+    rd_kafka_conf_t *conf, void *opaque,
+    void *(*clone)(void *), void (*destroy)(void *));
+
+/**
+ * @brief Borrow callback opaque only when its callback and lifetime hooks match.
+ *
+ * This permits typed language bindings to recover their own configuration
+ * metadata after a native configuration duplicate, without interpreting an
+ * unrelated application's opaque pointer. The returned pointer is borrowed.
+ */
+RD_EXPORT void *rd_kafka_conf_get_oauthbearer_token_refresh_cb_opaque(
+    const rd_kafka_conf_t *conf,
+    void (*callback)(rd_kafka_t *, const char *, void *),
+    void *(*clone)(void *), void (*destroy)(void *));
+
+/**
  * @brief Enable/disable creation of a queue specific to SASL events
  *        and callbacks.
  *

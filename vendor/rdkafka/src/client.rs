@@ -13,7 +13,6 @@
 
 use std::error::Error;
 use std::ffi::{CStr, CString};
-use std::mem::ManuallyDrop;
 use std::os::raw::c_char;
 use std::ptr;
 use std::string::ToString;
@@ -227,6 +226,19 @@ impl<T> From<EventPollResult<T>> for Option<T> {
 pub struct Client<C: ClientContext = DefaultClientContext> {
     native: NativeClient,
     context: Arc<C>,
+    // Native client is declared first and destroyed before this Arc, so
+    // background OAuth callbacks cannot outlive their borrowed opaque pointer.
+    _oauth_provider: Option<Arc<crate::oauth::ProviderState>>,
+}
+
+impl<C: ClientContext> Drop for Client<C> {
+    fn drop(&mut self) {
+        if let Some(provider) = &self._oauth_provider {
+            provider.cancel();
+        }
+        // Fields then drop in declaration order: native destroy joins callback
+        // workers before the context and provider Arc references are released.
+    }
 }
 
 impl<C: ClientContext> Client<C> {
@@ -243,7 +255,7 @@ impl<C: ClientContext> Client<C> {
     /// Creates a new `Client` given a configuration, a client type and a context.
     pub(crate) fn new_context_arc(
         config: &ClientConfig,
-        native_config: NativeClientConfig,
+        mut native_config: NativeClientConfig,
         rd_kafka_type: RDKafkaType,
         context: Arc<C>,
     ) -> KafkaResult<Client<C>> {
@@ -255,9 +267,27 @@ impl<C: ClientContext> Client<C> {
             )
         };
         native_config.set("log.queue", "true")?;
+        let oauth_provider = native_config
+            .oauth_provider
+            .take()
+            .map(|provider| provider.fork());
+        if let Some(provider) = &oauth_provider {
+            unsafe {
+                rdsys::rd_kafka_conf_set_oauthbearer_token_refresh_cb(
+                    native_config.ptr(),
+                    Some(crate::oauth::refresh_callback),
+                );
+                rdsys::rd_kafka_conf_set_oauthbearer_token_refresh_cb_opaque_owned(
+                    native_config.ptr(),
+                    Arc::into_raw(provider.clone()).cast_mut().cast(),
+                    Some(crate::oauth::clone_state),
+                    Some(crate::oauth::destroy_state),
+                );
+                rdsys::rd_kafka_conf_enable_sasl_queue(native_config.ptr(), 1);
+            }
+        }
 
         let client_ptr = unsafe {
-            let native_config = ManuallyDrop::new(native_config);
             rdsys::rd_kafka_new(
                 rd_kafka_type,
                 native_config.ptr(),
@@ -268,7 +298,26 @@ impl<C: ClientContext> Client<C> {
         trace!("Create new librdkafka client {:p}", client_ptr);
 
         if client_ptr.is_null() {
+            // Native ownership transfers only on success. Keep both opaque
+            // owners alive while destroying the caller-owned failed config.
+            drop(native_config);
             return Err(KafkaError::ClientCreation(err_buf.to_string()));
+        }
+        std::mem::forget(native_config);
+        // Keep native cleanup active on every subsequent setup error, while
+        // the provider/context locals still own all callback opaque data.
+        let native = unsafe { NativeClient::from_ptr(client_ptr) };
+
+        if oauth_provider.is_some() {
+            let error = unsafe { rdsys::rd_kafka_sasl_background_callbacks_enable(client_ptr) };
+            if !error.is_null() {
+                unsafe {
+                    rdsys::rd_kafka_error_destroy(error);
+                }
+                return Err(KafkaError::ClientCreation(
+                    "OAuth background callbacks unavailable".into(),
+                ));
+            }
         }
 
         let ret = unsafe {
@@ -280,8 +329,9 @@ impl<C: ClientContext> Client<C> {
         unsafe { rdsys::rd_kafka_set_log_level(client_ptr, config.log_level as i32) };
 
         Ok(Client {
-            native: unsafe { NativeClient::from_ptr(client_ptr) },
+            native,
             context,
+            _oauth_provider: oauth_provider,
         })
     }
 
@@ -298,6 +348,17 @@ impl<C: ClientContext> Client<C> {
     /// Returns a reference to the context.
     pub fn context(&self) -> &Arc<C> {
         &self.context
+    }
+
+    /// Duplicate the native configuration, preserving configured OAuth provider
+    /// ownership through native clone hooks and typed metadata recovery. A new
+    /// Client supplies its own ClientContext/general opaque as usual.
+    pub fn duplicate_native_config(&self) -> NativeClientConfig {
+        unsafe {
+            NativeClientConfig::from_ptr(rdsys::rd_kafka_conf_dup(rdsys::rd_kafka_conf(
+                self.native_ptr(),
+            )))
+        }
     }
 
     pub(crate) fn poll_event<T: Into<Timeout>>(

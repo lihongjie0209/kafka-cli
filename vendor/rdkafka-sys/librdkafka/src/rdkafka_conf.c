@@ -357,6 +357,47 @@ rd_kafka_conf_validate_partitioner(const struct rd_kafka_property *prop,
 /**
  * librdkafka configuration property definitions.
  */
+static void rd_kafka_conf_oauth_opaque_destroy(int scope, void *pconf) {
+        rd_kafka_conf_t *conf = pconf;
+        void *opaque;
+        void (*destroy)(void *);
+        if (scope != _RK_GLOBAL)
+                return;
+        opaque = conf->sasl.oauthbearer.token_refresh_cb_opaque;
+        destroy = conf->sasl.oauthbearer.token_refresh_cb_opaque_destroy;
+        conf->sasl.oauthbearer.token_refresh_cb_opaque = NULL;
+        conf->sasl.oauthbearer.token_refresh_cb_opaque_clone = NULL;
+        conf->sasl.oauthbearer.token_refresh_cb_opaque_destroy = NULL;
+        if (opaque && destroy)
+                destroy(opaque);
+}
+
+static void rd_kafka_conf_oauth_opaque_copy(int scope,
+                                           void *pdst,
+                                           const void *psrc,
+                                           void *dstptr,
+                                           const void *srcptr,
+                                           size_t filter_cnt,
+                                           const char **filter) {
+        rd_kafka_conf_t *dst = pdst;
+        const rd_kafka_conf_t *src = psrc;
+        void *opaque;
+        (void)dstptr; (void)srcptr; (void)filter_cnt; (void)filter;
+        if (scope != _RK_GLOBAL)
+                return;
+        rd_kafka_conf_oauth_opaque_destroy(scope, dst);
+        opaque = src->sasl.oauthbearer.token_refresh_cb_opaque;
+        if (opaque && src->sasl.oauthbearer.token_refresh_cb_opaque_clone)
+                opaque = src->sasl.oauthbearer.token_refresh_cb_opaque_clone(opaque);
+        dst->sasl.oauthbearer.token_refresh_cb_opaque = opaque;
+        dst->sasl.oauthbearer.token_refresh_cb_opaque_clone =
+            src->sasl.oauthbearer.token_refresh_cb_opaque_clone;
+        dst->sasl.oauthbearer.token_refresh_cb_opaque_destroy =
+            src->sasl.oauthbearer.token_refresh_cb_opaque_destroy;
+        if (!opaque && src->sasl.oauthbearer.token_refresh_cb_opaque)
+                dst->sasl.oauthbearer.token_refresh_cb = NULL;
+}
+
 static const struct rd_kafka_property rd_kafka_properties[] = {
     /* Global properties */
     {_RK_GLOBAL, "builtin.features", _RK_C_S2F, _RK(builtin_features),
@@ -1066,6 +1107,12 @@ static const struct rd_kafka_property rd_kafka_properties[] = {
      "This callback will be triggered when it is time to refresh "
      "the client's OAUTHBEARER token. "
      "Also see `rd_kafka_conf_enable_sasl_queue()`.",
+     _UNSUPPORTED_OAUTHBEARER},
+    {_RK_GLOBAL | _RK_HIDDEN | _RK_SENSITIVE, "oauthbearer_token_refresh_cb_opaque", _RK_C_INTERNAL,
+     _RK(sasl.oauthbearer.token_refresh_cb_opaque),
+     "Callback-specific opaque pointer with optional clone/destroy ownership.",
+     .copy = rd_kafka_conf_oauth_opaque_copy,
+     .dtor = rd_kafka_conf_oauth_opaque_destroy,
      _UNSUPPORTED_OAUTHBEARER},
     {
         _RK_GLOBAL | _RK_HIDDEN,
@@ -2866,6 +2913,17 @@ static void rd_kafka_anyconf_copy(int scope,
                 rd_kafka_anyconf_set_prop0(scope, dst, prop, val, ival,
                                            _RK_CONF_PROP_SET_REPLACE, NULL, 0);
         }
+        if (scope == _RK_GLOBAL) {
+                rd_kafka_conf_t *d = dst;
+                const rd_kafka_conf_t *s = src;
+                /* Filtering owned opaque state also removes its callback,
+                 * never falling back to unrelated general opaque data. */
+                if (s->sasl.oauthbearer.token_refresh_cb_opaque_clone &&
+                    !d->sasl.oauthbearer.token_refresh_cb_opaque_clone &&
+                    d->sasl.oauthbearer.token_refresh_cb ==
+                        s->sasl.oauthbearer.token_refresh_cb)
+                        d->sasl.oauthbearer.token_refresh_cb = NULL;
+        }
 }
 
 
@@ -3027,6 +3085,39 @@ void rd_kafka_conf_set_oauthbearer_token_refresh_cb(
 void rd_kafka_conf_enable_sasl_queue(rd_kafka_conf_t *conf, int enable) {
         rd_kafka_anyconf_set_internal(_RK_GLOBAL, conf, "enable_sasl_queue",
                                       (enable ? "true" : "false"));
+}
+
+void rd_kafka_conf_set_oauthbearer_token_refresh_cb_opaque(rd_kafka_conf_t *conf,
+                                                        void *opaque) {
+#if WITH_SASL_OAUTHBEARER
+        rd_kafka_conf_oauth_opaque_destroy(_RK_GLOBAL, conf);
+        conf->sasl.oauthbearer.token_refresh_cb_opaque = opaque;
+#endif
+}
+
+void rd_kafka_conf_set_oauthbearer_token_refresh_cb_opaque_owned(
+    rd_kafka_conf_t *conf, void *opaque,
+    void *(*clone)(void *), void (*destroy)(void *)) {
+#if WITH_SASL_OAUTHBEARER
+        rd_kafka_conf_oauth_opaque_destroy(_RK_GLOBAL, conf);
+        conf->sasl.oauthbearer.token_refresh_cb_opaque = opaque;
+        conf->sasl.oauthbearer.token_refresh_cb_opaque_clone = clone;
+        conf->sasl.oauthbearer.token_refresh_cb_opaque_destroy = destroy;
+#else
+        if (opaque && destroy)
+                destroy(opaque);
+#endif
+}
+
+void *rd_kafka_conf_get_oauthbearer_token_refresh_cb_opaque(
+    const rd_kafka_conf_t *conf,
+    void (*callback)(rd_kafka_t *, const char *, void *),
+    void *(*clone)(void *), void (*destroy)(void *)) {
+        if (conf->sasl.oauthbearer.token_refresh_cb != callback ||
+            conf->sasl.oauthbearer.token_refresh_cb_opaque_clone != clone ||
+            conf->sasl.oauthbearer.token_refresh_cb_opaque_destroy != destroy)
+                return NULL;
+        return conf->sasl.oauthbearer.token_refresh_cb_opaque;
 }
 
 void rd_kafka_conf_set_socket_cb(

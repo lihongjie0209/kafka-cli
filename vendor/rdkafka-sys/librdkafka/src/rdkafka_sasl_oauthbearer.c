@@ -143,6 +143,17 @@ struct rd_kafka_sasl_oauthbearer_state {
 
 
 
+/* Clear owned bearer strings before replacing/freeing them. This does not
+ * change borrowed/public token APIs or claim to clear external caller copies. */
+static void rd_kafka_oauthbearer_secret_free(void *ptr) {
+        volatile char *p = ptr;
+        if (p) {
+                while (*p)
+                        *p++ = 0;
+        }
+        rd_free(ptr);
+}
+
 /**
  * @brief free memory inside the given token
  */
@@ -150,11 +161,11 @@ static void rd_kafka_sasl_oauthbearer_token_free(
     struct rd_kafka_sasl_oauthbearer_token *token) {
         size_t i;
 
-        RD_IF_FREE(token->token_value, rd_free);
+        RD_IF_FREE(token->token_value, rd_kafka_oauthbearer_secret_free);
         RD_IF_FREE(token->md_principal_name, rd_free);
 
         for (i = 0; i < token->extension_size; i++)
-                rd_free(token->extensions[i]);
+                rd_kafka_oauthbearer_secret_free(token->extensions[i]);
 
         RD_IF_FREE(token->extensions, rd_free);
 
@@ -179,7 +190,9 @@ static rd_kafka_op_res_t rd_kafka_oauthbearer_refresh_op(rd_kafka_t *rk,
             rk->rk_conf.sasl.oauthbearer.token_refresh_cb)
                 rk->rk_conf.sasl.oauthbearer.token_refresh_cb(
                     rk, rk->rk_conf.sasl.oauthbearer_config,
-                    rk->rk_conf.opaque);
+                    rk->rk_conf.sasl.oauthbearer.token_refresh_cb_opaque
+                        ? rk->rk_conf.sasl.oauthbearer.token_refresh_cb_opaque
+                        : rk->rk_conf.opaque);
         return RD_KAFKA_OP_RES_HANDLED;
 }
 
@@ -422,7 +435,7 @@ rd_kafka_oauthbearer_set_token0(rd_kafka_t *rk,
         RD_IF_FREE(handle->md_principal_name, rd_free);
         handle->md_principal_name = rd_strdup(md_principal_name);
 
-        RD_IF_FREE(handle->token_value, rd_free);
+        RD_IF_FREE(handle->token_value, rd_kafka_oauthbearer_secret_free);
         handle->token_value = rd_strdup(token_value);
 
         handle->wts_md_lifetime = wts_md_lifetime;
@@ -1039,7 +1052,7 @@ static void rd_kafka_sasl_oauthbearer_close(rd_kafka_transport_t *rktrans) {
                 return;
 
         RD_IF_FREE(state->server_error_msg, rd_free);
-        rd_free(state->token_value);
+        rd_kafka_oauthbearer_secret_free(state->token_value);
         rd_free(state->md_principal_name);
         rd_list_destroy(&state->extensions);
         rd_free(state);
@@ -1329,7 +1342,9 @@ static int rd_kafka_sasl_oauthbearer_init(rd_kafka_t *rk,
             rd_kafka_oauthbearer_unsecured_token) {
                 rk->rk_conf.sasl.oauthbearer.token_refresh_cb(
                     rk, rk->rk_conf.sasl.oauthbearer_config,
-                    rk->rk_conf.opaque);
+                    rk->rk_conf.sasl.oauthbearer.token_refresh_cb_opaque
+                        ? rk->rk_conf.sasl.oauthbearer.token_refresh_cb_opaque
+                        : rk->rk_conf.opaque);
 
                 return 0;
         }
@@ -1364,7 +1379,7 @@ static void rd_kafka_sasl_oauthbearer_term(rd_kafka_t *rk) {
         rd_kafka_timer_stop(&rk->rk_timers, &handle->token_refresh_tmr, 1);
 
         RD_IF_FREE(handle->md_principal_name, rd_free);
-        RD_IF_FREE(handle->token_value, rd_free);
+        RD_IF_FREE(handle->token_value, rd_kafka_oauthbearer_secret_free);
         rd_list_destroy(&handle->extensions);
         RD_IF_FREE(handle->errstr, rd_free);
         RD_IF_FREE(handle->callback_q, rd_kafka_q_destroy);

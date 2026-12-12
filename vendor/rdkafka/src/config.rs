@@ -28,6 +28,7 @@ use std::fmt::Debug;
 use std::iter::FromIterator;
 use std::os::raw::c_char;
 use std::ptr;
+use std::sync::Arc;
 
 use rdkafka_sys as rdsys;
 use rdkafka_sys::types::*;
@@ -178,6 +179,7 @@ impl RDKafkaLogLevel {
 /// A native rdkafka-sys client config.
 pub struct NativeClientConfig {
     ptr: NativePtr<RDKafkaConf>,
+    pub(crate) oauth_provider: Option<Arc<crate::oauth::ProviderState>>,
 }
 
 unsafe impl KafkaDrop for RDKafkaConf {
@@ -190,6 +192,7 @@ impl NativeClientConfig {
     pub(crate) unsafe fn from_ptr(ptr: *mut RDKafkaConf) -> NativeClientConfig {
         NativeClientConfig {
             ptr: NativePtr::from_ptr(ptr).unwrap(),
+            oauth_provider: unsafe { crate::oauth::recover(ptr) },
         }
     }
 
@@ -231,7 +234,7 @@ impl NativeClientConfig {
 
         // Allocate a buffer of that size and call again to get the actual
         // string.
-        let mut buf = vec![0_u8; size];
+        let mut buf = zeroize::Zeroizing::new(vec![0_u8; size]);
         let res = unsafe {
             rdsys::rd_kafka_conf_get(
                 self.ptr(),
@@ -286,10 +289,23 @@ impl NativeClientConfig {
     }
 }
 
+impl Clone for NativeClientConfig {
+    fn clone(&self) -> Self {
+        let mut copy = unsafe { Self::from_ptr(rdsys::rd_kafka_conf_dup(self.ptr())) };
+        // A not-yet-instantiated config keeps its provider in Rust metadata;
+        // an instantiated native duplicate recovers independently cloned state.
+        if copy.oauth_provider.is_none() {
+            copy.oauth_provider = self.oauth_provider.clone();
+        }
+        copy
+    }
+}
+
 /// Client configuration.
 #[derive(Clone)]
 pub struct ClientConfig {
     conf_map: HashMap<String, String>,
+    oauth_provider: Option<Arc<crate::oauth::ProviderState>>,
     /// The librdkafka logging level. Refer to [`RDKafkaLogLevel`] for the list
     /// of available levels.
     pub log_level: RDKafkaLogLevel,
@@ -312,6 +328,7 @@ impl Debug for ClientConfig {
         let mut debug_struct = f.debug_struct("ClientConfig");
         debug_struct.field("log_level", &self.log_level);
         debug_struct.field("conf_map", &sanitized);
+        debug_struct.field("oauth_provider", &self.oauth_provider.is_some());
         debug_struct.finish()
     }
 }
@@ -341,6 +358,7 @@ impl ClientConfig {
     pub fn new() -> ClientConfig {
         ClientConfig {
             conf_map: HashMap::new(),
+            oauth_provider: None,
             log_level: log_level_from_global_config(),
         }
     }
@@ -409,11 +427,32 @@ impl ClientConfig {
 
     /// Builds a native librdkafka configuration.
     pub fn create_native_config(&self) -> KafkaResult<NativeClientConfig> {
-        let conf = unsafe { NativeClientConfig::from_ptr(rdsys::rd_kafka_conf_new()) };
+        let mut conf = unsafe { NativeClientConfig::from_ptr(rdsys::rd_kafka_conf_new()) };
         for (key, value) in &self.conf_map {
             conf.set(key, value)?;
         }
+        conf.oauth_provider = self.oauth_provider.clone();
         Ok(conf)
+    }
+
+    /// Attach a per-configuration OAuth provider, shared by clones of this
+    /// configuration. Native SASL background callbacks drive refresh for all
+    /// client types, including admin clients with no application poll loop.
+    /// The provider overrides token generation only when explicitly attached;
+    /// ClientContext and public config-map/getter values remain unchanged.
+    pub fn set_oauth_token_provider(
+        &mut self,
+        provider: impl crate::oauth::OAuthTokenProvider + 'static,
+    ) -> &mut Self {
+        self.oauth_provider = Some(crate::oauth::ProviderState::new(provider));
+        self
+    }
+
+    /// Detach a configured provider. Existing clients retain their own Arc
+    /// until native client destruction and callback completion.
+    pub fn clear_oauth_token_provider(&mut self) -> &mut Self {
+        self.oauth_provider = None;
+        self
     }
 
     /// Uses the current configuration to create a new Consumer or Producer.

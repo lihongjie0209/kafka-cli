@@ -40,6 +40,8 @@ where
 }
 
 fn main() {
+    // Local native patches must invalidate the archive as well as Rust bindings.
+    println!("cargo:rerun-if-changed=librdkafka");
     if env::var("CARGO_FEATURE_DYNAMIC_LINKING").is_ok() {
         eprintln!("librdkafka will be linked dynamically");
 
@@ -183,7 +185,7 @@ fn build_librdkafka() {
 
     let out_dir = env::var("OUT_DIR").expect("OUT_DIR missing");
 
-    if !Path::new(&out_dir).join("LICENSE").exists() {
+    {
         // We're not allowed to build in-tree directly, as ~/.cargo/registry is
         // globally shared. mklove doesn't support out-of-tree builds [0], so we
         // work around the issue by creating a clone of librdkafka inside of
@@ -191,6 +193,8 @@ fn build_librdkafka() {
         //
         // https://github.com/edenhill/mklove/issues/17
         println!("Cloning librdkafka");
+        // Refresh patched inputs on incremental builds. Preserve generated
+        // configure/make output and timestamps instead of using a stale copy.
         run_command_or_fail(".", "cp", &["-a", "librdkafka/.", &out_dir]);
     }
 
