@@ -13,7 +13,7 @@
 - Apache Kafka 对比基准：`trunk`（本机浅克隆 `/root/code/kafka` 当前为 `89ccd6a`；报告历史段落中的旧提交哈希仍可能指向当时审计点）。
 - 本项目审计实现基准：`master` 工作树；本轮新增 `dump-log`、`storage`，并已覆盖 verifiable-consumer / replica-verification。
 - Kafka 原版 `bin/` 目录有 44 个 `.sh` 入口；本项目识别其中 **33** 个兼容名称，入口覆盖率为 **33/44（75.0%）**。这个数字只表示入口名称，不表示选项或行为已完全兼容。
-- 按本报告的功能口径，33 个兼容入口中 **22** 个达到核心功能“已支持”，**11** 个为“部分支持”；另有 **11** 个原版入口**有意不实现**（JVM 服务 / Connect / 测试框架等）。因此不能把 75% 的入口覆盖率解释成完整功能覆盖率，更不能宣称 100% 兼容。
+- 按本报告的功能口径，33 个兼容入口中 **17** 个达到核心功能“已支持”，**16** 个为“部分支持”；另有 **11** 个原版入口**有意不实现**（JVM 服务 / Connect / 测试框架等）。因此不能把 75% 的入口覆盖率解释成完整功能覆盖率，更不能宣称 100% 兼容。
 - 已覆盖的核心领域包括 Topic、Consumer/Share/Streams Group、配置、ACL、分区迁移、console/verifiable/perf 工具、replica verification、dump-log、KRaft storage format/info，以及 cluster/transactions/quorum 等管理路径。
 - **明确不在范围内**：Connect 五件套、`kafka-server-start/stop`、`kafka-run-class`、`kafka-jmx`、`trogdor`、完整交互式 `kafka-metadata-shell`（见 §3.2）。
 - 当前网络栈以 `rdkafka`（librdkafka）为主；`krafka` 仍用于部分 Admin/Fetch/Share 协议路径。
@@ -39,10 +39,12 @@
 
 ### 2.2 覆盖度仪表盘
 
+可靠性修补：CI 显式执行 `kafka_4_depth_integration` 的 13 个 ignored 测试；正式 Release 复用完整 CI，只有质量检查与全部平台打包成功才发布。归档解压后验证版本、帮助命令和 33 个兼容脚本。新增三 broker KRaft fixture（`tests/fixtures/kafka-multi/compose.yml`）与 `scripts/test-multi-broker.sh`，覆盖 RF=3 下 broker 停止、under-replicated 过滤、重启后的 ISR 恢复；配置和 workflow 静态校验通过，真实运行结果须以对应测试执行为准。
+
 | 维度 | 结果 | 解读 |
 |---|---:|---|
 | Kafka `.sh` 入口 | 33 / 44（75.0%） | 11 个入口有意不实现（JVM 服务/Connect/Trogdor/完整 metadata-shell） |
-| 入口功能评级 | 22 已支持 / 11 部分支持 / 11 未支持（范围外） | “已支持”表示核心动作与主要语义可用，不表示输出逐字符一致 |
+| 入口功能评级 | 17 已支持 / 16 部分支持 / 11 未支持（范围外） | “已支持”表示核心动作与主要语义可用，不表示输出逐字符一致 |
 | 已覆盖入口的一级动作 | 80+ | 33 个入口均有真实执行路径；storage 含 5 个子命令；不代表参数/输出逐字符兼容 |
 | librdkafka 2.12 Admin operation | 21 / 21 个应调用操作 | 22 个实际枚举中，旧 `AlterConfigs` 被 `IncrementalAlterConfigs` 替代 |
 | 普通自动化测试 | 400 个通过 | 337 library + 48 CLI + 13 offline_tools + 2 full_integration（offline/inventory）；Kafka 3/4 集成、`kafka_4_depth`（13）、`kafka_full_integration` live（6）默认 ignored，由 CI/本地 Docker 运行；含集成后 `cargo llvm-cov --include-ignored` 行覆盖约 80% |
@@ -76,20 +78,20 @@
 | `kafka-share-groups.sh` | `kafka share-groups` | 已支持 | list、describe、delete、reset-offsets、delete-offsets，覆盖 Share Group 状态、成员、assignment 与 offset 管理 |
 | `kafka-streams-groups.sh` | `kafka streams-groups` | 已支持 | list、describe、delete、reset-offsets、delete-offsets，覆盖 Streams task assignment、offset lag、内部 topic 与 Kafka 4.4 topology description |
 | `kafka-streams-application-reset.sh` | `kafka streams-application-reset` | 已支持 | input/intermediate topic offset reset、active member 检查与 force remove、内部 topic 推断/显式删除、dry-run 和 CSV reset plan |
-| `kafka-configs.sh` | `kafka configs` | 已支持 | topic、broker（含 default）、group、SCRAM、client quota、broker logger、client metrics；支持 `--bootstrap-controller` 作为 admin bootstrap 路由 |
+| `kafka-configs.sh` | `kafka configs` | 部分支持 | topic、broker（含 default）、group、SCRAM、client quota、broker logger、client metrics；提供 `--bootstrap-controller` 参数路由；纯 controller listener 会话未验证完整，不能视为完整支持 |
 | `kafka-client-metrics.sh` | `kafka client-metrics` | 已支持 | list、describe、alter、delete、自动生成 Kafka UUID 名称及全部 subscription 配置参数 |
-| `kafka-features.sh` | `kafka features` | 已支持 | describe、upgrade、downgrade、disable、version-mapping、feature-dependencies；支持 `--bootstrap-controller` 路由；纯 controller listener 连接残差见详细节 |
+| `kafka-features.sh` | `kafka features` | 部分支持 | describe、upgrade、downgrade、disable、version-mapping、feature-dependencies；提供 `--bootstrap-controller` 参数路由；纯 controller listener 会话未验证完整，不能视为完整支持 |
 | `kafka-transactions.sh` | `kafka transactions` | 已支持 | list、describe、describe-producers、abort、find-hanging、forceTerminateTransaction；保留 coordinator 与指定 broker 语义 |
-| `kafka-metadata-quorum.sh` | `kafka metadata-quorum` | 已支持 | describe status/replication、add-controller、remove-controller；完整 DescribeQuorum v2 与动态 voter API；支持 `--bootstrap-controller` 路由 |
+| `kafka-metadata-quorum.sh` | `kafka metadata-quorum` | 部分支持 | describe status/replication、add-controller、remove-controller；完整 DescribeQuorum v2 与动态 voter API；提供 `--bootstrap-controller` 参数路由；纯 controller listener 会话未验证完整，不能视为完整支持 |
 | `kafka-delegation-tokens.sh` | `kafka delegation-tokens` | 已支持 | create、renew、expire、describe；owner/requester/renewer、标准 Base64 HMAC 与 `-1` 时间语义 |
 | `kafka-get-offsets.sh` | `kafka offsets` | 已支持 | 常规 OffsetSpec 使用 librdkafka ListOffsets；分层存储 `-4/-5/-6` 使用 ListOffsets v11 协议 fallback；过滤与逐 partition 语义已对齐；表格/JSON 输出为有意差异 |
 | `kafka-acls.sh` | `kafka acls` | 部分支持 | librdkafka Admin API；list/add/remove、常见资源和 producer/consumer 快捷角色 |
-| `kafka-reassign-partitions.sh` | `kafka reassign` | 已支持 | generate/execute/verify/cancel/list；execute 限流/安全参数及 verify/cancel throttle 生命周期；支持 `--bootstrap-controller` 路由 |
+| `kafka-reassign-partitions.sh` | `kafka reassign` | 部分支持 | generate/execute/verify/cancel/list；execute 限流/安全参数及 verify/cancel throttle 生命周期；提供 `--bootstrap-controller` 参数路由；纯 controller listener 会话未验证完整，不能视为完整支持 |
 | `kafka-delete-records.sh` | `kafka delete-records` | 已支持 | JSON 文件；原生入口支持预览，兼容脚本按原版立即执行 |
 | `kafka-leader-election.sh` | `kafka leader-election` | 已支持 | preferred/unclean、单分区、JSON 文件批量选择或全部分区；兼容脚本按原版立即执行 |
 | `kafka-log-dirs.sh` | `kafka log-dirs` | 已支持 | broker/topic 过滤与目录、大小、lag 展示 |
 | `kafka-broker-api-versions.sh` | `kafka api-versions` | 已支持 | 全 broker 或指定 broker 的 API version 范围 |
-| `kafka-cluster.sh` | `kafka cluster` | 已支持 | cluster ID、endpoints（含 fenced broker）、API versions、unregister；支持 `--bootstrap-controller` 路由 |
+| `kafka-cluster.sh` | `kafka cluster` | 部分支持 | cluster ID、endpoints（含 fenced broker）、API versions、unregister；提供 `--bootstrap-controller` 参数路由；纯 controller listener 会话未验证完整，不能视为完整支持 |
 
 兼容入口可以通过软链接名称调用，支持带或不带 `.sh` 后缀。对原版使用 `--create`、`--describe` 等动作 flag 的部分脚本，会自动改写为 Rust 子命令。原版 mutation 动作会同时保留“立即执行”语义，不会被静默降级为预览；`kafka-cluster.sh` 接受原版 `cluster-id` 名称及 `-b/-c/-i` 短参数，同时保留 `id` 作为原生别名。
 
@@ -536,7 +538,7 @@ musl 构建只在 CI 内进行，使用 Rust 1.88、固定 Zig 0.15.2 和 `cargo
 
 当前项目适合作为轻量、可静态分发的 Kafka 日常管理 CLI，尤其适用于 Topic、offset、基础 Consumer Group、Transactions、ACL、记录删除和集群信息查询。它已经具备跨 Kafka 3.6/4.3 的实测基础，但对于“替换 Kafka 发行包全部 Bash 脚本”这一目标仍不完整。
 
-在对外发布时，建议使用“兼容 33 个 Kafka CLI 入口的 Rust 工具”表述，并同时披露 22 个已支持、11 个部分支持和 11 个范围外入口；明确 Connect/Broker/JMX/Trogdor/完整 metadata-shell 不在范围内；不应使用“100% 兼容 Apache Kafka CLI”。
+在对外发布时，建议使用“兼容 33 个 Kafka CLI 入口的 Rust 工具”表述，并同时披露 17 个已支持、16 个部分支持和 11 个范围外入口；明确 Connect/Broker/JMX/Trogdor/完整 metadata-shell 不在范围内；不应使用“100% 兼容 Apache Kafka CLI”。
 
 ### 10.1 二次代码审计发现的待修正项
 

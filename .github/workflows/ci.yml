@@ -4,6 +4,7 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -111,6 +112,19 @@ jobs:
       - run: cargo test --locked --features bundled --test kafka_4_integration -- --ignored --nocapture
       - name: Full command-matrix integration (testcontainers)
         run: cargo test --locked --features bundled --test kafka_full_integration -- --ignored --nocapture --test-threads=1
+      - name: Focused depth integration (testcontainers)
+        run: cargo test --locked --features bundled --test kafka_4_depth_integration -- --ignored --nocapture --test-threads=1
+
+  kafka-multi-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2.9.1
+      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev pkg-config jq
+      - run: cargo build --locked --features bundled
+      - run: bash scripts/test-multi-broker.sh target/debug/kafka
 
   kafka-3-integration:
     runs-on: ubuntu-latest

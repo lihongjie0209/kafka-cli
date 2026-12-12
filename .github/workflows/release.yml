@@ -12,6 +12,12 @@ env:
   ZIG_VERSION: 0.15.2
 
 jobs:
+  quality:
+    name: Release quality checks
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   package:
     name: Package ${{ matrix.target }}
     runs-on: ubuntu-latest
@@ -90,6 +96,17 @@ jobs:
           cp "target/${{ matrix.target }}/release/kafka" README.md Cargo.toml scripts/install-aliases.sh "$staging/"
           tar --create --gzip --directory "$RUNNER_TEMP" --file "$package.tar.gz" "$package"
           sha256sum "$package.tar.gz" > "$package.tar.gz.sha256"
+      - name: Verify extracted package and compatibility aliases
+        shell: bash
+        run: |
+          set -euo pipefail
+          runner=""
+          if [[ "${{ matrix.target }}" == "aarch64-unknown-linux-musl" ]]; then
+            runner=qemu-aarch64-static
+          fi
+          bash scripts/verify-release-package.sh \
+            "kafka-cli-${GITHUB_REF_NAME}-${{ matrix.target }}.tar.gz" \
+            "${GITHUB_REF_NAME#v}" "$runner"
       - uses: actions/upload-artifact@v7
         with:
           name: package-${{ matrix.target }}
@@ -100,7 +117,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: package
+    needs: [package, quality]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
