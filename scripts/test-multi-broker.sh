@@ -56,3 +56,21 @@ done
 cli leader-election --election-type preferred --topic migration --partition 0 --execute >/dev/null
 wait_for '.data | length == 1 and all(.[]; .leader == 2 and (.isr | length) == 2)' topics describe --topic migration
 echo 'Replica migration, throttle preservation/cleanup, and preferred election passed.'
+printf 'replica-check-1\nreplica-check-2\n' | cli produce --topic migration --sync >/dev/null
+verification_status=0
+timeout --signal=INT --kill-after=5 15 "$binary" \
+    --bootstrap-server 127.0.0.1:19092,127.0.0.1:29092,127.0.0.1:39092 \
+    --timeout-ms 5000 replica-verification --topics-include migration \
+    --time -2 --report-interval-ms 1000 \
+    > "$fixture_dir/verification.log" 2>&1 || verification_status=$?
+if [[ "$verification_status" -ne 0 && "$verification_status" -ne 124 ]]; then
+    cat "$fixture_dir/verification.log" >&2
+    exit "$verification_status"
+fi
+grep -q 'verification process is started' "$fixture_dir/verification.log"
+grep -q 'max lag is 0' "$fixture_dir/verification.log"
+if grep -Eq 'unmatched checksum|doesn.t match' "$fixture_dir/verification.log"; then
+    cat "$fixture_dir/verification.log" >&2
+    exit 1
+fi
+echo 'Replica verification fetched actual RF=2 records and reported zero lag.'

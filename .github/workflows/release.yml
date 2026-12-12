@@ -86,6 +86,28 @@ jobs:
           fi
           "${runner[@]}" --version | grep --fixed-strings "kafka $version"
           "${runner[@]}" --help >/dev/null
+      - name: Verify musl has no dynamic loader or shared dependencies
+        if: endsWith(matrix.target, '-musl')
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary="target/${{ matrix.target }}/release/kafka"
+          if readelf --program-headers "$binary" | grep -q INTERP; then
+            echo 'musl binary unexpectedly requires a dynamic loader' >&2
+            exit 1
+          fi
+          if readelf --dynamic "$binary" | grep -q NEEDED; then
+            echo 'musl binary unexpectedly requires shared libraries' >&2
+            exit 1
+          fi
+      - name: CentOS 7 startup compatibility
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --volume "$PWD/target/${{ matrix.target }}/release/kafka:/usr/local/bin/kafka:ro" \
+            quay.io/centos/centos:7 /bin/sh -ec \
+            'test "$(kafka --version)" = "kafka '"${GITHUB_REF_NAME#v}"'"; kafka --help >/dev/null'
       - name: Create archive
         shell: bash
         run: |
