@@ -10,6 +10,11 @@ The v0.2.0 candidate was not published: quality gates caught token-cache
 visibility and Share partial-result fixture timing failures. Its Git tag is
 preserved; this candidate will be built and verified independently.
 
+Token lifecycle fixtures now wait for bounded, successful describe predicates
+before checking renew/expiry. Share partial-result fixtures stage genuine
+partition acquisition blocks with connection/session guards before injecting
+the real broker ACK failure; success/retry assertions remain unchanged.
+
 Consumer transport recovery stays within one timeout budget. Share shutdown
 keeps a persistent SIGINT listener while acknowledgements are pending.
 Quality jobs use Rust 1.96 on Ubuntu 24.04; release and extracted-source
