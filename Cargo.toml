@@ -34,6 +34,10 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 clap = { version = "4.5", features = ["derive", "env", "wrap_help"] }
 comfy-table = { version = "7.2", default-features = false }
 csv = "1.3"
+# Disable the wrapper's OpenSSL probe/environment initialization. The sys crate
+# selects the existing OpenSSL backend; source libcurl keeps it deterministic.
+curl = { version = "0.4", default-features = false, features = ["static-curl"] }
+curl-sys = { version = "0.4", default-features = false, features = ["ssl"] }
 crc32fast = "1.5"
 encoding_rs = "0.8.35"
 flate2 = "1.1"

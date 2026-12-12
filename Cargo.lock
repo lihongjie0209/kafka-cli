@@ -541,6 +541,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "curl"
+version = "0.4.50"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a45ee8994e5307cb4c60cfc1c20bf7263ffb771ddc135c9f768a14bcbc15b09"
+dependencies = [
+ "curl-sys",
+ "libc",
+ "schannel",
+ "socket2 0.6.5",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "curl-sys"
 version = "0.4.90+curl-8.21.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1324,6 +1337,8 @@ dependencies = [
  "comfy-table",
  "crc32fast",
  "csv",
+ "curl",
+ "curl-sys",
  "encoding_rs",
  "flate2",
  "futures",
