@@ -25,6 +25,9 @@ use std::str;
 
 use duct::cmd;
 
+#[path = "build_support/target_env.rs"]
+mod target_env;
+
 struct Metadata {
     host: String,
     target: String,
@@ -36,14 +39,6 @@ impl Metadata {
     fn is_cross_compiling(&self) -> bool {
         self.host != self.target
     }
-
-    fn get_target_env(&self, name: &str) -> Option<String> {
-        if self.is_cross_compiling() {
-            env::var(format!("{}_{}", name, self.target.replace("-", "_"))).ok()
-        } else {
-            env::var(name).ok()
-        }
-    }
 }
 
 trait DuctExpressionExt: Sized {
@@ -52,11 +47,8 @@ trait DuctExpressionExt: Sized {
 
 impl DuctExpressionExt for duct::Expression {
     fn set_target_env_vars(mut self, metadata: &Metadata) -> Self {
-        if let Some(target_cc) = metadata.get_target_env("CC") {
-            self = self.env("CC", target_cc)
-        }
-        if let Some(target_ar) = metadata.get_target_env("AR") {
-            self = self.env("AR", target_ar)
+        for (name, value) in target_env::tool_env(&metadata.target, |name| env::var_os(name)) {
+            self = self.env(name, value);
         }
         self
     }

@@ -37,6 +37,19 @@ above, and compare SHA-256. Extract with one leading directory removed into
 - Build only the original wrapper's library subdirectories; no kinit is run.
 - Static/PIC archives remain selected; shared MIT libraries are disabled.
 - Correct obsolete BSD target cfg names in the wrapper's jobserver handling.
+- For configure and make child processes only, map target-suffixed CC/AR/RANLIB
+  (target triple with underscores) to their plain command environment names.
+  A present target value wins; otherwise an explicit plain value is preserved.
+  This also honors target-specific overrides for native builds. OsString values
+  remain lossless, and unset tools remain inherited/unmodified. No global
+  process environment is mutated, and no host include/library path is added.
+  `build_support/target_env.rs` is intentionally self-contained in this wrapper.
+
+Constructor (`yes,yes`), printf and Cyrus SPNEGO cross-cache answers belong to
+explicit CI configuration and target verification, not unconditional wrapper
+defaults. Existing build/host flags and MIT library/static feature choices are
+unchanged. Std-only configuration tests run through
+`python3 -B scripts/test-gss-wrapper-config.py`; they do not build native libs.
 
 The checked-in Cargo.lock pins this new build-only `duct` dependency's
 `shared_child` to API-compatible 1.0.1. The newer 1.1.2 default timeout feature

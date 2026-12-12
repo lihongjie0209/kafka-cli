@@ -5,6 +5,16 @@ Unmodified crates.io `sasl2-sys` 0.1.22+2.1.28 source archive SHA-256:
 The bundled Cyrus SASL is 2.1.28; existing upstream wrapper patches in `patch/`
 and all embedded source/license texts are retained.
 
+Configure and make now receive target-specific CC/AR/RANLIB in their own command
+environment. Underscored target values take precedence over explicit plain
+fallbacks, including for native builds; unset values are not fabricated.
+The wrapper does not mutate global environment, add host include/library paths,
+change configure build/host flags, or seed constructor/printf/SPNEGO cache
+answers. Those cross answers remain explicit CI inputs pending target evidence.
+The small std-only selector is local to this vendor crate so independently
+packaged sources do not depend on another wrapper's files. Configuration and
+explicit-runner tests: `python3 -B scripts/test-gss-wrapper-config.py`.
+
 Local build changes: re-export the same MIT root/include/lib as Cargo metadata
 (`DEP_SASL2_KRB5_ROOT`, `DEP_SASL2_KRB5_INCLUDE`, `DEP_SASL2_KRB5_LIB`) for
 direct dependent C glue, and explicitly pass `--disable-staticdlopen`, in addition to

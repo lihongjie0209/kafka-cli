@@ -22,14 +22,24 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def main():
+def run_target_probe(runner, probe, cache, **kwargs):
+    return run([*runner, probe, cache], timeout=30, **kwargs)
+
+
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mit-root", required=True, type=Path)
     parser.add_argument("--sasl-root", required=True, type=Path)
     parser.add_argument("--sasl-config", required=True, type=Path)
     parser.add_argument("--binary", required=True, type=Path)
     parser.add_argument("--proof", required=True, type=Path)
-    args = parser.parse_args()
+    parser.add_argument("--runner", nargs=argparse.REMAINDER, default=[],
+                        help="target argv prefix; place last, e.g. --runner qemu-aarch64-static -L SYSROOT")
+    return parser.parse_args(argv)
+
+
+def main():
+    args = parse_args()
     config = args.sasl_config.read_text()
     assert re.search(r"^#define STATIC_GSSAPIV2\b", config, re.M)
     for macro in ("DO_DLOPEN", "TRY_DLOPEN_WHEN_STATIC"):
@@ -75,12 +85,14 @@ def main():
         marker = temporary / "unexpected-plugin-loaded"
         env = dict(os.environ, SASL_PATH=str(temporary),
                    GSS_PROBE_MARKER=str(marker), KRB5_CONFIG="/dev/null")
-        output = run([probe, "FILE:" + str(temporary / "absent-cache")], env=env)
+        output = run_target_probe(args.runner, probe,
+                                  "FILE:" + str(temporary / "absent-cache"), env=env)
         assert not marker.exists(), "Cyrus loaded a dynamic plugin"
         assert "PASS one static Cyrus GSSAPI plugin" in output
         assert not (temporary / "absent-cache").exists()
         proof = {"scope": "static dependency and local API probe, no KDC/handshake",
                  "binary_sha256": sha(args.binary), "plugin_output": output,
+                 "runner": args.runner,
                  "sasl_config_sha256": sha(args.sasl_config),
                  "sasl_archive_sha256": sha(sasl_archive),
                  "mit_archives": {name: sha(args.mit_root / f"lib/lib{name}.a")

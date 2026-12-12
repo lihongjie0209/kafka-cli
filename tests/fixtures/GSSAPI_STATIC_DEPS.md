@@ -186,3 +186,17 @@ from GNU. Static resolv availability and target ABI layouts also need checking.
 An actual target binary must pass ELF/plugin/ABI checks and a runnable KDC
 fixture under the chosen runner before cross support is called verified.
 No global cross configuration or CI job is changed by this work.
+
+The wrappers now forward target CC/AR/RANLIB to configure/make child processes,
+with target values preferred over plain fallbacks. The change is tested using
+standalone Rust 1.88 std-only configuration tests; it is not a new MIT/Cyrus
+native build or musl acceptance. Constructor/printf/SPNEGO cache answers remain
+explicit caller inputs. Existing static library flags and the one-instance
+link chain are unchanged.
+
+For a target probe, `verify_gss_static.py` accepts an explicit argv prefix as its
+last option, for example `--runner qemu-aarch64-static -L TARGET_SYSROOT`.
+Only the compiled target probe receives this prefix; nm/readelf and the compiler
+remain host commands. CC must name the target compiler wrapper executable.
+The proof records runner argv, and no shell reparses the tokens. This enables
+future emulated verification; no local musl run is claimed here.

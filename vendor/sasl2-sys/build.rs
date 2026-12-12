@@ -21,6 +21,9 @@ use std::path::{Path, PathBuf};
 
 use duct::cmd;
 
+#[path = "build_support/target_env.rs"]
+mod target_env;
+
 #[cfg(unix)]
 const LIBRARY_NAME: &str = "sasl2";
 
@@ -33,6 +36,19 @@ struct Metadata {
     target: String,
     want_static: Option<bool>,
     out_dir: PathBuf,
+}
+
+trait DuctExpressionExt: Sized {
+    fn set_target_env_vars(self, metadata: &Metadata) -> Self;
+}
+
+impl DuctExpressionExt for duct::Expression {
+    fn set_target_env_vars(mut self, metadata: &Metadata) -> Self {
+        for (name, value) in target_env::tool_env(&metadata.target, |name| env::var_os(name)) {
+            self = self.env(name, value);
+        }
+        self
+    }
 }
 
 fn main() {
@@ -124,6 +140,7 @@ fn build_sasl(metadata: &Metadata) {
     }
     cmd(src_dir.join("configure"), &configure_args)
         .dir(&src_dir)
+        .set_target_env_vars(metadata)
         .env_remove("CONFIG_SITE")
         .run()
         .expect("configure failed");
@@ -154,6 +171,7 @@ fn build_sasl(metadata: &Metadata) {
     for sub_dir in &["include", "common", "lib"] {
         cmd!(make, "install")
             .dir(src_dir.join(sub_dir))
+            .set_target_env_vars(metadata)
             .env("MAKEFLAGS", &make_flags)
             .run()
             .expect("make failed");
