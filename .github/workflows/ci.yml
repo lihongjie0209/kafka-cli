@@ -169,6 +169,15 @@ jobs:
             features=(--features bundled)
           fi
           cargo test --locked "${features[@]}" --test kafka_token_mtls_integration -- --ignored --nocapture
+      - name: Verify token login on dedicated controllers
+        shell: bash
+        run: |
+          set -euo pipefail
+          features=()
+          if [[ '${{ matrix.features }}' == bundled ]]; then
+            features=(--features bundled)
+          fi
+          cargo test --locked "${features[@]}" --test kafka_controller_token_integration -- --ignored --nocapture
 
   kafka-offline-official:
     runs-on: ubuntu-latest
