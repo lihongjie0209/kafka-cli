@@ -7,7 +7,7 @@
 | 1 可靠性交付 | depth CI、发布质量门、安装包验证、准确能力矩阵 | actionlint；解压三平台包并校验版本/33 个别名；发布依赖完整 CI；controller 不完整路径标为部分支持 | 实现完成，发布端运行待验证 |
 | 2 多 broker 基础 | 三节点 KRaft fixture、掉队/恢复测试 | RF=3/ISR=3 → 停止 broker3 → ISR=2 且 under-replicated 命中 → 重启 → ISR=3 且过滤为空；失败输出日志并清理专属资源 | 本地真实三节点通过，清理成功 |
 | 3 多 broker 管理 | reassignment、限流清理、leader election、replica verification 场景 | 实际迁移到目标副本集合；verify 后 topic/broker throttle 清除或按 preserve 保留；leader 在 ISR 内切换；损坏/落后副本能被检测 | 迁移、preserve/清理、preferred election 三节点实测通过；异常 replica verification 待开发 |
-| 4 鉴权矩阵 | TLS、SASL/PLAIN、SCRAM-SHA-256/512 fixtures | Admin/produce/consume/必要协议 fallback 均成功；错误口令、CA、ACL 拒绝均非零退出且不泄漏秘密；token create/renew/expire 闭环 | 待开发 |
+| 4 鉴权矩阵 | TLS、SASL/PLAIN、SCRAM-SHA-256/512 fixtures | Admin/produce/consume/必要协议 fallback 均成功；错误口令、CA、ACL 拒绝均非零退出且不泄漏秘密；token create/renew/expire 闭环 | 默认/bundled 两轮7正向+80负向与token闭环通过；已合并1434fe0并接入CI |
 | 5 Controller 会话 | 独立 controller bootstrap、专用多 controller fixture | 纯 controller listener 查询成功；动态 voter add/remove 后成员实际改变；不依赖 broker Metadata 初始化；不支持的 broker 版本明确报错 | 待开发 |
 | 6 Storage | 二进制 bootstrap checkpoint、feature/voter/SCRAM 引导记录 | 官方 Kafka 能从 Rust format 的目录启动；官方 reader 读取生成文件；静态/动态 quorum 与 SCRAM 登录均有闭环；失败不留下伪完整目录 | 待开发 |
 | 7 Dump log | offsets/transaction/cluster/remote/share decoder、snapshot 版本 | 官方生成的正常/截断/压缩/控制记录 fixtures 差分比对字段；损坏文件明确失败且无 panic；未知版本报错 | 待开发 |
@@ -32,4 +32,4 @@
 - preferred election 后 leader 为目标副本集合第一项 broker2，ISR 保持 2，通过。
 - RF=2 迁移后生产两条实际记录，从 earliest 执行 replica verification 并报告零 lag，通过；offset/CRC 人为不一致场景仍待验证。
 - 发布新增 readelf INTERP/NEEDED 静态断言与 CentOS7 容器启动检查；仅配置完成，尚未宣称 CI 实测通过。
-- 鉴权阶段已发现：krafka 0.14 的 SCRAM TLS 配置字段为 crate-private，公开 constructor 仅提供 plaintext SCRAM。`from_env` 能创建默认 TLS SCRAM，但不能传入用户 CA/client cert；不得通过修改进程全局环境绕过此限制。需要公开构造接口或项目自有协议传输实现后才能完整交付。
+- 鉴权缺口已修复：最小 vendor krafka `with_tls` 接口保留用户 CA/client identity；默认 rdkafka 显式启用 ssl。冻结脚本 SHA256：`463a8348299109efaf7baa559f15ae78cabb576182842ae14fbc01862624192d`，两轮完整通过。mTLS/JKS/token-based SASL登录与旧Kafka鉴权矩阵尚未验证，不能扩张本轮结论。
