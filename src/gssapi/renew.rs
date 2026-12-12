@@ -67,7 +67,9 @@ fn times(context: ffi::Handle, cache: ffi::Handle, principal: &CStr) -> Result<T
 
 impl MemoryCache {
     pub(super) fn context_guard(&self, budget: Option<&Budget>) -> Result<MutexGuard<'_, ()>> {
-        let fallback_deadline = Instant::now() + Duration::from_secs(8);
+        let fallback_deadline = Instant::now()
+            .checked_add(Duration::from_secs(8))
+            .ok_or(Error::Deadline)?;
         let fallback_cancel = AtomicBool::new(false);
         let (deadline, cancel) = budget.map_or((fallback_deadline, &fallback_cancel), |b| {
             (b.deadline, b.cancel.as_ref())

@@ -10,6 +10,7 @@ struct Selection<'a> {
     principal: &'a str,
     keytab: Option<&'a String>,
     cache: Option<&'a String>,
+    renewal: Option<bool>,
 }
 
 pub(super) fn selected(values: &HashMap<String, String>) -> bool {
@@ -27,6 +28,7 @@ pub(super) fn is_property(key: &str) -> bool {
         key,
         "sasl.kerberos.keytab"
             | "sasl.kerberos.ccache"
+            | "sasl.kerberos.ccache.renew"
             | "sasl.kerberos.acquire.timeout.ms"
             | "sasl.kerberos.kinit.cmd"
     )
@@ -50,10 +52,30 @@ fn selection(values: &HashMap<String, String>) -> Result<Selection<'_>> {
             "exactly one nonempty sasl.kerberos.keytab or sasl.kerberos.ccache is required".into(),
         ));
     }
+    let renewal = values
+        .get("sasl.kerberos.ccache.renew")
+        .map(|value| {
+            if value.eq_ignore_ascii_case("true") {
+                Ok(true)
+            } else if value.eq_ignore_ascii_case("false") {
+                Ok(false)
+            } else {
+                Err(Error::Config(
+                    "sasl.kerberos.ccache.renew must be true or false".into(),
+                ))
+            }
+        })
+        .transpose()?;
+    if renewal.is_some() && keytab.is_some() {
+        return Err(Error::Config(
+            "sasl.kerberos.ccache.renew requires an explicit credential cache, not a keytab".into(),
+        ));
+    }
     Ok(Selection {
         principal,
         keytab,
         cache,
+        renewal,
     })
 }
 
@@ -67,20 +89,20 @@ pub(super) fn configure(
     let source = selection(values)?;
     #[cfg(not(feature = "native-gssapi"))]
     {
-        let _ = (source.principal, source.keytab, source.cache, config);
+        let _ = (
+            source.principal,
+            source.keytab,
+            source.cache,
+            source.renewal,
+            config,
+        );
         Err(Error::Unsupported(
             "GSSAPI requires a binary built with native-gssapi".into(),
         ))
     }
     #[cfg(feature = "native-gssapi")]
     {
-        enabled::configure(
-            values,
-            config,
-            source.principal,
-            source.keytab,
-            source.cache,
-        )?;
+        enabled::configure(values, config, &source)?;
         Ok(true)
     }
 }
@@ -92,14 +114,20 @@ pub(super) fn protocol_auth(
     let source = selection(values)?;
     #[cfg(not(feature = "native-gssapi"))]
     {
-        let _ = (source.principal, source.keytab, source.cache, tls);
+        let _ = (
+            source.principal,
+            source.keytab,
+            source.cache,
+            source.renewal,
+            tls,
+        );
         Err(Error::Unsupported(
             "GSSAPI requires a binary built with native-gssapi".into(),
         ))
     }
     #[cfg(feature = "native-gssapi")]
     {
-        enabled::protocol_auth(values, source, tls)
+        enabled::protocol_auth(values, &source, tls)
     }
 }
 
@@ -159,11 +187,9 @@ mod enabled {
     pub(super) fn configure(
         values: &HashMap<String, String>,
         config: &mut rdkafka::ClientConfig,
-        principal: &str,
-        keytab: Option<&String>,
-        cache: Option<&String>,
+        source: &Selection<'_>,
     ) -> Result<()> {
-        let (factory, timeout) = factory(values, principal, keytab, cache)?;
+        let (factory, timeout) = factory(values, source)?;
         config.set_gssapi_credential_provider(factory, timeout);
         config.set("sasl.kerberos.kinit.cmd", "");
         Ok(())
@@ -171,11 +197,9 @@ mod enabled {
 
     fn factory(
         values: &HashMap<String, String>,
-        principal: &str,
-        keytab: Option<&String>,
-        cache: Option<&String>,
+        source: &Selection<'_>,
     ) -> Result<(Arc<Factory>, Duration)> {
-        let source = match (keytab, cache) {
+        let credential_source = match (source.keytab, source.cache) {
             (Some(path), None) => Source::Keytab(path.clone()),
             (None, Some(path)) => Source::Cache(path.clone()),
             _ => {
@@ -184,8 +208,13 @@ mod enabled {
                 ));
             }
         };
-        let template = AcquireRequest::new(principal, source)
+        let mut template = AcquireRequest::new(source.principal, credential_source)
             .map_err(|_| Error::Config("invalid GSS principal or credential source".into()))?;
+        if let Some(renewal) = source.renewal {
+            template = template
+                .with_cache_renewal(renewal)
+                .map_err(|_| Error::Config("invalid GSS cache renewal source".into()))?;
+        }
         let timeout = values
             .get("sasl.kerberos.acquire.timeout.ms")
             .map_or(Ok(10_000), |value| value.parse::<u64>())
@@ -210,10 +239,10 @@ mod enabled {
 
     pub(super) fn protocol_auth(
         values: &HashMap<String, String>,
-        source: Selection<'_>,
+        source: &Selection<'_>,
         tls: Option<krafka::auth::TlsConfig>,
     ) -> Result<krafka::auth::AuthConfig> {
-        let (factory, _) = factory(values, source.principal, source.keytab, source.cache)?;
+        let (factory, _) = factory(values, source)?;
         let handle = super::protocol::factory(factory.template.clone(), factory.pool.clone())?;
         let auth = tls.map_or_else(
             krafka::auth::AuthConfig::plaintext,
@@ -287,6 +316,25 @@ mod tests {
         assert!(!is_property("sasl.kerberos.principal"));
         assert!(is_property("sasl.kerberos.keytab"));
         assert!(is_property("sasl.kerberos.kinit.cmd"));
+    }
+
+    #[test]
+    fn cache_renewal_requires_an_explicit_cache_and_a_strict_boolean() {
+        let mut values = properties();
+        for value in ["true", "false"] {
+            values.insert("sasl.kerberos.ccache.renew".into(), value.into());
+            assert!(selection(&values).is_err());
+        }
+        values.remove("sasl.kerberos.keytab");
+        values.insert("sasl.kerberos.ccache".into(), "FILE:/not-read".into());
+        for value in ["", "yes", "0", " true ", "false-extra"] {
+            values.insert("sasl.kerberos.ccache.renew".into(), value.into());
+            assert!(selection(&values).is_err());
+        }
+        for (value, expected) in [("true", true), ("FALSE", false)] {
+            values.insert("sasl.kerberos.ccache.renew".into(), value.into());
+            assert_eq!(selection(&values).unwrap().renewal, Some(expected));
+        }
     }
 
     #[test]
