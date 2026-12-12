@@ -113,3 +113,27 @@ released. This follow-up changes fixture/audit files only.
 
 The operations above use the Rust CLI for both ACL changes and real token or
 produce/consume operations. No Java/Python feature implementation is involved.
+
+## Batch and unknown-version follow-up (2026-12-12)
+
+DescribeAcls has one top-level error, not per-resource error fields. Listing
+several CLI resource filters issues separate requests and buffers rows until all
+requests succeed; one rejected request aborts without emitting a successful
+partial/empty result. Delete preview and execution still validate all exact
+filters before DeleteAcls, so a failed preflight cannot start deletion.
+
+DeleteAcls has both per-filter and per-matched-binding errors. The decoder now
+has focused mixed-batch fixtures for v1/v2/v3: one rejected filter, one successful
+binding, and one rejected binding retain both error messages and return nonzero.
+Partial failure totals count result units (successful bindings plus failures),
+rather than the number of filters, which could previously yield failed > total.
+Every truncated response prefix and incorrect filter-result count is rejected.
+
+Unknown returned resource/pattern/operation/permission enum values are explicitly
+Unsupported for every supported codec version; top-level authorization failure
+cannot become an empty success. The USER negotiation socket test now covers both
+v1-v2-only and unknown future-only v4 servers, and observes no ACL request or
+Metadata after ApiVersions. USER still requires advertised v3 support for each
+ACL API. Token and operation enum introduction cannot be inferred from a Kafka
+release string or ACL API version alone; these retain actual server protocol
+errors when a server rejects them. No unsupported future codec is guessed.

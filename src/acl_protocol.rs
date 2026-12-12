@@ -295,6 +295,48 @@ async fn describe(session: &Session, f: &AclBindingFilter) -> Result<Vec<AclBind
     decode_describe(bytes, v)
 }
 
+fn decode_delete(
+    bytes: bytes::Bytes,
+    v: i16,
+    expected_filters: usize,
+) -> Result<ffi::AclMutationResult> {
+    let mut r = Reader { b: bytes, v };
+    r.int()?;
+    let count = r.len()?;
+    if count != expected_filters {
+        return Err(Error::Config(
+            "DeleteAcls result count differs from request".into(),
+        ));
+    }
+    let mut result = ffi::AclMutationResult {
+        matched: 0,
+        failures: 0,
+        errors: Vec::new(),
+    };
+    for _ in 0..count {
+        if let Some(error) = r.error()? {
+            result.failures += 1;
+            result.errors.push(error);
+        }
+        for _ in 0..r.len()? {
+            let error = r.error()?;
+            let kind = resource(r.byte()?)?;
+            let name = r.required()?;
+            let p = pattern(r.byte()?)?;
+            r.entry(kind, &name, p)?;
+            if let Some(error) = error {
+                result.failures += 1;
+                result.errors.push(error);
+            } else {
+                result.matched += 1;
+            }
+        }
+        r.tags()?;
+    }
+    r.finish()?;
+    Ok(result)
+}
+
 fn filters(filter: &crate::cli::AclFilterArgs) -> Result<Vec<AclBindingFilter>> {
     let resources = acl_resources(filter)?;
     let resources = if resources.is_empty() {
@@ -456,47 +498,16 @@ pub(super) async fn execute(
                     Ok(())
                 })
                 .await?;
-            let mut r = Reader { b: bytes, v };
-            r.int()?;
-            let count = r.len()?;
-            if count != filters.len() {
-                return Err(Error::Config(
-                    "DeleteAcls result count differs from request".into(),
-                ));
-            }
-            let mut result = ffi::AclMutationResult {
-                matched: 0,
-                failures: 0,
-                errors: Vec::new(),
-            };
-            for _ in 0..count {
-                if let Some(error) = r.error()? {
-                    result.failures += 1;
-                    result.errors.push(error);
-                }
-                for _ in 0..r.len()? {
-                    let error = r.error()?;
-                    let kind = resource(r.byte()?)?;
-                    let name = r.required()?;
-                    let p = pattern(r.byte()?)?;
-                    r.entry(kind, &name, p)?;
-                    if let Some(error) = error {
-                        result.failures += 1;
-                        result.errors.push(error);
-                    } else {
-                        result.matched += 1;
-                    }
-                }
-                r.tags()?;
-            }
-            r.finish()?;
+            let result = decode_delete(bytes, v, filters.len())?;
             write_acl_mutation_result(
                 format,
                 "acls.remove",
                 &format!("DELETED {}", result.matched),
                 &result,
             )?;
-            check_result(&result, filters.len())
+            // A filter can match multiple bindings, each with its own error.
+            // Report result units rather than an impossible failed>total count.
+            check_result(&result, result.matched + result.failures)
         }
     }
 }
@@ -530,61 +541,164 @@ fn write_rows(format: OutputFormat, command: &str, bindings: Vec<AclBinding>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn deletion_batch(v: i16) -> bytes::Bytes {
+        let mut b = BytesMut::new();
+        b.put_i32(0);
+        len(&mut b, 2, v).expect("filters");
+        b.put_i16(31);
+        string(&mut b, Some("filter denied"), v).expect("message");
+        len(&mut b, 0, v).expect("empty");
+        tags(&mut b, v);
+        b.put_i16(0);
+        string(&mut b, None, v).expect("message");
+        len(&mut b, 2, v).expect("matches");
+        for code in [0, 31] {
+            b.put_i16(code);
+            string(&mut b, (code != 0).then_some("binding denied"), v).expect("message");
+            encode_binding(
+                &mut b,
+                &AclBinding {
+                    resource_type: AclResourceType::User,
+                    resource_name: "User:owner".into(),
+                    pattern_type: AclPatternType::Literal,
+                    principal: "User:bob".into(),
+                    host: "*".into(),
+                    operation: AclOperation::DescribeTokens,
+                    permission_type: AclPermissionType::Allow,
+                },
+                v,
+            )
+            .expect("binding");
+        }
+        tags(&mut b, v);
+        tags(&mut b, v);
+        b.freeze()
+    }
+
+    #[test]
+    fn delete_batch_preserves_filter_and_binding_errors_and_counts_results() {
+        for v in [1, 2, 3] {
+            let bytes = deletion_batch(v);
+            for n in 0..bytes.len() {
+                assert!(
+                    decode_delete(bytes.slice(..n), v, 2).is_err(),
+                    "v{v} truncated {n}"
+                );
+            }
+            assert!(decode_delete(bytes.clone(), v, 1).is_err());
+            let result = decode_delete(bytes, v, 2).expect("mixed batch");
+            assert_eq!((result.matched, result.failures), (1, 2));
+            assert!(result.errors[0].contains("filter denied"));
+            assert!(result.errors[1].contains("binding denied"));
+            assert!(matches!(
+                check_result(&result, result.matched + result.failures),
+                Err(Error::Partial {
+                    failed: 2,
+                    total: 3
+                })
+            ));
+        }
+    }
+
+    #[test]
+    fn describe_errors_and_unknown_enums_never_become_successful_empty_results() {
+        for v in [1, 2, 3] {
+            let mut denied = BytesMut::new();
+            denied.put_i32(0);
+            denied.put_i16(31);
+            string(&mut denied, Some("describe denied"), v).expect("message");
+            len(&mut denied, 0, v).expect("empty");
+            tags(&mut denied, v);
+            assert!(
+                decode_describe(denied.freeze(), v)
+                    .expect_err("authorization failure")
+                    .to_string()
+                    .contains("describe denied")
+            );
+            for unknown in 0..4 {
+                let mut b = BytesMut::new();
+                b.put_i32(0);
+                b.put_i16(0);
+                string(&mut b, None, v).expect("message");
+                len(&mut b, 1, v).expect("resources");
+                b.put_i8(if unknown == 0 { 127 } else { 7 });
+                string(&mut b, Some("User:owner"), v).expect("name");
+                b.put_i8(if unknown == 1 { 127 } else { 3 });
+                len(&mut b, 1, v).expect("bindings");
+                string(&mut b, Some("User:bob"), v).expect("principal");
+                string(&mut b, Some("*"), v).expect("host");
+                b.put_i8(if unknown == 2 { 127 } else { 14 });
+                b.put_i8(if unknown == 3 { 127 } else { 3 });
+                tags(&mut b, v);
+                tags(&mut b, v);
+                tags(&mut b, v);
+                assert!(
+                    matches!(decode_describe(b.freeze(), v), Err(Error::Unsupported(_))),
+                    "v{v} field {unknown}"
+                );
+            }
+        }
+    }
     #[tokio::test]
     async fn user_resource_requires_server_advertised_v3_before_sending_acl() {
         use std::io::{Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
-        let address = listener.local_addr().expect("address").to_string();
-        let server = std::thread::spawn(move || {
-            let (mut socket, _) = listener.accept().expect("accept");
-            socket
-                .set_read_timeout(Some(Duration::from_millis(500)))
-                .expect("timeout");
-            let mut size = [0; 4];
-            socket.read_exact(&mut size).expect("size");
-            let mut request = vec![0; usize::try_from(i32::from_be_bytes(size)).expect("length")];
-            socket.read_exact(&mut request).expect("ApiVersions");
-            assert_eq!(&request[..2], &18_i16.to_be_bytes());
-            let mut response = BytesMut::new();
-            response.extend_from_slice(&request[4..8]);
-            response.put_i16(0);
-            response.put_u8(2);
-            response.put_i16(29);
-            response.put_i16(1);
-            response.put_i16(2);
-            response.put_u8(0);
-            response.put_i32(0);
-            response.put_u8(0);
-            socket
-                .write_all(&i32::try_from(response.len()).expect("size").to_be_bytes())
-                .expect("size");
-            socket.write_all(&response).expect("response");
-            match socket.read(&mut size) {
-                Ok(0) | Err(_) => {}
-                Ok(_) => panic!("USER request or Metadata sent to a v2-only server"),
-            }
-        });
-        let session = Session::connect(&address, true, Duration::from_secs(2), None)
+        for (minimum, maximum) in [(1, 2), (4, 4)] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+            let address = listener.local_addr().expect("address").to_string();
+            let server = std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().expect("accept");
+                socket
+                    .set_read_timeout(Some(Duration::from_millis(500)))
+                    .expect("timeout");
+                let mut size = [0; 4];
+                socket.read_exact(&mut size).expect("size");
+                let mut request =
+                    vec![0; usize::try_from(i32::from_be_bytes(size)).expect("length")];
+                socket.read_exact(&mut request).expect("ApiVersions");
+                assert_eq!(&request[..2], &18_i16.to_be_bytes());
+                let mut response = BytesMut::new();
+                response.extend_from_slice(&request[4..8]);
+                response.put_i16(0);
+                response.put_u8(2);
+                response.put_i16(29);
+                response.put_i16(minimum);
+                response.put_i16(maximum);
+                response.put_u8(0);
+                response.put_i32(0);
+                response.put_u8(0);
+                socket
+                    .write_all(&i32::try_from(response.len()).expect("size").to_be_bytes())
+                    .expect("size");
+                socket.write_all(&response).expect("response");
+                match socket.read(&mut size) {
+                    Ok(0) | Err(_) => {}
+                    Ok(_) => panic!(
+                        "USER request or Metadata sent without a known compatible ACL version"
+                    ),
+                }
+            });
+            let session = Session::connect(&address, true, Duration::from_secs(2), None)
+                .await
+                .expect("session");
+            let error = describe(
+                &session,
+                &AclBindingFilter {
+                    resource_type: AclResourceType::User,
+                    resource_name: Some("User:owner".into()),
+                    pattern_type: AclPatternType::Literal,
+                    principal: None,
+                    host: None,
+                    operation: AclOperation::Any,
+                    permission_type: AclPermissionType::Any,
+                },
+            )
             .await
-            .expect("session");
-        let error = describe(
-            &session,
-            &AclBindingFilter {
-                resource_type: AclResourceType::User,
-                resource_name: Some("User:owner".into()),
-                pattern_type: AclPatternType::Literal,
-                principal: None,
-                host: None,
-                operation: AclOperation::Any,
-                permission_type: AclPermissionType::Any,
-            },
-        )
-        .await
-        .expect_err("v3 unavailable");
-        drop(session);
-        assert!(matches!(error, Error::Unsupported(_)));
-        assert!(error.to_string().contains("DescribeAcls v3"));
-        server.join().expect("server");
+            .expect_err("v3 unavailable");
+            drop(session);
+            assert!(matches!(error, Error::Unsupported(_)));
+            assert!(error.to_string().contains("DescribeAcls v3"));
+            server.join().expect("server");
+        }
     }
     #[test]
     fn official_codes_and_patterns_are_preserved() {
