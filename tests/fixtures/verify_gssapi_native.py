@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""Owned MIT 1.22.3 KDC + Kafka 4.4 GSSAPI fixture; no product JVM helper.
+
+Test-only MIT tools and Java oracle are supplied explicitly. Production clients
+receive explicit keytab/principal/service keys; only immutable realm discovery
+uses a child-specific KRB5_CONFIG. Never set credential-selector environment.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import signal
+import socket
+import subprocess
+import tempfile
+import time
+
+
+def port():
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        return listener.getsockname()[1]
+
+
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def write(path, text):
+    path.write_text(text)
+    path.chmod(0o600)
+
+
+def tool(prefix, name):
+    for relative in ("sbin", "bin"):
+        candidate = prefix / relative / name
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    raise RuntimeError("supplied MIT prefix lacks required test tool: " + name)
+
+
+def category(output):
+    lowered = output.lower()
+    if any(word in lowered for word in ("authorization", "not authorized", "topic_authorization")):
+        return "authorization"
+    if any(word in lowered for word in ("kerberos", "gss", "sasl", "keytab", "credential")):
+        return "authentication"
+    return "other"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--kafka-home", type=Path, required=True)
+    parser.add_argument("--mit-prefix", type=Path, required=True)
+    parser.add_argument("--java", default="java")
+    parser.add_argument("--prepare-only", action="store_true", help="write assets only; NOT login acceptance")
+    args = parser.parse_args()
+    root = Path(tempfile.mkdtemp(prefix="kafka-native-gssapi-"))
+    root.chmod(0o700)
+    realm = "CLI.GSS.TEST"
+    ports = []
+    while len(ports) != 4:
+        candidate = port()
+        if candidate not in ports:
+            ports.append(candidate)
+    kdc_port, plain, controller, sasl = ports
+    env = os.environ.copy()
+    # Prevent caller's selectors/proxy KDC from changing fixture identities.
+    for name in ("KRB5CCNAME", "KRB5_CLIENT_KTNAME", "KRB5_KTNAME", "KRB5_TRACE", "KRB5_KDC_PROFILE"):
+        env.pop(name, None)
+    env["KRB5_CONFIG"] = str(root / "krb5.conf")
+    env["KRB5_KDC_PROFILE"] = str(root / "kdc.conf")
+    write(root / "krb5.conf", f"""[libdefaults]
+ default_realm = {realm}
+ dns_lookup_realm = false
+ dns_lookup_kdc = false
+ rdns = false
+ dns_canonicalize_hostname = false
+ udp_preference_limit = 1
+ default_ccache_name = MEMORY:fixture-unused-default
+[realms]
+ {realm} = {{
+  kdc = 127.0.0.1:{kdc_port}
+ }}
+""")
+    write(root / "kdc.conf", f"""[kdcdefaults]
+ kdc_listen = 127.0.0.1:{kdc_port}
+ kdc_tcp_listen = 127.0.0.1:{kdc_port}
+[realms]
+ {realm} = {{
+  database_name = {root / 'principal'}
+  key_stash_file = {root / 'stash'}
+  acl_file = {root / 'kadm5.acl'}
+  max_life = 1h
+  max_renewable_life = 2h
+ }}
+""")
+    write(root / "kadm5.acl", "")
+    write(root / "server.properties", f"""process.roles=broker,controller
+node.id=1
+controller.quorum.voters=1@127.0.0.1:{controller}
+controller.listener.names=CONTROLLER
+inter.broker.listener.name=PLAINTEXT
+listeners=PLAINTEXT://127.0.0.1:{plain},CONTROLLER://127.0.0.1:{controller},GSS://127.0.0.1:{sasl}
+advertised.listeners=PLAINTEXT://127.0.0.1:{plain},GSS://localhost:{sasl}
+listener.security.protocol.map=PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,GSS:SASL_PLAINTEXT
+log.dirs={root / 'data'}
+num.network.threads=2
+num.io.threads=2
+offsets.topic.replication.factor=1
+transaction.state.log.replication.factor=1
+transaction.state.log.min.isr=1
+group.initial.rebalance.delay.ms=0
+sasl.enabled.mechanisms=GSSAPI
+sasl.kerberos.service.name=kafka
+listener.name.gss.gssapi.sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required useKeyTab=true storeKey=true doNotPrompt=true isInitiator=false keyTab="{root / 'broker.keytab'}" principal="kafka/localhost@{realm}";
+authorizer.class.name=org.apache.kafka.metadata.authorizer.StandardAuthorizer
+super.users=User:ANONYMOUS;User:kafka
+allow.everyone.if.no.acl.found=false
+""")
+    for identity in ("alice", "bob"):
+        native = f"""security.protocol=SASL_PLAINTEXT
+sasl.mechanism=GSSAPI
+sasl.kerberos.principal={identity}@{realm}
+sasl.kerberos.keytab={root / (identity + '.keytab')}
+sasl.kerberos.service.name=kafka
+sasl.kerberos.kinit.cmd=
+"""
+        write(root / (identity + "-native.properties"), native)
+        write(root / (identity + "-java.properties"), f"""security.protocol=SASL_PLAINTEXT
+sasl.mechanism=GSSAPI
+sasl.kerberos.service.name=kafka
+request.timeout.ms=5000
+default.api.timeout.ms=10000
+sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required useKeyTab=true storeKey=true doNotPrompt=true useTicketCache=false keyTab="{root / (identity + '.keytab')}" principal="{identity}@{realm}";
+""")
+    native = (root / "alice-native.properties").read_text()
+    write(root / "wrong-key-native.properties", native.replace("alice.keytab", "bob.keytab"))
+    write(root / "wrong-service-native.properties", native.replace("service.name=kafka", "service.name=missing-service"))
+    marker = root / "forbidden-kinit-executed"
+    write(root / "forbidden-kinit-native.properties", native.replace("sasl.kerberos.kinit.cmd=", "sasl.kerberos.kinit.cmd=touch " + str(marker)))
+    summary = {"status": "prepared", "login_verified": False, "cases": [], "cleanup": []}
+    print("GSS fixture assets: " + str(root), flush=True)
+    if args.prepare_only:
+        write(root / "summary.json", json.dumps(summary, indent=2))
+        return
+
+    tools = {name: tool(args.mit_prefix.resolve(), name) for name in ("kdb5_util", "kadmin.local", "krb5kdc")}
+    if not (args.kafka_home / "libs").is_dir():
+        raise RuntimeError("Kafka distribution lacks libs")
+    binary = args.binary.resolve()
+    summary["binary_sha256"] = digest(binary)
+    processes = []
+    password = secrets.token_urlsafe(32)
+
+    def run(label, command, expected=True, input_data=None, timeout=35, stdout_only=False):
+        result = subprocess.run(list(map(str, command)), input=input_data, env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+        stdout = result.stdout.decode(errors="replace")
+        output = stdout + result.stderr.decode(errors="replace")
+        if password in output:
+            raise RuntimeError("private diagnostic blocked")
+        write(root / (label + ".log"), output)
+        if (result.returncode == 0) != expected:
+            raise AssertionError(label + " unexpected exit; inspect private evidence")
+        summary["cases"].append({"name": label, "exit": result.returncode,
+                                 "category": "success" if expected else category(output)})
+        return stdout if stdout_only else output
+
+    def java(klass, *tail):
+        return [args.java, "-Xms64m", "-Xmx384m", "-XX:ActiveProcessorCount=2",
+                "-Djava.security.krb5.conf=" + str(root / "krb5.conf"),
+                "-cp", str(args.kafka_home.resolve() / "libs" / "*"), klass, *tail]
+
+    def launch(label, command):
+        with (root / (label + ".log")).open("wb") as log:
+            os.chmod(log.name, 0o600)
+            process = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                       start_new_session=True)
+        processes.append((label, process))
+        return process
+
+    def native_case(label, config, expected=True):
+        output = run(label, [binary, "--output", "json", "-b", f"localhost:{sasl}", "--timeout-ms", "8000",
+                           "--command-config", root / config, "topics", "describe", "--topic", "gss-owned-topic"], expected, stdout_only=expected)
+        if expected:
+            envelope = json.loads(output)
+            rows = envelope["data"]
+            if envelope.get("errors") or len(rows) != 1:
+                raise AssertionError(label + " must contain one successful partition")
+            row = rows[0]
+            if (row["topic"], row["partition"], row["leader"], row["replicas"], row["isr"]) != ("gss-owned-topic", 0, 1, [1], [1]):
+                raise AssertionError(label + " unexpected partition readback")
+        return output
+
+    try:
+        run("kdc-create", [tools["kdb5_util"], "-r", realm, "create", "-s"],
+            input_data=(password + "\n" + password + "\n").encode())
+        for name, filename in (("alice", "alice"), ("bob", "bob"), ("kafka/localhost", "broker")):
+            principal = name + "@" + realm
+            run(filename + "-principal", [tools["kadmin.local"], "-r", realm, "-q", "addprinc -randkey " + principal])
+            run(filename + "-keytab", [tools["kadmin.local"], "-r", realm, "-q",
+                f"ktadd -norandkey -k {root / (filename + '.keytab')} {principal}"])
+            (root / (filename + ".keytab")).chmod(0o600)
+        kdc = launch("kdc", [tools["krb5kdc"], "-n", "-r", realm, "-P", str(root / "kdc.pid")])
+        until = time.monotonic() + 10
+        while True:
+            if kdc.poll() is not None:
+                raise RuntimeError("owned KDC exited before ready")
+            try:
+                with socket.create_connection(("127.0.0.1", kdc_port), timeout=0.2):
+                    break
+            except OSError:
+                if time.monotonic() >= until:
+                    raise RuntimeError("owned KDC readiness deadline") from None
+                time.sleep(0.1)
+        run("format", java("kafka.tools.StorageTool", "format", "--config", str(root / "server.properties"),
+                           "--cluster-id", "MkU3OEVBNTcwNTJENDM2Qk", "--release-version", "4.4-IV0"))
+        broker = launch("broker", java("kafka.Kafka", str(root / "server.properties")))
+        until = time.monotonic() + 90
+        while True:
+            if broker.poll() is not None:
+                raise RuntimeError("owned broker exited before ready")
+            ready = subprocess.run([binary, "-b", f"127.0.0.1:{plain}", "--timeout-ms", "1000", "topics", "list"],
+                                   env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if ready.returncode == 0:
+                break
+            if time.monotonic() >= until:
+                raise RuntimeError("owned broker readiness deadline")
+            time.sleep(0.2)
+        run("topic-create", java("org.apache.kafka.tools.TopicCommand", "--bootstrap-server", f"127.0.0.1:{plain}",
+                                "--create", "--topic", "gss-owned-topic", "--partitions", "1", "--replication-factor", "1"))
+        run("acl-create", java("org.apache.kafka.tools.AclCommand", "--bootstrap-server", f"127.0.0.1:{plain}",
+                              "--add", "--allow-principal", "User:alice", "--operation", "Describe",
+                              "--operation", "DescribeConfigs", "--topic", "gss-owned-topic"))
+        before = digest(root / "alice.keytab")
+        output = native_case("alice-native-success", "alice-native.properties")
+        if "gss-owned-topic" not in output:
+            raise AssertionError("native successful exit lacks actual topic readback")
+        output = run("alice-java-success", java("org.apache.kafka.tools.TopicCommand", "--bootstrap-server", f"localhost:{sasl}",
+                    "--command-config", str(root / "alice-java.properties"), "--describe", "--topic", "gss-owned-topic"))
+        if "gss-owned-topic" not in output:
+            raise AssertionError("Java successful exit lacks actual topic readback")
+        for label, config in (("wrong-key", "wrong-key-native.properties"), ("wrong-service", "wrong-service-native.properties"),
+                              ("forbidden-kinit", "forbidden-kinit-native.properties")):
+            native_case(label, config, expected=False)
+        if marker.exists():
+            raise AssertionError("product executed forbidden external kinit command")
+        denied = native_case("bob-native-denied", "bob-native.properties", expected=False)
+        if category(denied) != "authorization":
+            raise AssertionError("bob native must authenticate then fail authorization")
+        denied = run("bob-java-denied", java("org.apache.kafka.tools.TopicCommand", "--bootstrap-server", f"localhost:{sasl}",
+                     "--command-config", str(root / "bob-java.properties"), "--describe", "--topic", "gss-owned-topic"), expected=False)
+        if category(denied) != "authorization":
+            raise AssertionError("bob Java must authenticate then fail authorization")
+        native_case("alice-native-recovery", "alice-native.properties")
+        if digest(root / "alice.keytab") != before:
+            raise AssertionError("client modified supplied keytab")
+        run("admin-final-topic", java("org.apache.kafka.tools.TopicCommand", "--bootstrap-server", f"127.0.0.1:{plain}",
+                                     "--describe", "--topic", "gss-owned-topic"))
+        summary.update(status="passed", login_verified=True)
+    finally:
+        for label, process in reversed(processes):
+            forced = False
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGTERM)
+                try:
+                    process.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    forced = True
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait(timeout=5)
+            summary["cleanup"].append({"owned_process": label, "exit": process.returncode, "forced": forced})
+        write(root / "summary.json", json.dumps(summary, indent=2))
+    print(json.dumps({"status": summary["status"], "cases": len(summary["cases"]), "evidence": str(root)}))
+
+
+if __name__ == "__main__":
+    main()
