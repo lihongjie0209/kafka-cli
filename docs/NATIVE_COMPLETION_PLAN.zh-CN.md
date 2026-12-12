@@ -27,6 +27,7 @@ Java、Python、keytool 仅用于独立测试 oracle，不得由产品调用代�
 | N13 | 原生 JMX 客户端 | JMX/RMI 发现/属性查询/认证及有界协议错误，真实 JVM 只作为被管理端/oracle | JRMP exact查询/认证/四种值/close与TLS/mTLS双JDK17/21已验收；discovery/allattrs/持续轮询及DGC继续实现 |
 | N14 | 故障/权限验证缺口 | coordinator/rebalance、混合错误、远端故障等按具体有限场景补测，不把已有路径称未实现 | 待验收 |
 | N15 | 更多内置TLS私钥算法/属性 | 不以先前RSA/EC白名单代替SDK实际能力；EdDSA/DSA/RSA-PSS及PKCS8属性逐项读入/握手或明确服务端安全策略 | 待实现 |
+| N16 | Kafka 内置 console formatter | NoOp/Logging、offset/group/transaction/share coordinator formatter 原生实现；官方输出/过滤/墓碑/错误策略及实际消费验证。任意第三方 JVM formatter 不包含在此有限集合 | 源码已确认可实现，父 Agent 开始实现 |
 
 每项交付必须包含：产品执行路径、正常/错误单元测试、独立互操作或真实集成证据、
 兼容矩阵更新。解析成功、空列表、dry-run、退出码0或 CI 文件存在均不构成完整验收。

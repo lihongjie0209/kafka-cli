@@ -13,6 +13,43 @@ use std::{
 
 #[test]
 fn disconnected_consumer_retries_within_one_deadline_then_fails() {
+    disconnected_subscription(&[
+        "--topic",
+        "retry-deadline",
+        "--partition",
+        "0",
+        "--offset",
+        "earliest",
+    ]);
+}
+
+#[test]
+fn disconnected_java_pattern_subscription_shares_the_same_single_deadline() {
+    disconnected_subscription(&["--include", "(?=retry-deadline$)retry-(deadline)"]);
+}
+
+#[test]
+fn posix_only_repetition_is_rejected_as_java_syntax_even_with_zero_messages() {
+    let output = Command::new(env!("CARGO_BIN_EXE_kafka"))
+        .args([
+            "-b",
+            "127.0.0.1:1",
+            "consume",
+            "--include",
+            "integration-jso{,1}n",
+            "--max-messages",
+            "0",
+            "--timeout-ms",
+            "0",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Illegal repetition"));
+    assert!(output.stdout.is_empty());
+}
+
+fn disconnected_subscription(subscription: &[&str]) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = listener.local_addr().unwrap().to_string();
     listener.set_nonblocking(true).unwrap();
@@ -36,16 +73,9 @@ fn disconnected_consumer_retries_within_one_deadline_then_fails() {
     });
     let started = Instant::now();
     let mut child = Command::new(env!("CARGO_BIN_EXE_kafka"))
+        .args(["--bootstrap-server", &endpoint, "consume"])
+        .args(subscription)
         .args([
-            "--bootstrap-server",
-            &endpoint,
-            "consume",
-            "--topic",
-            "retry-deadline",
-            "--partition",
-            "0",
-            "--offset",
-            "earliest",
             "--max-messages",
             "1",
             "--timeout-ms",
@@ -136,32 +166,27 @@ fn zero_messages_zero_timeout_and_unbounded_zero_messages_do_not_preflight() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = listener.local_addr().unwrap().to_string();
     // This socket never speaks Kafka: a forced metadata preflight would block.
-    for (messages, timeout) in [("0", "500"), ("1", "0"), ("0", "-1")] {
-        let started = Instant::now();
-        let output = Command::new(env!("CARGO_BIN_EXE_kafka"))
-            .args([
-                "-b",
-                &endpoint,
-                "consume",
-                "--topic",
-                "unused",
-                "--partition",
-                "0",
-                "--max-messages",
-                messages,
-                "--timeout-ms",
-                timeout,
-            ])
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{messages}/{timeout}: {:?}",
-            output.stderr
-        );
-        assert!(
-            started.elapsed() < Duration::from_millis(450),
-            "unexpected network preflight"
-        );
+    for subscription in [
+        &["--topic", "unused", "--partition", "0"][..],
+        &["--include", "(?=unused$)unused"][..],
+    ] {
+        for (messages, timeout) in [("0", "500"), ("1", "0"), ("0", "-1")] {
+            let started = Instant::now();
+            let output = Command::new(env!("CARGO_BIN_EXE_kafka"))
+                .args(["-b", &endpoint, "consume"])
+                .args(subscription)
+                .args(["--max-messages", messages, "--timeout-ms", timeout])
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{messages}/{timeout}: {:?}",
+                output.stderr
+            );
+            assert!(
+                started.elapsed() < Duration::from_millis(450),
+                "unexpected network preflight"
+            );
+        }
     }
 }

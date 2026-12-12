@@ -549,14 +549,14 @@ fn all_command_families_work_against_kafka_4_3_1() {
             &bootstrap,
             "consume",
             "--include",
-            "integration-jso{,1}n",
+            "(?=integration-json$)integration-jso?n",
             "--from-beginning",
             "--max-messages",
             "1",
             "--timeout-ms",
             "10000",
             "--group",
-            "integration-posix-regex",
+            "integration-java-regex",
         ])
         .assert()
         .success()
