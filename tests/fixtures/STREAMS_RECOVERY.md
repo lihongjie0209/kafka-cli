@@ -1,5 +1,26 @@
 # Real Streams group and application recovery
 
+## Active all-groups cross-type differential
+
+The workload now also runs simultaneous real Rust Classic, Consumer and Share
+members alongside the actual Stable Streams application. Native `all-groups`
+and official `org.apache.kafka.tools.GroupsCommand` agree on all 13 queries:
+unfiltered, consumer/share/streams shortcuts, each of four group types, each
+actual protocol (`consumer`, `share`, `streams`), unknown protocol and a combined
+type/protocol mismatch. In particular `--consumer` includes Classic+Consumer,
+not Share/Streams. Type and protocol results are checked against exact group ID
+sets while all four workloads remain alive; no synthetic group-name inference
+is used to create membership. Consumer protocol configuration uses existing
+`--command-config`, without adding product options.
+
+Focused rerun: add `--only-all-groups` to the Python invocation below. Local
+4.3.1 acceptance: `/tmp/controller-all-groups-live.log`, retained directory
+`/tmp/kafka-native-operations-dq8un_mn`. `all-groups-cleanup.json` confirms all
+three Rust member processes were reaped; the Streams application is stopped in
+the outer finally, and `cleanup.json` records broker-exited true with no forced
+cleanup. Dynamic ports are released. This adds fixture coverage only, without
+claiming API89 v1 graph support or modifying the global CI/report.
+
 This is a focused fixture/audit, not a global capability report. It uses an
 actual stateful application built with the official Kafka Streams 4.3.1 library
 and Kafka's original Java group tools as independent oracles. The small Java

@@ -15,8 +15,10 @@ def main():
     parser.add_argument("--binary", required=True)
     parser.add_argument("--kafka-home", required=True)
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--only-all-groups", action="store_true")
     args = parser.parse_args()
-    with BrokerFixture(args.binary, args.kafka_home, keep=args.keep) as fixture:
+    with BrokerFixture(args.binary, args.kafka_home, keep=args.keep,
+                       extra_properties="share.coordinator.state.topic.replication.factor=1\nshare.coordinator.state.topic.min.isr=1\n") as fixture:
         root = fixture.root
         application = None
         application_log = None
@@ -101,6 +103,64 @@ def main():
             _, text = cli(label, "consume", "--topic", output_topic, "--partition", "0", "--offset", "earliest", "--timeout-ms", "1000", "--max-messages", "1000", "--json")
             return [json.loads(line) for line in text.splitlines() if line.strip()]
 
+        def check_all_groups():
+            processes, logs = [], []
+            expected = {group: "Streams", "all-groups-classic": "Classic",
+                        "all-groups-consumer": "Consumer", "all-groups-share": "Share"}
+            try:
+                # Real active members of every type, not IDs inferred from names.
+                for kind in ("classic", "consumer", "share"):
+                    name = "all-groups-" + kind
+                    log = (root / (name + ".log")).open("wb")
+                    logs.append(log)
+                    command = [fixture.binary, "-b", fixture.endpoint]
+                    if kind == "share":
+                        command += ["share-consume", "--topic", input_topic, "--group", name]
+                    else:
+                        props = root / (name + ".properties")
+                        props.write_text("group.protocol=" + kind + "\n")
+                        command += ["--command-config", props]
+                        command += ["consume", "--topic", input_topic, "--group", name,
+                                    "--from-beginning"]
+                    processes.append(subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT))
+                    action = "share-groups" if kind == "share" else "groups"
+                    eventually(name + " actual member", lambda: bool(query(name + "-members", action, "describe", "--group", name, "--members")))
+                all_rows = query("all-groups-live", "all-groups", "list")
+                assert {row["group"]: row["group_type"] for row in all_rows} == expected, all_rows
+                fixtures = [("all", [], set(expected)),
+                            ("consumer", ["--consumer"], {"all-groups-classic", "all-groups-consumer"}),
+                            ("share", ["--share"], {"all-groups-share"}),
+                            ("streams", ["--streams"], {group})]
+                for kind in ("classic", "consumer", "share", "streams"):
+                    fixtures.append(("type-" + kind, ["--group-type", kind],
+                                     {name for name, value in expected.items() if value.lower() == kind}))
+                for protocol in sorted({row["protocol"] for row in all_rows} | {"unknown-protocol"}):
+                    fixtures.append(("protocol-" + (protocol or "empty"), ["--protocol", protocol],
+                                     {row["group"] for row in all_rows if row["protocol"] == protocol}))
+                fixtures.append(("combined-mismatch", ["--group-type", "streams", "--protocol", "consumer"], set()))
+                for label, options, names in fixtures:
+                    rows = query("all-groups-" + label, "all-groups", "list", *options)
+                    assert {row["group"] for row in rows} == names, (label, rows, names)
+                    _, original = fixture.java("original-all-groups-" + label, "org.apache.kafka.tools.GroupsCommand",
+                                               "--bootstrap-server", fixture.endpoint, "--list", *options)
+                    original_names = {line.split()[0] for line in original.splitlines()
+                                      if line.split() and line.split()[0] in expected}
+                    assert original_names == names, (label, original, names)
+                    assert all(process.poll() is None for process in processes)
+                    print("PASS active all-groups native/Java", label, sorted(names), flush=True)
+            finally:
+                for process in processes:
+                    if process.poll() is None:
+                        process.send_signal(signal.SIGINT)
+                        try:
+                            process.wait(timeout=15)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            process.wait()
+                for log in logs:
+                    log.close()
+                (root / "all-groups-cleanup.json").write_text(json.dumps({"processes_reaped": all(p.poll() is not None for p in processes)}))
+
         try:
             for topic in (input_topic, output_topic):
                 cli("create-" + topic, "topics", "create", "--topic", topic, "--partitions", "1")
@@ -109,6 +169,9 @@ def main():
             start_app("initial-app")
             cli("seed-input", "produce", "--topic", input_topic, "--sync", data=b"red\nblue\nred\n")
             eventually("input committed", lambda: input_offset("initial-offsets")["current_offset"] == 3)
+            check_all_groups()
+            if args.only_all_groups:
+                return
             members = query("actual-members", "streams-groups", "describe", "--group", group, "--members")
             assert len(members) == 1 and members[0]["assignments"], members
             listed = query("actual-list", "streams-groups", "list", "--state")
