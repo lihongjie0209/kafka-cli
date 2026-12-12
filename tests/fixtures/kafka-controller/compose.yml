@@ -5,6 +5,7 @@ x-controller: &controller
   volumes: ["./start.sh:/fixture/start.sh:ro"]
   environment: &environment
     KAFKA_HEAP_OPTS: -Xms128m -Xmx256m
+    KAFKA_OPTS: -XX:ActiveProcessorCount=2
 services:
   controller1:
     <<: *controller

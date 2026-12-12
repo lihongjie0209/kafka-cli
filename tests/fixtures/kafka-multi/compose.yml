@@ -2,6 +2,8 @@ name: kafka-cli-multi
 x-kafka: &kafka
   image: apache/kafka:4.3.1
   environment: &environment
+    KAFKA_HEAP_OPTS: -Xms128m -Xmx384m
+    KAFKA_OPTS: -XX:ActiveProcessorCount=2
     CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
     KAFKA_PROCESS_ROLES: broker,controller
     KAFKA_CONTROLLER_QUORUM_VOTERS: 1@broker1:9093,2@broker2:9093,3@broker3:9093
