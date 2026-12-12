@@ -434,6 +434,10 @@ impl Location {
 }
 
 #[derive(Serialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent metadata/output facts, not a state machine"
+)]
 struct Row {
     plugin_name: String,
     plugin_type: String,
