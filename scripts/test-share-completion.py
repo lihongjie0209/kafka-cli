@@ -20,10 +20,14 @@ class Proxy:
         self.first_ack = False
         self.on_ack = None
         self.transform = None
+        self.response_transform = None
+        self.connections = 0
         self.tasks = set()
 
     async def connection(self, reader, writer):
         upstream, backend = await asyncio.open_connection("127.0.0.1", self.target)
+        self.connections += 1
+        connection_id = self.connections
         requests = {}
         lock = asyncio.Lock()
         delayed = set()
@@ -41,7 +45,8 @@ class Proxy:
             while True:
                 data = await frame(reader)
                 api, version, correlation = struct.unpack_from(">hhi", data)
-                requests[correlation] = (api, version)
+                requests[correlation] = (api, version, self.response_transform,
+                                         data if api == 78 and self.response_transform else None)
                 if api == 79 and self.mode == "drop":
                     continue
                 if api == 79 and self.on_ack:
@@ -60,7 +65,9 @@ class Proxy:
             while True:
                 data = await frame(upstream)
                 correlation = struct.unpack_from(">i", data)[0]
-                api, _ = requests.pop(correlation)
+                api, version, response_transform, request = requests.pop(correlation)
+                if response_transform:
+                    data = response_transform(data, api, version, (connection_id, request))
                 delay = 0
                 if api == 79 and self.mode == "delay" and not self.first_ack:
                     self.first_ack = True
