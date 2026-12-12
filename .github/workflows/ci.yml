@@ -388,6 +388,8 @@ jobs:
         run: cargo test --locked --features bundled --test kafka_group_faults_integration -- --ignored --nocapture --test-threads=1
       - name: Verify native process stop against only its owned actual broker
         run: cargo test --locked --features bundled --test kafka_server_stop_integration -- --ignored --nocapture
+      - name: Verify native Trogdor client and agent-client REST lifecycles
+        run: cargo test --locked --features bundled --test kafka_trogdor_integration -- --ignored --nocapture --test-threads=1
 
   kafka-controller-integration:
     runs-on: ubuntu-24.04

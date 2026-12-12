@@ -1247,6 +1247,7 @@ fn full_suite_entrance_inventory_is_complete() {
         include_str!("fixtures/verify_connect_plugin_path.py"),
         include_str!("fixtures/verify_native_jmx.py"),
         include_str!("fixtures/verify_server_stop.py"),
+        include_str!("fixtures/verify_trogdor_native.py"),
     ]
     .join("\n");
     let required = [
@@ -1288,6 +1289,7 @@ fn full_suite_entrance_inventory_is_complete() {
         "connect-plugin-path",
         "jmx",
         "server-stop",
+        "trogdor",
     ];
     let mut missing = Vec::new();
     for cmd in required {
@@ -1301,5 +1303,5 @@ fn full_suite_entrance_inventory_is_complete() {
         missing.is_empty(),
         "kafka_full_integration.rs missing entrances: {missing:?}"
     );
-    assert_eq!(required.len(), 38, "Kafka-compatible entrance count");
+    assert_eq!(required.len(), 39, "Kafka-compatible entrance count");
 }
