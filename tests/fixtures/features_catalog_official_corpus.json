@@ -1,0 +1,2324 @@
+[
+  {
+    "arguments": [
+      "version-mapping"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 30,
+        "release_version": "4.3-IV0"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 1,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "3.3-IV3"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 7,
+        "release_version": "3.3-IV3"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "3.4-IV0"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 8,
+        "release_version": "3.4-IV0"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "3.5-IV0"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 9,
+        "release_version": "3.5-IV0"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "3.5-IV1"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 10,
+        "release_version": "3.5-IV1"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "3.5-IV2"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 11,
+        "release_version": "3.5-IV2"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "3.6-IV0"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 12,
+        "release_version": "3.6-IV0"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "3.6-IV1"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 13,
+        "release_version": "3.6-IV1"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "3.6-IV2"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 14,
+        "release_version": "3.6-IV2"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "3.7-IV0"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 15,
+        "release_version": "3.7-IV0"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "3.7-IV1"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 16,
+        "release_version": "3.7-IV1"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "3.7-IV2"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 17,
+        "release_version": "3.7-IV2"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "3.7-IV3"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 18,
+        "release_version": "3.7-IV3"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "3.7-IV4"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 19,
+        "release_version": "3.7-IV4"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "3.8-IV0"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 20,
+        "release_version": "3.8-IV0"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "3.9-IV0"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 21,
+        "release_version": "3.9-IV0"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "4.0-IV0"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 22,
+        "release_version": "4.0-IV0"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "4.0-IV1"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 23,
+        "release_version": "4.0-IV1"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "4.0-IV2"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 24,
+        "release_version": "4.0-IV2"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "4.0-IV3"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 25,
+        "release_version": "4.0-IV3"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "4.1-IV0"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 26,
+        "release_version": "4.1-IV0"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "4.1-IV1"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 27,
+        "release_version": "4.1-IV1"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "4.2-IV0"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 28,
+        "release_version": "4.2-IV0"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "4.2-IV1"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 29,
+        "release_version": "4.2-IV1"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 1,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "4.3-IV0"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 30,
+        "release_version": "4.3-IV0"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 1,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "3.7"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 19,
+        "release_version": "3.7"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "3.7.2"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 19,
+        "release_version": "3.7.2"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "3.7-IV2.foo"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 17,
+        "release_version": "3.7-IV2.foo"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 0,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "4.3"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 30,
+        "release_version": "4.3"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 1,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "4.4-IV0"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 31,
+        "release_version": "4.4-IV0"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 1,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka_2.13-4.4.0"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "4.4-IV1"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 32,
+        "release_version": "4.4-IV1"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 1,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka_2.13-4.4.0"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "4.4-IV2"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 33,
+        "release_version": "4.4-IV2"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 1,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka_2.13-4.4.0"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "4.4"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 33,
+        "release_version": "4.4"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 1,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka_2.13-4.4.0"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "4.4.0"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 33,
+        "release_version": "4.4.0"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 1,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka_2.13-4.4.0"
+  },
+  {
+    "arguments": [
+      "version-mapping",
+      "--release-version",
+      "4.5-IV0"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 34,
+        "release_version": "4.5-IV0"
+      },
+      {
+        "feature": "kraft.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "transaction.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "group.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 1,
+        "release_version": null
+      },
+      {
+        "feature": "share.version",
+        "level": 2,
+        "release_version": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 1,
+        "release_version": null
+      }
+    ],
+    "oracle": "kafka_2.13-4.4.0"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "kraft.version=0"
+    ],
+    "data": [
+      {
+        "feature": "kraft.version",
+        "level": 0,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "kraft.version=1"
+    ],
+    "data": [
+      {
+        "feature": "kraft.version",
+        "level": 1,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "transaction.version=0"
+    ],
+    "data": [
+      {
+        "feature": "transaction.version",
+        "level": 0,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "transaction.version=1"
+    ],
+    "data": [
+      {
+        "feature": "transaction.version",
+        "level": 1,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "transaction.version=2"
+    ],
+    "data": [
+      {
+        "feature": "transaction.version",
+        "level": 2,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "group.version=0"
+    ],
+    "data": [
+      {
+        "feature": "group.version",
+        "level": 0,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "group.version=1"
+    ],
+    "data": [
+      {
+        "feature": "group.version",
+        "level": 1,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "eligible.leader.replicas.version=0"
+    ],
+    "data": [
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 0,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "eligible.leader.replicas.version=1"
+    ],
+    "data": [
+      {
+        "feature": "eligible.leader.replicas.version",
+        "level": 1,
+        "dependency": "metadata.version",
+        "dependency_level": 23,
+        "dependency_release": "4.0-IV1"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "share.version=0"
+    ],
+    "data": [
+      {
+        "feature": "share.version",
+        "level": 0,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "share.version=1"
+    ],
+    "data": [
+      {
+        "feature": "share.version",
+        "level": 1,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "streams.version=0"
+    ],
+    "data": [
+      {
+        "feature": "streams.version",
+        "level": 0,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "streams.version=1"
+    ],
+    "data": [
+      {
+        "feature": "streams.version",
+        "level": 1,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=7"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 7,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "3.3-IV3"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=8"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 8,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "3.4-IV0"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=9"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 9,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "3.5-IV0"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=10"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 10,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "3.5-IV1"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=11"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 11,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "3.5-IV2"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=12"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 12,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "3.6-IV0"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=13"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 13,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "3.6-IV1"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=14"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 14,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "3.6-IV2"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=15"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 15,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "3.7-IV0"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=16"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 16,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "3.7-IV1"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=17"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 17,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "3.7-IV2"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=18"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 18,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "3.7-IV3"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=19"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 19,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "3.7-IV4"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=20"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 20,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "3.8-IV0"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=21"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 21,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "3.9-IV0"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=22"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 22,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "4.0-IV0"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=23"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 23,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "4.0-IV1"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=24"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 24,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "4.0-IV2"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=25"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 25,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "4.0-IV3"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=26"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 26,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "4.1-IV0"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=27"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 27,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "4.1-IV1"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=28"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 28,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "4.2-IV0"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=29"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 29,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "4.2-IV1"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=30"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 30,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "4.3-IV0"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=31"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 31,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "4.4-IV0"
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "share.version=2"
+    ],
+    "data": [
+      {
+        "feature": "share.version",
+        "level": 2,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": null
+      }
+    ],
+    "oracle": "kafka_2.13-4.4.0"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=32"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 32,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "4.4-IV1"
+      }
+    ],
+    "oracle": "kafka_2.13-4.4.0"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=33"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 33,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "4.4-IV2"
+      }
+    ],
+    "oracle": "kafka_2.13-4.4.0"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "metadata.version=34"
+    ],
+    "data": [
+      {
+        "feature": "metadata.version",
+        "level": 34,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": "4.5-IV0"
+      }
+    ],
+    "oracle": "kafka_2.13-4.4.0"
+  },
+  {
+    "arguments": [
+      "feature-dependencies",
+      "--feature",
+      "streams.version=1",
+      "--feature",
+      "kraft.version=0",
+      "--feature",
+      "streams.version=1"
+    ],
+    "data": [
+      {
+        "feature": "streams.version",
+        "level": 1,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": null
+      },
+      {
+        "feature": "kraft.version",
+        "level": 0,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": null
+      },
+      {
+        "feature": "streams.version",
+        "level": 1,
+        "dependency": null,
+        "dependency_level": null,
+        "dependency_release": null
+      }
+    ],
+    "oracle": "kafka-cli-offline-official"
+  }
+]
