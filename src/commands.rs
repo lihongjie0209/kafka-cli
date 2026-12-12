@@ -10679,11 +10679,12 @@ async fn transaction_list(
     client: &krafka::admin::AdminClient,
     duration_filter: Option<i64>,
     pattern: Option<&str>,
+    producer_ids: &[i64],
 ) -> Result<Vec<TransactionListRow>> {
     let cluster = client.describe_cluster().await?;
     let request = krafka::protocol::ListTransactionsRequest {
         state_filters: Vec::new(),
-        producer_id_filters: Vec::new(),
+        producer_id_filters: producer_ids.to_vec(),
         duration_filter: duration_filter.unwrap_or(-1),
         transactional_id_pattern: pattern.map(str::to_owned),
     };
@@ -10924,6 +10925,7 @@ async fn transactions(
                 &client,
                 *duration_filter,
                 transactional_id_pattern.as_deref(),
+                &[],
             )
             .await?;
             output::write_value(format, "transactions.list", &rows, |rows| {
@@ -11160,19 +11162,33 @@ async fn transactions(
                 .iter()
                 .map(|(_, _, state)| state.producer_id)
                 .collect::<Vec<_>>();
-            let listings = client
-                .list_transactions(&[], &producer_ids, -1, None)
-                .await?;
+            // The SDK's aggregate can discard transport/decode failures and
+            // return an empty list. An unavailable coordinator is not proof of
+            // an orphan; use the checked per-broker responses instead.
+            let listings = if producer_ids.is_empty() {
+                Vec::new()
+            } else {
+                transaction_list(&client, None, None, &producer_ids).await?
+            };
             let transaction_ids = listings
-                .transactions
                 .iter()
                 .map(|entry| entry.transactional_id.as_str())
                 .collect::<Vec<_>>();
             let descriptions = client.describe_transactions(&transaction_ids).await?;
+            for id in &transaction_ids {
+                let description = descriptions.iter().find(|row| row.transactional_id == *id)
+                    .ok_or_else(|| Error::Config(format!("DescribeTransactions returned no result for {id}; cannot determine transaction ownership")))?;
+                if let Some(error) = &description.error
+                    && error != "TransactionalIdNotFound"
+                {
+                    return Err(Error::Config(format!(
+                        "DescribeTransactions failed for {id}: {error}"
+                    )));
+                }
+            }
             let mut rows = Vec::new();
             for (topic, partition, state) in candidates {
                 let transactional_id = listings
-                    .transactions
                     .iter()
                     .find(|entry| entry.producer_id == state.producer_id)
                     .map(|entry| entry.transactional_id.as_str());
@@ -11183,9 +11199,11 @@ async fn transactions(
                             .find(|description| description.transactional_id == id)
                     })
                     .is_some_and(|description| {
-                        description.topics.iter().any(|candidate| {
-                            candidate.topic == topic && candidate.partitions.contains(&partition)
-                        })
+                        description.error.is_none()
+                            && description.topics.iter().any(|candidate| {
+                                candidate.topic == topic
+                                    && candidate.partitions.contains(&partition)
+                            })
                     });
                 if !still_owned {
                     rows.push(HangingTransactionRow {
