@@ -1,8 +1,54 @@
-# MIT KDC + Kafka GSSAPI acceptance (provisional)
+# MIT KDC + Kafka GSSAPI first full acceptance
 
-**Not complete.** This snapshot freezes fixture corrections and failed-baseline
-evidence. The combined product fixes still require a new frozen CLI full run.
-Standalone9/16/18 tests are not broker authentication evidence.
+The combined-fix CLI passed the first full real KDC/Kafka matrix below. This
+does not complete the remaining FILE/generation/isolation/slow-KDC queue.
+Standalone9/16/18 tests are not substituted for broker authentication evidence.
+
+## Combined-fix frozen CLI: passed
+
+Product source ee9b343 (merge9f8b411 plus bridge), including DescribeConfigs77503ba
+and context interop f54b2c9. Offline supplied the Rust1.88 check/build artifact;
+controller independently copied it to
+`/tmp/kafka-native-gssapi-ee9b343-fixed-frozen` and verified SHA256
+`0589cd2f6be33312479ac91c6f34a3f29fd6e2e1833d95a1e4e1af7ced9cda5e`.
+This is a glibc debug artifact, not musl/release/publication evidence.
+
+Ran the exact command below with the frozen source fixture and same-source MIT
+test tools. The optional independent root probe is supplemental; the successful
+CLI ApiVersions request itself proves the real krafka route on THIS new binary.
+
+```
+python3 tests/fixtures/verify_gssapi_native.py \
+  --binary /tmp/kafka-native-gssapi-ee9b343-fixed-frozen \
+  --kafka-home /root/code/kafka-cli/.kafka/kafka_2.13-4.4.0 \
+  --mit-prefix /root/code/kafka-cli-offline/target/evidence/gss-test-tools \
+  --credential-probe /tmp/kafka-gss-rfc4752-probe-188-jdk-interop \
+  --full-routes
+```
+
+Evidence `/tmp/kafka-native-gssapi-wmvotito`, summary status=passed,
+login_verified=true, failures=[]; **29 recorded steps including setup** (not29
+independent login scenarios). summary.json SHA256
+`a9e888e1fb336b391fe16271e849153e61749501f3e5b06ecf07dbe0770fbad6`.
+
+| Required behavior | Actual result |
+| --- | --- |
+| Java and native keytab login | both exit0; exact topic partition0/leader1/replicas+ISR[1] |
+| Separate native producer/consumer | exits0, delivered and read exact native-gss-owned-payload |
+| Native admin DescribeConfigs | exit0 |
+| krafka ApiVersions on GSS listener | exit0, authenticated broker1 advertises SaslAuthenticate API36 |
+| Independent root RFC4752 broker probe | exit0, GSS_RFC4752_BROKER_OK |
+| Wrong keytab/principal and service | each native exit1 |
+| Nonempty external kinit command | native exit2, private execution marker absent |
+| bob Java/native same DescribeConfigs | Java exit1, native exit2, both authorization category |
+| Actual bob identity | server authorizer log confirms User:bob denied DESCRIBE_CONFIGS |
+| alice after negatives + administrator readback | both exit0, original keytab hash unchanged |
+| Cleanup | owned broker143/KDC0 after TERM, no forced kill; all4 owned TCP ports independently confirmed closed |
+
+The Java/native authorization exit-code difference is retained. No successful
+exit with a per-resource authorization error is accepted. No old f6faf CLI result
+is used as proof for the combined-fix binary. Historical failed baselines below
+remain explicitly failed.
 
 ## Fixture execution
 
@@ -91,8 +137,8 @@ server buffer in the Kafka context when selecting no SASL layer; response stays
 01 00 00 00. Original strict helper and its rejection test remain intact. GSS
 authentication, exact length, known flags, INTEG, QOP and confidentiality checks
 are unchanged. Parent merged that candidate as f54b2c9 and independently fixed
-DescribeConfigs resource errors as77503ba. New combined-binary validation remains
-pending at this provisional snapshot.
+DescribeConfigs resource errors as77503ba. The new combined-binary acceptance
+above completes this initial full-route gate.
 
 Every completed attempt cleaned only its owned process groups: broker143/KDC0
 after TERM, no forced kill. Baseline evidence directories remain private700.
