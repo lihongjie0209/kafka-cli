@@ -161,11 +161,10 @@ fn main() {
             .copied()
             .expect("required fixture property missing")
     };
-    let source = if let Some(cache) = values.get("sasl.kerberos.ccache") {
-        Source::Cache((*cache).into())
-    } else {
-        Source::Keytab(get("sasl.kerberos.keytab").into())
-    };
+    let source = values.get("sasl.kerberos.ccache").map_or_else(
+        || Source::Keytab(get("sasl.kerberos.keytab").into()),
+        |cache| Source::Cache((*cache).into()),
+    );
     let request =
         AcquireRequest::new(get("sasl.kerberos.principal"), source).expect("invalid fixture input");
     let session = Arc::new(Session::new(
