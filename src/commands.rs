@@ -5233,6 +5233,7 @@ fn consumer_offset(value: Option<&str>, from_beginning: bool) -> Result<Offset> 
     reason = "mirrors Kafka DefaultMessageFormatter's independent print switches"
 )]
 struct MessageFormatterOptions {
+    kind: crate::console_formatter::Formatter,
     print_timestamp: bool,
     print_partition: bool,
     print_offset: bool,
@@ -5333,38 +5334,36 @@ fn deserialize_for_display(
 }
 
 fn message_formatter_options(args: &impl FormatterArgs) -> Result<MessageFormatterOptions> {
-    if args.formatter() != "org.apache.kafka.tools.consumer.DefaultMessageFormatter" {
-        return Err(Error::Unsupported(format!(
-            "Java formatter class {} cannot be loaded by the native client",
-            args.formatter()
-        )));
+    let kind = crate::console_formatter::Formatter::parse(args.formatter())?;
+    let mut properties = component_properties(args.formatter_config(), &[])?;
+    if !kind.is_legacy_default() {
+        formatter_cli_deserializers(&mut properties, args);
     }
-    let properties = component_properties(args.formatter_config(), args.formatter_properties())?;
+    properties.extend(component_properties(None, args.formatter_properties())?);
+    if kind.is_legacy_default() {
+        formatter_cli_deserializers(&mut properties, args);
+    }
     let value = |key: &str| properties.get(key);
-    let key_deserializer = native_deserializer(
-        value("key.deserializer")
-            .map(String::as_str)
-            .or_else(|| args.key_deserializer()),
-        "key",
-    )?
-    .configured("key", &properties)?;
-    let value_deserializer = native_deserializer(
-        value("value.deserializer")
-            .map(String::as_str)
-            .or_else(|| args.value_deserializer()),
-        "value",
-    )?
-    .configured("value", &properties)?;
+    let deserializer = |class, field| {
+        if kind.uses_default() {
+            native_deserializer(class, field)?.configured(field, &properties)
+        } else {
+            Ok(NativeDeserializer::Raw)
+        }
+    };
+    let key_deserializer = deserializer(value("key.deserializer").map(String::as_str), "key")?;
+    let value_deserializer =
+        deserializer(value("value.deserializer").map(String::as_str), "value")?;
     let headers_deserializer =
-        native_deserializer(value("headers.deserializer").map(String::as_str), "headers")?
-            .configured("headers", &properties)?;
+        deserializer(value("headers.deserializer").map(String::as_str), "headers")?;
     let flag = |key: &str, default: bool| value(key).map_or(default, |value| bool_property(value));
     Ok(MessageFormatterOptions {
+        kind,
         print_timestamp: flag("print.timestamp", false),
         print_partition: flag("print.partition", false),
         print_offset: flag("print.offset", false),
-        print_delivery: flag("print.delivery", false),
-        print_epoch: flag("print.epoch", false),
+        print_delivery: !kind.is_legacy_default() && flag("print.delivery", false),
+        print_epoch: !kind.is_legacy_default() && flag("print.epoch", false),
         print_headers: flag("print.headers", false),
         print_key: flag("print.key", args.print_key()),
         print_value: flag("print.value", true),
@@ -5386,10 +5385,33 @@ fn message_formatter_options(args: &impl FormatterArgs) -> Result<MessageFormatt
     })
 }
 
+fn formatter_cli_deserializers(
+    properties: &mut BTreeMap<String, String>,
+    args: &impl FormatterArgs,
+) {
+    for (name, class) in [
+        ("key.deserializer", args.key_deserializer()),
+        ("value.deserializer", args.value_deserializer()),
+    ] {
+        if let Some(class) = class.filter(|value| !value.is_empty()) {
+            properties.insert(name.into(), class.into());
+        }
+    }
+}
+
 fn write_formatted_message(
     message: &rdkafka::message::BorrowedMessage<'_>,
     options: &MessageFormatterOptions,
 ) -> Result<()> {
+    if !options.kind.uses_default() {
+        return write_special_formatter(
+            options.kind,
+            message.key(),
+            message.payload(),
+            message.offset(),
+            message.partition(),
+        );
+    }
     let mut fields = Vec::<Vec<u8>>::new();
     if options.print_timestamp {
         fields.push(match message.timestamp() {
@@ -5441,6 +5463,35 @@ fn write_formatted_message(
     if options.print_value {
         stdout.write_all(&options.line_separator)?;
     }
+    if options.kind.is_logging() {
+        let timestamp = match message.timestamp() {
+            rdkafka::Timestamp::NotAvailable => None,
+            rdkafka::Timestamp::CreateTime(time) => Some(("CreateTime", time)),
+            rdkafka::Timestamp::LogAppendTime(time) => Some(("LogAppendTime", time)),
+        };
+        eprintln!(
+            "INFO [LoggingMessageFormatter] {}",
+            crate::console_formatter::logging_line(
+                timestamp,
+                message.key(),
+                message.payload(),
+                options.kind.is_legacy_default()
+            )
+        );
+    }
+    Ok(())
+}
+
+fn write_special_formatter(
+    kind: crate::console_formatter::Formatter,
+    key: Option<&[u8]>,
+    value: Option<&[u8]>,
+    offset: i64,
+    partition: i32,
+) -> Result<()> {
+    if let Some(bytes) = kind.record_at(key, value, offset, partition)? {
+        io::stdout().lock().write_all(&bytes)?;
+    }
     Ok(())
 }
 
@@ -5448,6 +5499,15 @@ fn write_formatted_share_message(
     record: &krafka::consumer::ConsumerRecord,
     options: &MessageFormatterOptions,
 ) -> Result<()> {
+    if !options.kind.uses_default() {
+        return write_special_formatter(
+            options.kind,
+            record.key.as_deref(),
+            record.value.as_deref(),
+            record.offset,
+            record.partition,
+        );
+    }
     let mut fields = Vec::<Vec<u8>>::new();
     if options.print_timestamp {
         let kind = if record.timestamp_type == 1 {
@@ -5498,6 +5558,22 @@ fn write_formatted_share_message(
     }
     if options.print_value {
         stdout.write_all(&options.line_separator)?;
+    }
+    if options.kind.is_logging() {
+        let timestamp = match record.timestamp_type {
+            0 => Some(("CreateTime", record.timestamp)),
+            1 => Some(("LogAppendTime", record.timestamp)),
+            _ => None,
+        };
+        eprintln!(
+            "INFO [LoggingMessageFormatter] {}",
+            crate::console_formatter::logging_line(
+                timestamp,
+                record.key.as_deref(),
+                record.value.as_deref(),
+                options.kind.is_legacy_default()
+            )
+        );
     }
     Ok(())
 }
@@ -18233,8 +18309,136 @@ mod tests {
             panic!("expected consume command");
         };
         let options = message_formatter_options(&args).expect("formatter options");
-        assert_eq!(options.key_deserializer, NativeDeserializer::Utf8String);
-        assert_eq!(options.value_deserializer, NativeDeserializer::Utf8String);
+        assert_eq!(
+            options
+                .key_deserializer
+                .render(Some(&[0xed, 0xa0, 0x80]), b"null")
+                .unwrap(),
+            "\u{fffd}".as_bytes()
+        );
+        assert_eq!(
+            options
+                .value_deserializer
+                .render(Some(b"value"), b"null")
+                .unwrap(),
+            b"value"
+        );
+        assert_eq!(
+            options
+                .value_deserializer
+                .render(Some(&[0xed, 0xa0, 0x80]), b"null")
+                .unwrap(),
+            "\u{fffd}".as_bytes()
+        );
+    }
+
+    #[test]
+    fn formatter_files_cli_and_properties_follow_each_official_generation() {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        writeln!(
+            file,
+            "key.deserializer=org.apache.kafka.common.serialization.StringDeserializer"
+        )
+        .unwrap();
+        for (class, overridden, expected) in [
+            (
+                "org.apache.kafka.tools.consumer.DefaultMessageFormatter",
+                false,
+                NativeDeserializer::Integer,
+            ),
+            (
+                "org.apache.kafka.tools.consumer.DefaultMessageFormatter",
+                true,
+                NativeDeserializer::Utf8String,
+            ),
+            (
+                "kafka.tools.DefaultMessageFormatter",
+                true,
+                NativeDeserializer::Integer,
+            ),
+        ] {
+            let mut arguments = vec![
+                "kafka",
+                "consume",
+                "--topic",
+                "events",
+                "--formatter",
+                class,
+                "--formatter-config",
+                file.path().to_str().unwrap(),
+                "--key-deserializer",
+                "org.apache.kafka.common.serialization.IntegerDeserializer",
+            ];
+            if overridden {
+                arguments.extend([
+                    "--formatter-property",
+                    "key.deserializer=org.apache.kafka.common.serialization.StringDeserializer",
+                ]);
+            }
+            let cli = Cli::try_parse_from(arguments).unwrap();
+            let Command::Consume(args) = cli.command else {
+                panic!("consume")
+            };
+            assert_eq!(
+                message_formatter_options(&args).unwrap().key_deserializer,
+                expected,
+                "{class}/{overridden}"
+            );
+        }
+    }
+
+    #[test]
+    fn non_default_formatters_ignore_deserializer_plugins_and_legacy_flags_stay_legacy() {
+        for class in [
+            "org.apache.kafka.tools.consumer.NoOpMessageFormatter",
+            "org.apache.kafka.tools.consumer.OffsetsMessageFormatter",
+        ] {
+            let cli = Cli::try_parse_from([
+                "kafka",
+                "consume",
+                "--topic",
+                "events",
+                "--formatter",
+                class,
+                "--key-deserializer",
+                "custom.NoSuchDeserializer",
+            ])
+            .unwrap();
+            let Command::Consume(args) = cli.command else {
+                panic!("consume")
+            };
+            assert_eq!(
+                message_formatter_options(&args).unwrap().key_deserializer,
+                NativeDeserializer::Raw
+            );
+        }
+        for (class, modern) in [
+            ("kafka.tools.DefaultMessageFormatter", false),
+            (
+                "org.apache.kafka.tools.consumer.DefaultMessageFormatter",
+                true,
+            ),
+        ] {
+            let cli = Cli::try_parse_from([
+                "kafka",
+                "consume",
+                "--topic",
+                "events",
+                "--formatter",
+                class,
+                "--formatter-property",
+                "print.delivery=true",
+                "--formatter-property",
+                "print.epoch=true",
+            ])
+            .unwrap();
+            let Command::Consume(args) = cli.command else {
+                panic!("consume")
+            };
+            let options = message_formatter_options(&args).unwrap();
+            assert_eq!(options.print_delivery, modern);
+            assert_eq!(options.print_epoch, modern);
+        }
     }
 
     #[test]

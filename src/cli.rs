@@ -1206,7 +1206,7 @@ pub struct ConsumeArgs {
     pub include: Option<String>,
     #[arg(long)]
     pub group: Option<String>,
-    /// Kafka formatter class; only the built-in `DefaultMessageFormatter` is available natively.
+    /// Built-in Kafka formatter class; arbitrary JVM formatter plugins are not loaded.
     #[arg(
         long,
         default_value = "org.apache.kafka.tools.consumer.DefaultMessageFormatter"
@@ -1370,7 +1370,7 @@ pub struct ShareConsumeArgs {
     /// Exit successfully after this many milliseconds without a record.
     #[arg(long, allow_negative_numbers = true, value_parser = parse_consumer_timeout)]
     pub timeout_ms: Option<u64>,
-    /// Kafka formatter class; only the built-in `DefaultMessageFormatter` is available natively.
+    /// Built-in Kafka formatter class; arbitrary JVM formatter plugins are not loaded.
     #[arg(
         long,
         default_value = "org.apache.kafka.tools.consumer.DefaultMessageFormatter"

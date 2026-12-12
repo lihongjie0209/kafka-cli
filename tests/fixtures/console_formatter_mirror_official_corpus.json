@@ -1,0 +1,3014 @@
+{
+  "source_kind" : "official-executable-oracle",
+  "oracle" : "actual MirrorMaker record serializers and built-in formatters",
+  "cases" : [ {
+    "name" : "Checkpoint-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : false,
+    "stdout" : "Q2hlY2twb2ludHtjb25zdW1lckdyb3VwSWQ9Z3JvdXAsIHRvcGljUGFydGl0aW9uPXRvcGljLS0xLCB1cHN0cmVhbU9mZnNldD0xMSwgZG93bnN0cmVhbU9mZnNldD0yMiwgbWV0YWRhdGE9bWV0YWRhdGF9Cg=="
+  }, {
+    "name" : "Checkpoint-0-null-key",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : null,
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "NullPointerException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-null-value",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : null,
+    "error" : true,
+    "error_type" : "NullPointerException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-key-prefix-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-key-prefix-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-key-prefix-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAU=",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-key-prefix-3",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVn",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-key-prefix-4",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncg==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-key-prefix-5",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm8=",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-key-prefix-6",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-key-prefix-7",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-key-prefix-8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAA=",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-key-prefix-9",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAF",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-key-prefix-10",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-key-prefix-11",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG8=",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-key-prefix-12",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9w",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-key-prefix-13",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waQ==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-key-prefix-14",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWM=",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-key-prefix-15",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-key-prefix-16",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP//w==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-key-prefix-17",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP///8=",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-3",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-4",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-5",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-6",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-7",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-9",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-10",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-11",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACwA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-12",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACwAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-13",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACwAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-14",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACwAAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-15",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACwAAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-16",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACwAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-17",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-18",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAW",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-19",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-20",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAg=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-21",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAht",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-22",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-23",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXQ=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-24",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRh",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-25",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-26",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-value-prefix-27",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-trailing-key",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////AA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : false,
+    "stdout" : "Q2hlY2twb2ludHtjb25zdW1lckdyb3VwSWQ9Z3JvdXAsIHRvcGljUGFydGl0aW9uPXRvcGljLS0xLCB1cHN0cmVhbU9mZnNldD0xMSwgZG93bnN0cmVhbU9mZnNldD0yMiwgbWV0YWRhdGE9bWV0YWRhdGF9Cg=="
+  }, {
+    "name" : "Checkpoint-0-trailing-value",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQA=",
+    "error" : false,
+    "stdout" : "Q2hlY2twb2ludHtjb25zdW1lckdyb3VwSWQ9Z3JvdXAsIHRvcGljUGFydGl0aW9uPXRvcGljLS0xLCB1cHN0cmVhbU9mZnNldD0xMSwgZG93bnN0cmVhbU9mZnNldD0yMiwgbWV0YWRhdGE9bWV0YWRhdGF9Cg=="
+  }, {
+    "name" : "Checkpoint-0-unknown-version",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWP/////",
+    "value" : "f38AAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "UnsupportedVersionException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-0-surrogate-utf8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAXtoIB1cAAFdG9waWP/////",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAhtZXRhZGF0YQ==",
+    "error" : false,
+    "stdout" : "Q2hlY2twb2ludHtjb25zdW1lckdyb3VwSWQ977+9dXAsIHRvcGljUGFydGl0aW9uPXRvcGljLS0xLCB1cHN0cmVhbU9mZnNldD0xMSwgZG93bnN0cmVhbU9mZnNldD0yMiwgbWV0YWRhdGE9bWV0YWRhdGF9Cg=="
+  }, {
+    "name" : "Checkpoint-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : false,
+    "stdout" : "Q2hlY2twb2ludHtjb25zdW1lckdyb3VwSWQ95raI6LK78J+ZgiwgdG9waWNQYXJ0aXRpb2495Li76aGM8J+Zgi0wLCB1cHN0cmVhbU9mZnNldD0xMSwgZG93bnN0cmVhbU9mZnNldD0yMiwgbWV0YWRhdGE96KGMCm1ldGFkYXRhfQo="
+  }, {
+    "name" : "Checkpoint-1-null-key",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : null,
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "NullPointerException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-null-value",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : null,
+    "error" : true,
+    "error_type" : "NullPointerException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAo=",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-3",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArm",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-4",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtg==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-5",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtog=",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-6",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojo",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-7",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosg==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrs=",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-9",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvw",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-10",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwnw==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-11",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5k=",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-12",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mC",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-13",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-14",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAAo=",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-15",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArk",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-16",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-17",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLs=",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-18",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvp",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-19",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoQ==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-20",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYw=",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-21",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzw",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-22",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwnw==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-23",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5k=",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-24",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mC",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-25",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-26",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAA=",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-key-prefix-27",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAA",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-3",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-4",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-5",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-6",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-7",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-9",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-10",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-11",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-12",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-13",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-14",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-15",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-16",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-17",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-18",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAW",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-19",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-20",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAw=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-21",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzo",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-22",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-23",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYw=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-24",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwK",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-25",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-26",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWU=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-27",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-28",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-29",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWQ=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-30",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRh",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-value-prefix-31",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-trailing-key",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAAA=",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : false,
+    "stdout" : "Q2hlY2twb2ludHtjb25zdW1lckdyb3VwSWQ95raI6LK78J+ZgiwgdG9waWNQYXJ0aXRpb2495Li76aGM8J+Zgi0wLCB1cHN0cmVhbU9mZnNldD0xMSwgZG93bnN0cmVhbU9mZnNldD0yMiwgbWV0YWRhdGE96KGMCm1ldGFkYXRhfQo="
+  }, {
+    "name" : "Checkpoint-1-trailing-value",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGEA",
+    "error" : false,
+    "stdout" : "Q2hlY2twb2ludHtjb25zdW1lckdyb3VwSWQ95raI6LK78J+ZgiwgdG9waWNQYXJ0aXRpb2495Li76aGM8J+Zgi0wLCB1cHN0cmVhbU9mZnNldD0xMSwgZG93bnN0cmVhbU9mZnNldD0yMiwgbWV0YWRhdGE96KGMCm1ldGFkYXRhfQo="
+  }, {
+    "name" : "Checkpoint-1-unknown-version",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArmtojosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "f38AAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : true,
+    "error_type" : "UnsupportedVersionException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-1-surrogate-utf8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AArtoIDosrvwn5mCAArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAAACwAAAAAAAAAWAAzooYwKbWV0YWRhdGE=",
+    "error" : false,
+    "stdout" : "Q2hlY2twb2ludHtjb25zdW1lckdyb3VwSWQ977+96LK78J+ZgiwgdG9waWNQYXJ0aXRpb2495Li76aGM8J+Zgi0wLCB1cHN0cmVhbU9mZnNldD0xMSwgZG93bnN0cmVhbU9mZnNldD0yMiwgbWV0YWRhdGE96KGMCm1ldGFkYXRhfQo="
+  }, {
+    "name" : "Checkpoint-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : false,
+    "stdout" : "Q2hlY2twb2ludHtjb25zdW1lckdyb3VwSWQ9Z3JvdXAsIHRvcGljUGFydGl0aW9uPXRvcGljLTEsIHVwc3RyZWFtT2Zmc2V0PS05MjIzMzcyMDM2ODU0Nzc1ODA4LCBkb3duc3RyZWFtT2Zmc2V0PTkyMjMzNzIwMzY4NTQ3NzU4MDcsIG1ldGFkYXRhPW1ldGFkYXRhfQo="
+  }, {
+    "name" : "Checkpoint-2-null-key",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : null,
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "NullPointerException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-null-value",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : null,
+    "error" : true,
+    "error_type" : "NullPointerException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-key-prefix-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-key-prefix-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AA==",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-key-prefix-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAU=",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-key-prefix-3",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVn",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-key-prefix-4",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncg==",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-key-prefix-5",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm8=",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-key-prefix-6",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-key-prefix-7",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cA==",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-key-prefix-8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAA=",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-key-prefix-9",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAF",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-key-prefix-10",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdA==",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-key-prefix-11",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG8=",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-key-prefix-12",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9w",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-key-prefix-13",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waQ==",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-key-prefix-14",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWM=",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-key-prefix-15",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMA",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-key-prefix-16",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAA==",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-key-prefix-17",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAA=",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-3",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-4",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-5",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-6",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-7",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-9",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-10",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-11",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAH8=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-12",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAH//",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-13",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAH///w==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-14",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAH////8=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-15",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAH//////",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-16",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAH///////w==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-17",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAH////////8=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-18",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAH//////////",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-19",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAH//////////AA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-20",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAH//////////AAg=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-21",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAH//////////AAht",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-22",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZQ==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-23",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXQ=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-24",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRh",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-25",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-26",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGE=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-value-prefix-27",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-trailing-key",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAABAA==",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : false,
+    "stdout" : "Q2hlY2twb2ludHtjb25zdW1lckdyb3VwSWQ9Z3JvdXAsIHRvcGljUGFydGl0aW9uPXRvcGljLTEsIHVwc3RyZWFtT2Zmc2V0PS05MjIzMzcyMDM2ODU0Nzc1ODA4LCBkb3duc3RyZWFtT2Zmc2V0PTkyMjMzNzIwMzY4NTQ3NzU4MDcsIG1ldGFkYXRhPW1ldGFkYXRhfQo="
+  }, {
+    "name" : "Checkpoint-2-trailing-value",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQA=",
+    "error" : false,
+    "stdout" : "Q2hlY2twb2ludHtjb25zdW1lckdyb3VwSWQ9Z3JvdXAsIHRvcGljUGFydGl0aW9uPXRvcGljLTEsIHVwc3RyZWFtT2Zmc2V0PS05MjIzMzcyMDM2ODU0Nzc1ODA4LCBkb3duc3RyZWFtT2Zmc2V0PTkyMjMzNzIwMzY4NTQ3NzU4MDcsIG1ldGFkYXRhPW1ldGFkYXRhfQo="
+  }, {
+    "name" : "Checkpoint-2-unknown-version",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAVncm91cAAFdG9waWMAAAAB",
+    "value" : "f3+AAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : true,
+    "error_type" : "UnsupportedVersionException",
+    "stdout" : ""
+  }, {
+    "name" : "Checkpoint-2-surrogate-utf8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.CheckpointFormatter",
+    "key" : "AAXtoIB1cAAFdG9waWMAAAAB",
+    "value" : "AACAAAAAAAAAAH//////////AAhtZXRhZGF0YQ==",
+    "error" : false,
+    "stdout" : "Q2hlY2twb2ludHtjb25zdW1lckdyb3VwSWQ977+9dXAsIHRvcGljUGFydGl0aW9uPXRvcGljLTEsIHVwc3RyZWFtT2Zmc2V0PS05MjIzMzcyMDM2ODU0Nzc1ODA4LCBkb3duc3RyZWFtT2Zmc2V0PTkyMjMzNzIwMzY4NTQ3NzU4MDcsIG1ldGFkYXRhPW1ldGFkYXRhfQo="
+  }, {
+    "name" : "Heartbeat-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : false,
+    "stdout" : "SGVhcnRiZWF0e3NvdXJjZUNsdXN0ZXJBbGlhcz1zb3VyY2UsIHRhcmdldENsdXN0ZXJBbGlhcz10YXJnZXQsIHRpbWVzdGFtcD0xMX0K"
+  }, {
+    "name" : "Heartbeat-0-null-key",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : null,
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "NullPointerException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-null-value",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : null,
+    "error" : true,
+    "error_type" : "NullPointerException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-key-prefix-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-key-prefix-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AA==",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-key-prefix-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAY=",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-key-prefix-3",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZz",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-key-prefix-4",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzbw==",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-key-prefix-5",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3U=",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-key-prefix-6",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3Vy",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-key-prefix-7",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyYw==",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-key-prefix-8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2U=",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-key-prefix-9",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UA",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-key-prefix-10",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABg==",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-key-prefix-11",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnQ=",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-key-prefix-12",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRh",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-key-prefix-13",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcg==",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-key-prefix-14",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmc=",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-key-prefix-15",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdl",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-value-prefix-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-value-prefix-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-value-prefix-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-value-prefix-3",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-value-prefix-4",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-value-prefix-5",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AAAAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-value-prefix-6",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AAAAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-value-prefix-7",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-value-prefix-8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AAAAAAAAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-value-prefix-9",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AAAAAAAAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-trailing-key",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldAA=",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : false,
+    "stdout" : "SGVhcnRiZWF0e3NvdXJjZUNsdXN0ZXJBbGlhcz1zb3VyY2UsIHRhcmdldENsdXN0ZXJBbGlhcz10YXJnZXQsIHRpbWVzdGFtcD0xMX0K"
+  }, {
+    "name" : "Heartbeat-0-trailing-value",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AAAAAAAAAAAACwA=",
+    "error" : false,
+    "stdout" : "SGVhcnRiZWF0e3NvdXJjZUNsdXN0ZXJBbGlhcz1zb3VyY2UsIHRhcmdldENsdXN0ZXJBbGlhcz10YXJnZXQsIHRpbWVzdGFtcD0xMX0K"
+  }, {
+    "name" : "Heartbeat-0-unknown-version",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "f38AAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "UnsupportedVersionException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-0-surrogate-utf8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAbtoIByY2UABnRhcmdldA==",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : false,
+    "stdout" : "SGVhcnRiZWF0e3NvdXJjZUNsdXN0ZXJBbGlhcz3vv71yY2UsIHRhcmdldENsdXN0ZXJBbGlhcz10YXJnZXQsIHRpbWVzdGFtcD0xMX0K"
+  }, {
+    "name" : "Heartbeat-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAZ0YXJnZXQ=",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : false,
+    "stdout" : "SGVhcnRiZWF0e3NvdXJjZUNsdXN0ZXJBbGlhcz3kvobmupDwn5mCLCB0YXJnZXRDbHVzdGVyQWxpYXM9dGFyZ2V0LCB0aW1lc3RhbXA9MTF9Cg=="
+  }, {
+    "name" : "Heartbeat-1-null-key",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : null,
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "NullPointerException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-null-value",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAZ0YXJnZXQ=",
+    "value" : null,
+    "error" : true,
+    "error_type" : "NullPointerException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-key-prefix-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-key-prefix-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AA==",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-key-prefix-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAo=",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-key-prefix-3",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArk",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-key-prefix-4",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvg==",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-key-prefix-5",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvoY=",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-key-prefix-6",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobm",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-key-prefix-7",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmug==",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-key-prefix-8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupA=",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-key-prefix-9",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDw",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-key-prefix-10",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwnw==",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-key-prefix-11",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5k=",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-key-prefix-12",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mC",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-key-prefix-13",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAA==",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-key-prefix-14",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAY=",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-key-prefix-15",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAZ0",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-key-prefix-16",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAZ0YQ==",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-key-prefix-17",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAZ0YXI=",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-key-prefix-18",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAZ0YXJn",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-key-prefix-19",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAZ0YXJnZQ==",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-value-prefix-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAZ0YXJnZXQ=",
+    "value" : "",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-value-prefix-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAZ0YXJnZXQ=",
+    "value" : "AA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-value-prefix-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAZ0YXJnZXQ=",
+    "value" : "AAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-value-prefix-3",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAZ0YXJnZXQ=",
+    "value" : "AAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-value-prefix-4",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAZ0YXJnZXQ=",
+    "value" : "AAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-value-prefix-5",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAZ0YXJnZXQ=",
+    "value" : "AAAAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-value-prefix-6",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAZ0YXJnZXQ=",
+    "value" : "AAAAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-value-prefix-7",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAZ0YXJnZXQ=",
+    "value" : "AAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-value-prefix-8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAZ0YXJnZXQ=",
+    "value" : "AAAAAAAAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-value-prefix-9",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAZ0YXJnZXQ=",
+    "value" : "AAAAAAAAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-trailing-key",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAZ0YXJnZXQA",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : false,
+    "stdout" : "SGVhcnRiZWF0e3NvdXJjZUNsdXN0ZXJBbGlhcz3kvobmupDwn5mCLCB0YXJnZXRDbHVzdGVyQWxpYXM9dGFyZ2V0LCB0aW1lc3RhbXA9MTF9Cg=="
+  }, {
+    "name" : "Heartbeat-1-trailing-value",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAZ0YXJnZXQ=",
+    "value" : "AAAAAAAAAAAACwA=",
+    "error" : false,
+    "stdout" : "SGVhcnRiZWF0e3NvdXJjZUNsdXN0ZXJBbGlhcz3kvobmupDwn5mCLCB0YXJnZXRDbHVzdGVyQWxpYXM9dGFyZ2V0LCB0aW1lc3RhbXA9MTF9Cg=="
+  }, {
+    "name" : "Heartbeat-1-unknown-version",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArkvobmupDwn5mCAAZ0YXJnZXQ=",
+    "value" : "f38AAAAAAAAACw==",
+    "error" : true,
+    "error_type" : "UnsupportedVersionException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-1-surrogate-utf8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AArtoIDmupDwn5mCAAZ0YXJnZXQ=",
+    "value" : "AAAAAAAAAAAACw==",
+    "error" : false,
+    "stdout" : "SGVhcnRiZWF0e3NvdXJjZUNsdXN0ZXJBbGlhcz3vv73mupDwn5mCLCB0YXJnZXRDbHVzdGVyQWxpYXM9dGFyZ2V0LCB0aW1lc3RhbXA9MTF9Cg=="
+  }, {
+    "name" : "Heartbeat-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : false,
+    "stdout" : "SGVhcnRiZWF0e3NvdXJjZUNsdXN0ZXJBbGlhcz1zb3VyY2UsIHRhcmdldENsdXN0ZXJBbGlhcz10YXJnZXQsIHRpbWVzdGFtcD0tOTIyMzM3MjAzNjg1NDc3NTgwOH0K"
+  }, {
+    "name" : "Heartbeat-2-null-key",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : null,
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "NullPointerException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-null-value",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : null,
+    "error" : true,
+    "error_type" : "NullPointerException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-key-prefix-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "",
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-key-prefix-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AA==",
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-key-prefix-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAY=",
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-key-prefix-3",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZz",
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-key-prefix-4",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzbw==",
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-key-prefix-5",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3U=",
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-key-prefix-6",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3Vy",
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-key-prefix-7",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyYw==",
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-key-prefix-8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2U=",
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-key-prefix-9",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UA",
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-key-prefix-10",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABg==",
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-key-prefix-11",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnQ=",
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-key-prefix-12",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRh",
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-key-prefix-13",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcg==",
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-key-prefix-14",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmc=",
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-key-prefix-15",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdl",
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-value-prefix-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-value-prefix-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-value-prefix-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-value-prefix-3",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AACA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-value-prefix-4",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AACAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-value-prefix-5",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AACAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-value-prefix-6",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AACAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-value-prefix-7",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AACAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-value-prefix-8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AACAAAAAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-value-prefix-9",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AACAAAAAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-trailing-key",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldAA=",
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : false,
+    "stdout" : "SGVhcnRiZWF0e3NvdXJjZUNsdXN0ZXJBbGlhcz1zb3VyY2UsIHRhcmdldENsdXN0ZXJBbGlhcz10YXJnZXQsIHRpbWVzdGFtcD0tOTIyMzM3MjAzNjg1NDc3NTgwOH0K"
+  }, {
+    "name" : "Heartbeat-2-trailing-value",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "AACAAAAAAAAAAAA=",
+    "error" : false,
+    "stdout" : "SGVhcnRiZWF0e3NvdXJjZUNsdXN0ZXJBbGlhcz1zb3VyY2UsIHRhcmdldENsdXN0ZXJBbGlhcz10YXJnZXQsIHRpbWVzdGFtcD0tOTIyMzM3MjAzNjg1NDc3NTgwOH0K"
+  }, {
+    "name" : "Heartbeat-2-unknown-version",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAZzb3VyY2UABnRhcmdldA==",
+    "value" : "f3+AAAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "UnsupportedVersionException",
+    "stdout" : ""
+  }, {
+    "name" : "Heartbeat-2-surrogate-utf8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.HeartbeatFormatter",
+    "key" : "AAbtoIByY2UABnRhcmdldA==",
+    "value" : "AACAAAAAAAAAAA==",
+    "error" : false,
+    "stdout" : "SGVhcnRiZWF0e3NvdXJjZUNsdXN0ZXJBbGlhcz3vv71yY2UsIHRhcmdldENsdXN0ZXJBbGlhcz10YXJnZXQsIHRpbWVzdGFtcD0tOTIyMzM3MjAzNjg1NDc3NTgwOH0K"
+  }, {
+    "name" : "OffsetSync-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/////8=",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : false,
+    "stdout" : "T2Zmc2V0U3luY3t0b3BpY1BhcnRpdGlvbj10b3BpYy0tMSwgdXBzdHJlYW1PZmZzZXQ9MTEsIGRvd25zdHJlYW1PZmZzZXQ9MjJ9Cg=="
+  }, {
+    "name" : "OffsetSync-0-null-key",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : null,
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "NullPointerException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-null-value",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/////8=",
+    "value" : null,
+    "error" : true,
+    "error_type" : "NullPointerException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-key-prefix-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-key-prefix-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AA==",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-key-prefix-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAU=",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-key-prefix-3",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-key-prefix-4",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0bw==",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-key-prefix-5",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3A=",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-key-prefix-6",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3Bp",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-key-prefix-7",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYw==",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-key-prefix-8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/8=",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-key-prefix-9",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY///",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-key-prefix-10",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY////w==",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-value-prefix-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/////8=",
+    "value" : "",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-value-prefix-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/////8=",
+    "value" : "AA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-value-prefix-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/////8=",
+    "value" : "AAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-value-prefix-3",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/////8=",
+    "value" : "AAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-value-prefix-4",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/////8=",
+    "value" : "AAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-value-prefix-5",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/////8=",
+    "value" : "AAAAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-value-prefix-6",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/////8=",
+    "value" : "AAAAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-value-prefix-7",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/////8=",
+    "value" : "AAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-value-prefix-8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/////8=",
+    "value" : "AAAAAAAAAAs=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-value-prefix-9",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/////8=",
+    "value" : "AAAAAAAAAAsA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-value-prefix-10",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/////8=",
+    "value" : "AAAAAAAAAAsAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-value-prefix-11",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/////8=",
+    "value" : "AAAAAAAAAAsAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-value-prefix-12",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/////8=",
+    "value" : "AAAAAAAAAAsAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-value-prefix-13",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/////8=",
+    "value" : "AAAAAAAAAAsAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-value-prefix-14",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/////8=",
+    "value" : "AAAAAAAAAAsAAAAAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-value-prefix-15",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/////8=",
+    "value" : "AAAAAAAAAAsAAAAAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-0-trailing-key",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/////8A",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : false,
+    "stdout" : "T2Zmc2V0U3luY3t0b3BpY1BhcnRpdGlvbj10b3BpYy0tMSwgdXBzdHJlYW1PZmZzZXQ9MTEsIGRvd25zdHJlYW1PZmZzZXQ9MjJ9Cg=="
+  }, {
+    "name" : "OffsetSync-0-trailing-value",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpY/////8=",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFgA=",
+    "error" : false,
+    "stdout" : "T2Zmc2V0U3luY3t0b3BpY1BhcnRpdGlvbj10b3BpYy0tMSwgdXBzdHJlYW1PZmZzZXQ9MTEsIGRvd25zdHJlYW1PZmZzZXQ9MjJ9Cg=="
+  }, {
+    "name" : "OffsetSync-0-surrogate-utf8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAXtoIBpY/////8=",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : false,
+    "stdout" : "T2Zmc2V0U3luY3t0b3BpY1BhcnRpdGlvbj3vv71pYy0tMSwgdXBzdHJlYW1PZmZzZXQ9MTEsIGRvd25zdHJlYW1PZmZzZXQ9MjJ9Cg=="
+  }, {
+    "name" : "OffsetSync-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : false,
+    "stdout" : "T2Zmc2V0U3luY3t0b3BpY1BhcnRpdGlvbj3kuLvpoYzwn5mCLTAsIHVwc3RyZWFtT2Zmc2V0PTExLCBkb3duc3RyZWFtT2Zmc2V0PTIyfQo="
+  }, {
+    "name" : "OffsetSync-1-null-key",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : null,
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "NullPointerException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-null-value",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAAAA==",
+    "value" : null,
+    "error" : true,
+    "error_type" : "NullPointerException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-key-prefix-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-key-prefix-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AA==",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-key-prefix-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAo=",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-key-prefix-3",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArk",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-key-prefix-4",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuA==",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-key-prefix-5",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLs=",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-key-prefix-6",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvp",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-key-prefix-7",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoQ==",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-key-prefix-8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYw=",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-key-prefix-9",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzw",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-key-prefix-10",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwnw==",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-key-prefix-11",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5k=",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-key-prefix-12",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mC",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-key-prefix-13",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAA==",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-key-prefix-14",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAA=",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-key-prefix-15",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAA",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-value-prefix-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-value-prefix-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-value-prefix-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-value-prefix-3",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-value-prefix-4",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-value-prefix-5",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-value-prefix-6",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-value-prefix-7",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-value-prefix-8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAs=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-value-prefix-9",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAsA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-value-prefix-10",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAsAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-value-prefix-11",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAsAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-value-prefix-12",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAsAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-value-prefix-13",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAsAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-value-prefix-14",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAsAAAAAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-value-prefix-15",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAsAAAAAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-1-trailing-key",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAAAAA=",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : false,
+    "stdout" : "T2Zmc2V0U3luY3t0b3BpY1BhcnRpdGlvbj3kuLvpoYzwn5mCLTAsIHVwc3RyZWFtT2Zmc2V0PTExLCBkb3duc3RyZWFtT2Zmc2V0PTIyfQo="
+  }, {
+    "name" : "OffsetSync-1-trailing-value",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArkuLvpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFgA=",
+    "error" : false,
+    "stdout" : "T2Zmc2V0U3luY3t0b3BpY1BhcnRpdGlvbj3kuLvpoYzwn5mCLTAsIHVwc3RyZWFtT2Zmc2V0PTExLCBkb3duc3RyZWFtT2Zmc2V0PTIyfQo="
+  }, {
+    "name" : "OffsetSync-1-surrogate-utf8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AArtoIDpoYzwn5mCAAAAAA==",
+    "value" : "AAAAAAAAAAsAAAAAAAAAFg==",
+    "error" : false,
+    "stdout" : "T2Zmc2V0U3luY3t0b3BpY1BhcnRpdGlvbj3vv73poYzwn5mCLTAsIHVwc3RyZWFtT2Zmc2V0PTExLCBkb3duc3RyZWFtT2Zmc2V0PTIyfQo="
+  }, {
+    "name" : "OffsetSync-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAAE=",
+    "value" : "gAAAAAAAAAB//////////w==",
+    "error" : false,
+    "stdout" : "T2Zmc2V0U3luY3t0b3BpY1BhcnRpdGlvbj10b3BpYy0xLCB1cHN0cmVhbU9mZnNldD0tOTIyMzM3MjAzNjg1NDc3NTgwOCwgZG93bnN0cmVhbU9mZnNldD05MjIzMzcyMDM2ODU0Nzc1ODA3fQo="
+  }, {
+    "name" : "OffsetSync-2-null-key",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : null,
+    "value" : "gAAAAAAAAAB//////////w==",
+    "error" : true,
+    "error_type" : "NullPointerException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-null-value",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAAE=",
+    "value" : null,
+    "error" : true,
+    "error_type" : "NullPointerException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-key-prefix-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "",
+    "value" : "gAAAAAAAAAB//////////w==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-key-prefix-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AA==",
+    "value" : "gAAAAAAAAAB//////////w==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-key-prefix-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAU=",
+    "value" : "gAAAAAAAAAB//////////w==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-key-prefix-3",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0",
+    "value" : "gAAAAAAAAAB//////////w==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-key-prefix-4",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0bw==",
+    "value" : "gAAAAAAAAAB//////////w==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-key-prefix-5",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3A=",
+    "value" : "gAAAAAAAAAB//////////w==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-key-prefix-6",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3Bp",
+    "value" : "gAAAAAAAAAB//////////w==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-key-prefix-7",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYw==",
+    "value" : "gAAAAAAAAAB//////////w==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-key-prefix-8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwA=",
+    "value" : "gAAAAAAAAAB//////////w==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-key-prefix-9",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAA",
+    "value" : "gAAAAAAAAAB//////////w==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-key-prefix-10",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAA==",
+    "value" : "gAAAAAAAAAB//////////w==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-value-prefix-0",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAAE=",
+    "value" : "",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-value-prefix-1",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAAE=",
+    "value" : "gA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-value-prefix-2",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAAE=",
+    "value" : "gAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-value-prefix-3",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAAE=",
+    "value" : "gAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-value-prefix-4",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAAE=",
+    "value" : "gAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-value-prefix-5",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAAE=",
+    "value" : "gAAAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-value-prefix-6",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAAE=",
+    "value" : "gAAAAAAA",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-value-prefix-7",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAAE=",
+    "value" : "gAAAAAAAAA==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-value-prefix-8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAAE=",
+    "value" : "gAAAAAAAAAA=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-value-prefix-9",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAAE=",
+    "value" : "gAAAAAAAAAB/",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-value-prefix-10",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAAE=",
+    "value" : "gAAAAAAAAAB//w==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-value-prefix-11",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAAE=",
+    "value" : "gAAAAAAAAAB///8=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-value-prefix-12",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAAE=",
+    "value" : "gAAAAAAAAAB/////",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-value-prefix-13",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAAE=",
+    "value" : "gAAAAAAAAAB//////w==",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-value-prefix-14",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAAE=",
+    "value" : "gAAAAAAAAAB///////8=",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-value-prefix-15",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAAE=",
+    "value" : "gAAAAAAAAAB/////////",
+    "error" : true,
+    "error_type" : "SchemaException",
+    "stdout" : ""
+  }, {
+    "name" : "OffsetSync-2-trailing-key",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAAEA",
+    "value" : "gAAAAAAAAAB//////////w==",
+    "error" : false,
+    "stdout" : "T2Zmc2V0U3luY3t0b3BpY1BhcnRpdGlvbj10b3BpYy0xLCB1cHN0cmVhbU9mZnNldD0tOTIyMzM3MjAzNjg1NDc3NTgwOCwgZG93bnN0cmVhbU9mZnNldD05MjIzMzcyMDM2ODU0Nzc1ODA3fQo="
+  }, {
+    "name" : "OffsetSync-2-trailing-value",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAV0b3BpYwAAAAE=",
+    "value" : "gAAAAAAAAAB//////////wA=",
+    "error" : false,
+    "stdout" : "T2Zmc2V0U3luY3t0b3BpY1BhcnRpdGlvbj10b3BpYy0xLCB1cHN0cmVhbU9mZnNldD0tOTIyMzM3MjAzNjg1NDc3NTgwOCwgZG93bnN0cmVhbU9mZnNldD05MjIzMzcyMDM2ODU0Nzc1ODA3fQo="
+  }, {
+    "name" : "OffsetSync-2-surrogate-utf8",
+    "formatter" : "org.apache.kafka.connect.mirror.formatters.OffsetSyncFormatter",
+    "key" : "AAXtoIBpYwAAAAE=",
+    "value" : "gAAAAAAAAAB//////////w==",
+    "error" : false,
+    "stdout" : "T2Zmc2V0U3luY3t0b3BpY1BhcnRpdGlvbj3vv71pYy0xLCB1cHN0cmVhbU9mZnNldD0tOTIyMzM3MjAzNjg1NDc3NTgwOCwgZG93bnN0cmVhbU9mZnNldD05MjIzMzcyMDM2ODU0Nzc1ODA3fQo="
+  } ],
+  "oracle_artifacts" : {
+    "connect-mirror-client-4.4.0.jar" : "86e2d6a261f7055f829e42e397f102efa29522d7f1c18fc48bfeb035bc82afb5",
+    "connect-mirror-4.4.0.jar" : "49b4421df6de6ac5b11ad7d993daa41e3dbf5068b95a14e3b982ea9442d81218",
+    "kafka-clients-4.4.0.jar" : "9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de"
+  }
+}

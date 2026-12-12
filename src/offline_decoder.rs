@@ -30,6 +30,7 @@ fn field_name(name: &str) -> String {
 struct Reader<'a> {
     data: &'a [u8],
     position: usize,
+    java_strings: bool,
 }
 impl<'a> Reader<'a> {
     fn take(&mut self, count: usize) -> Result<&'a [u8]> {
@@ -160,6 +161,7 @@ fn fields(
                 let mut tagged = Reader {
                     data: bytes,
                     position: 0,
+                    java_strings: reader.java_strings,
                 };
                 let value = field_value(
                     &mut tagged,
@@ -262,7 +264,11 @@ fn field_value(
             };
             let bytes = reader.take(length)?;
             if kind == "string" {
-                json!(std::str::from_utf8(bytes).map_err(|_| invalid("invalid UTF-8"))?)
+                if reader.java_strings {
+                    json!(crate::console_deserializer::java_utf8(bytes))
+                } else {
+                    json!(std::str::from_utf8(bytes).map_err(|_| invalid("invalid UTF-8"))?)
+                }
             } else {
                 use base64::Engine;
                 json!(base64::engine::general_purpose::STANDARD.encode(bytes))
@@ -300,6 +306,15 @@ fn field_value(
 }
 
 fn decode_body(reader: &mut Reader<'_>, schema: &Value, version: i16) -> Result<Value> {
+    decode_body_policy(reader, schema, version, true)
+}
+
+fn decode_body_policy(
+    reader: &mut Reader<'_>,
+    schema: &Value,
+    version: i16,
+    require_end: bool,
+) -> Result<Value> {
     if !matches_version(schema["validVersions"].as_str().unwrap_or("none"), version) {
         return Err(invalid(format!(
             "unsupported {} version {version}",
@@ -311,13 +326,37 @@ fn decode_body(reader: &mut Reader<'_>, schema: &Value, version: i16) -> Result<
         version,
     );
     let value = fields(reader, schema, version, flexible, schema, 0)?;
-    if reader.position != reader.data.len() {
+    if require_end && reader.position != reader.data.len() {
         return Err(invalid("trailing bytes in coordinator/metadata record"));
     }
     Ok(json!({"type":schema["name"],"version":version,"data":value}))
 }
 
+pub fn known_coordinator_type(group: &str, kind: i16) -> Result<bool> {
+    let schemas = schemas()?[group]
+        .as_array()
+        .ok_or_else(|| invalid("unknown decoder"))?;
+    Ok(schemas.iter().any(|schema| {
+        schema["apiKey"].as_i64() == Some(i64::from(kind)) && schema["type"] == "coordinator-key"
+    }))
+}
+
 pub fn decode(group: &str, key: Option<&[u8]>, value: Option<&[u8]>) -> Result<Value> {
+    decode_policy(group, key, value, true)
+}
+
+/// Console coordinator formatters follow the generated serde's trailing-byte policy.
+/// Offline log/snapshot decoding keeps its original complete-record validation.
+pub fn decode_console(group: &str, key: Option<&[u8]>, value: Option<&[u8]>) -> Result<Value> {
+    decode_policy(group, key, value, false)
+}
+
+fn decode_policy(
+    group: &str,
+    key: Option<&[u8]>,
+    value: Option<&[u8]>,
+    require_end: bool,
+) -> Result<Value> {
     let schemas = schemas()?[group]
         .as_array()
         .ok_or_else(|| invalid("unknown decoder"))?;
@@ -328,6 +367,7 @@ pub fn decode(group: &str, key: Option<&[u8]>, value: Option<&[u8]>) -> Result<V
         let mut reader = Reader {
             data: value,
             position: 0,
+            java_strings: !require_end,
         };
         if reader.unsigned()? != 1 {
             return Err(invalid("unsupported metadata frame version"));
@@ -339,18 +379,26 @@ pub fn decode(group: &str, key: Option<&[u8]>, value: Option<&[u8]>) -> Result<V
             .iter()
             .find(|s| s["apiKey"].as_u64() == Some(u64::from(kind)))
             .ok_or_else(|| invalid(format!("unknown {group} record type {kind}")))?;
-        return decode_body(&mut reader, schema, version);
+        // RemoteLogMetadataSerde validates the complete framed message even for
+        // console output; coordinator serdes permit trailing bytes instead.
+        return decode_body_policy(
+            &mut reader,
+            schema,
+            version,
+            require_end || group == "remote",
+        );
     }
     let mut reader = Reader {
         data: key.ok_or_else(|| invalid("coordinator record requires key"))?,
         position: 0,
+        java_strings: !require_end,
     };
     let kind = reader.integer(2)?;
     let key_schema = schemas
         .iter()
         .find(|s| s["apiKey"].as_i64() == Some(kind) && s["type"] == "coordinator-key")
         .ok_or_else(|| invalid(format!("unknown {group} key version/type {kind}")))?;
-    let key = decode_body(&mut reader, key_schema, 0)?;
+    let key = decode_body_policy(&mut reader, key_schema, 0, require_end)?;
     let value = if let Some(value) = value {
         let schema = schemas
             .iter()
@@ -359,10 +407,11 @@ pub fn decode(group: &str, key: Option<&[u8]>, value: Option<&[u8]>) -> Result<V
         let mut reader = Reader {
             data: value,
             position: 0,
+            java_strings: !require_end,
         };
         let version =
             i16::try_from(reader.integer(2)?).map_err(|_| invalid("value version overflow"))?;
-        decode_body(&mut reader, schema, version)?
+        decode_body_policy(&mut reader, schema, version, require_end)?
     } else {
         Value::Null
     };
@@ -426,6 +475,7 @@ pub fn validate_control(key: Option<&[u8]>, value: Option<&[u8]>) -> Result<Valu
     let mut reader = Reader {
         data: value,
         position: 0,
+        java_strings: false,
     };
     decode_body(
         &mut reader,
@@ -453,6 +503,7 @@ mod tests {
         let mut reader = Reader {
             data: &huge,
             position: 0,
+            java_strings: false,
         };
         assert!(reader.length(false, false).is_err());
     }

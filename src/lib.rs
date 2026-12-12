@@ -6,6 +6,7 @@ pub mod config;
 pub mod connect_internal_topics;
 pub mod connect_plugin_path;
 mod console_deserializer;
+mod console_formatter;
 mod controller;
 mod controller_retry;
 pub mod dump_log;
