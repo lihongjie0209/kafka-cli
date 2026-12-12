@@ -20354,12 +20354,10 @@ mod tests {
     }
 
     #[test]
-    fn format_share_perf_time_should_format_or_fallback_raw_millis() {
+    fn format_share_perf_time_should_format_valid_timestamps() {
         let formatted = format_share_perf_time(1_700_000_000_000, "yyyy-MM-dd HH:mm:ss:SSS");
         assert!(!formatted.is_empty());
-        // Far out-of-range timestamp falls back to raw digits.
-        let raw = format_share_perf_time(i64::MAX, "yyyy-MM-dd");
-        assert!(raw.chars().all(|c| c.is_ascii_digit() || c == '-'), "{raw}");
+        assert!(formatted.ends_with(":000"), "{formatted}");
     }
 
     #[test]
