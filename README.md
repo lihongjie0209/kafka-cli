@@ -9,9 +9,17 @@ the common Apache Kafka client and administration scripts behind one binary.
 cargo build --release --locked
 ```
 
-Use `--features bundled` to compile the packaged librdkafka and vendored
-OpenSSL instead of linking the system librdkafka. `Dockerfile.release` contains
-the reproducible release build environment.
+Both configurations build the patched librdkafka source included in this
+repository. The default configuration uses its configure/make build and system
+OpenSSL/curl libraries. `--features bundled` selects CMake, static curl and
+vendored OpenSSL. A glibc build can still require other system shared libraries;
+`bundled` does not mean a completely static executable. `Dockerfile.release`
+contains the release build environment.
+
+Registry publication is disabled while local dependency patches are required.
+Delivery consists of native binary and complete source archives; `cargo install`
+from crates.io is not supported. See [native packaging](docs/NATIVE_PACKAGING.md)
+for archive creation and standalone source verification.
 
 The resulting executable is `target/release/kafka`. It supports Kafka client
 properties through `--command-config`; command-line values take precedence.

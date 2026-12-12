@@ -1,0 +1,56 @@
+{
+  "crc32c-0.6.8": {
+    "license_choice": "Apache-2.0",
+    "upstream_commit": "254a861f7cc71bfe455e86f0e1d86e3c83c33390",
+    "upstream_url": "https://github.com/zowens/crc32c/blob/254a861f7cc71bfe455e86f0e1d86e3c83c33390/README.md",
+    "reason": "Registry crate omits full license text; retain pinned upstream license grant and canonical Apache-2.0 text.",
+    "files": [
+      {
+        "source": "licenses/crc32c-0.6.8/UPSTREAM-README.md",
+        "name": "UPSTREAM-README.md",
+        "sha256": "cdacc34974a954ea9ddb5da1a2ad19bcefaead7dfa9df6fd9421671ea5d19300"
+      },
+      {
+        "source": "LICENSE",
+        "name": "LICENSE-APACHE",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      }
+    ]
+  },
+  "r-efi-5.3.0": {
+    "license_choice": "Apache-2.0",
+    "upstream_commit": "97b55bed1c2c91dcbf787674849f05337ff80b33",
+    "upstream_url": "https://github.com/r-efi/r-efi/blob/97b55bed1c2c91dcbf787674849f05337ff80b33/AUTHORS",
+    "reason": "Registry crate omits full license text; retain pinned upstream license grant and canonical Apache-2.0 text.",
+    "files": [
+      {
+        "source": "licenses/r-efi-5.3.0/AUTHORS",
+        "name": "AUTHORS",
+        "sha256": "ff92bed461f50338dd703a9ba9aee496a425957873df1d91192776e4bdf5dda7"
+      },
+      {
+        "source": "LICENSE",
+        "name": "LICENSE-APACHE",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      }
+    ]
+  },
+  "r-efi-6.0.0": {
+    "license_choice": "Apache-2.0",
+    "upstream_commit": "7e1b0322d31d625f81a5656096330934f9cd835d",
+    "upstream_url": "https://github.com/r-efi/r-efi/blob/7e1b0322d31d625f81a5656096330934f9cd835d/AUTHORS",
+    "reason": "Registry crate omits full license text; retain pinned upstream license grant and canonical Apache-2.0 text.",
+    "files": [
+      {
+        "source": "licenses/r-efi-6.0.0/AUTHORS",
+        "name": "AUTHORS",
+        "sha256": "d027e91dbc9cdbb2f1190068e498bd6b61cff022b6a032b191021ba658d96111"
+      },
+      {
+        "source": "LICENSE",
+        "name": "LICENSE-APACHE",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      }
+    ]
+  }
+}
