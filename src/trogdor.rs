@@ -20,6 +20,9 @@ pub struct Args {
     /// Apply a mutation; otherwise print a preview without contacting the server.
     #[arg(long, global = true)]
     pub execute: bool,
+    /// Inherited root verbosity, supplied by the command dispatcher.
+    #[arg(skip)]
+    pub verbose: bool,
     /// Client mode; agent/coordinator server modes require the JVM runtime.
     #[command(subcommand)]
     pub mode: Mode,
@@ -81,8 +84,6 @@ enum ClientAction {
     ShowTask {
         #[arg(long, short = 'i')]
         id: String,
-        #[arg(long, short = 'v')]
-        verbose: bool,
         #[arg(long, short = 'S')]
         show_status: bool,
     },
@@ -307,18 +308,14 @@ fn client_request(action: &ClientAction) -> Result<Request> {
     Ok(match action {
         ClientAction::Uptime => request("uptime", "GET", "/coordinator/uptime", None),
         ClientAction::Status => request("status", "GET", "/coordinator/status", None),
-        ClientAction::ShowTask {
-            id,
-            verbose,
-            show_status,
-        } => {
+        ClientAction::ShowTask { id, show_status } => {
             let mut result = request(
                 "showTask",
                 "GET",
                 format!("/coordinator/tasks/{}", encode(id)),
                 None,
             );
-            result.details = *verbose || *show_status;
+            result.details = *show_status;
             result
         }
         ClientAction::ShowTasks {
@@ -398,7 +395,7 @@ fn agent_request(action: &AgentAction) -> Result<Request> {
 
 /// Executes the remote REST client; mutations require explicit `--execute`.
 pub fn execute(args: &Args, format: OutputFormat, budget: Duration) -> Result<()> {
-    let (endpoint, request) = match &args.mode {
+    let (endpoint, mut request) = match &args.mode {
         Mode::Client(client) => (&client.endpoint, client_request(&client.action)?),
         Mode::AgentClient(client) => (&client.endpoint, agent_request(&client.action)?),
         Mode::Agent(server) | Mode::Coordinator(server) => {
@@ -406,6 +403,7 @@ pub fn execute(args: &Args, format: OutputFormat, budget: Duration) -> Result<()
             return Err(Error::Unsupported("Trogdor agent/coordinator server startup and Java TaskSpec execution require the Java runtime; use client or agent-client to administer an existing REST service".into()));
         }
     };
+    request.details |= args.verbose;
     let target = target(endpoint)?;
     if request.method != "GET" && !args.execute {
         let preview = http::Json(
