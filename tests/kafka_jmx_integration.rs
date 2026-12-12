@@ -67,3 +67,19 @@ fn real_metadata_all_attributes_and_standard_open_data() {
         .expect("run actual metadata and open-data JMX fixture");
     assert!(status.success(), "JMX all attributes fixture: {status}");
 }
+
+#[test]
+#[ignore = "requires JDK; starts owned short-lease JVM server and loopback JRMP proxy"]
+fn continuous_queries_renew_real_leases_and_close_on_sigint() {
+    let status = Command::new("python3")
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/verify_native_jmx_polling.py"
+        ))
+        .arg("--binary")
+        .arg(env!("CARGO_BIN_EXE_kafka"))
+        .status()
+        .expect("run actual short-lease JRMP and interrupt cleanup fixture");
+    assert!(status.success(), "JMX polling fixture: {status}");
+}

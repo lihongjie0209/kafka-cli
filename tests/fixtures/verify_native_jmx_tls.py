@@ -156,7 +156,10 @@ def main():
                 try:
                     proxy_url = f"service:jmx:rmi:///jndi/rmi://127.0.0.1:{front}/jmxrmi"
                     result = native("bad-ca-one-attempt", proxy_url, wrong, mode, success=False)
-                    assert result.returncode != 0 and "TLS handshake failed" in result.stderr, result.stderr
+                    assert result.returncode != 0 and (
+                        "TLS handshake failed" in result.stderr
+                        or "Native TLS handshake or certificate verification failed" in result.stderr
+                    ), result.stderr
                 finally:
                     stop.set()
                     accepting.join(2)
@@ -171,7 +174,12 @@ def main():
 
         url, _ = start("remote-tls", bad_host=True)
         result = native("bad-hostname", url, config, "remote-tls", success=False)
-        assert result.returncode != 0 and "certificate" in result.stderr.lower() and "name" in result.stderr.lower(), result.stderr
+        # The shared native backend deliberately normalizes TLS details. The
+        # independent JSSE oracle below verifies the exact hostname cause.
+        assert result.returncode != 0 and (
+            "Native TLS handshake or certificate verification failed" in result.stderr
+            or ("certificate" in result.stderr.lower() and "name" in result.stderr.lower())
+        ), result.stderr
         result = run("bad-hostname-java-oracle", [*java_args(), "query", url, "auth", "remote-tls"], success=False)
         assert result.returncode != 0 and "No subject alternative names matching IP address 127.0.0.2" in result.stderr, result.stderr
         # The independent local application channel checks real session state

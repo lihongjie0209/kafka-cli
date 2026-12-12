@@ -35,6 +35,8 @@ public class NativeJmxFixture {
         java.util.List<String> getNames();
         Thread.State getState();
         Class<?> getKind();
+        long getTick();
+        long getSlow();
     }
     public static class Sample implements SampleMBean {
         private final long value;
@@ -60,6 +62,13 @@ public class NativeJmxFixture {
         public java.util.List<String> getNames() { return java.util.Arrays.asList("alpha", "beta"); }
         public Thread.State getState() { return Thread.State.RUNNABLE; }
         public Class<?> getKind() { return String.class; }
+        private final java.util.concurrent.atomic.AtomicLong ticks = new java.util.concurrent.atomic.AtomicLong();
+        public long getTick() { return ticks.incrementAndGet(); }
+        public long getSlow() {
+            try { Thread.sleep(2200); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            System.gc();
+            return ticks.incrementAndGet();
+        }
     }
     public static void main(String[] args) throws Exception {
         var flags = Arrays.asList(args);
@@ -94,7 +103,8 @@ public class NativeJmxFixture {
             }
             return;
         }
-        System.setProperty("java.rmi.server.hostname", flags.contains("bad-host") ? "127.0.0.2" : "127.0.0.1");
+        boolean proxy = flags.contains("proxy");
+        System.setProperty("java.rmi.server.hostname", flags.contains("bad-host") || proxy ? "127.0.0.2" : "127.0.0.1");
         int port = Integer.parseInt(args[1]);
         var clientFactory = new SslRMIClientSocketFactory();
         var serverFactory = new SslRMIServerSocketFactory(null, null, flags.contains("mtls"));
@@ -104,7 +114,8 @@ public class NativeJmxFixture {
         server.registerMBean(new Sample(), new ObjectName("fixture:type=Sample"));
         server.registerMBean(new Sample(), new ObjectName("fixture:type=Sample,name=second"));
         server.registerMBean(new Sample(-7), new ObjectName("fixture:type=Other"));
-        var url = new JMXServiceURL("service:jmx:rmi:///jndi/rmi://127.0.0.1:" + port + "/jmxrmi");
+        var url = new JMXServiceURL("service:jmx:rmi://" + (proxy ? "127.0.0.2:" + System.getProperty("fixture.remotePort") : "")
+            + "/jndi/rmi://127.0.0.1:" + port + "/jmxrmi");
         var environment = new HashMap<String, Object>();
         if (auth) {
             environment.put(javax.management.remote.JMXConnectorServer.AUTHENTICATOR,
@@ -118,6 +129,11 @@ public class NativeJmxFixture {
         if (tls) {
             environment.put(javax.management.remote.rmi.RMIConnectorServer.RMI_CLIENT_SOCKET_FACTORY_ATTRIBUTE, clientFactory);
             environment.put(javax.management.remote.rmi.RMIConnectorServer.RMI_SERVER_SOCKET_FACTORY_ATTRIBUTE, serverFactory);
+        }
+        if (proxy) {
+            environment.put(javax.management.remote.rmi.RMIConnectorServer.RMI_SERVER_SOCKET_FACTORY_ATTRIBUTE,
+                (java.rmi.server.RMIServerSocketFactory) bindPort -> new java.net.ServerSocket(bindPort, 50,
+                    java.net.InetAddress.getByName("127.0.0.1")));
         }
         if (registryTls) environment.put("com.sun.jndi.rmi.factory.socket", clientFactory);
         var connector = JMXConnectorServerFactory.newJMXConnectorServer(url, environment, server);

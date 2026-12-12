@@ -172,6 +172,30 @@ Allattrs and continuous/DGC remain the next implementation steps; discovery
 does not constitute completion of the full JMX queue.
 # Metadata-driven all attributes and standard open data
 
+## Continuous queries and distributed reference lifetime
+
+`verify_native_jmx_polling.py` owns a Java server with a one-second DGC grant,
+a loopback forwarding proxy, and native polling processes. It checks changing
+real getter values with a 1.5-second polling interval, plus a 2.2-second getter
+that triggers GC. Proxy evidence requires repeated real dirty operations,
+four clean operations for the two sessions' server/connection references, and
+DGCAck. SIGINT must return zero and leave no session. The proxy and server are
+stopped only within this fixture's resource scope.
+
+The first direct async-entry harness run passed at
+`/tmp/kafka-native-jmx-polling-5sp3bqax` (cleanup exit zero, no force). This
+demonstrates the module entry, and is not a claim that the historical sync CLI
+dispatch handles signals. The committed integration wrapper requires the CLI
+dispatch to await `execute_with_signals`; final CLI evidence is recorded
+separately after that parent wiring. Ten selected JMX unit tests passed;
+Rust 1.88 library check and bundled strict library Clippy passed.
+
+With shared N15 native TLS policy, the existing five TLS groups passed at
+`/tmp/kafka-native-jmx-tls-u9j8mknf`. The fixture accepts the shared backend's
+normalized verification error while retaining the exact Java hostname oracle,
+bad-CA single-TCP/no-downgrade assertion and zero-session checks. This RSA
+fixture is not Ed448/DSA algorithm evidence.
+
 The native all-attributes path calls real `getMBeanInfo`, then standard batched
 `getAttributes`. It preserves batch omission of unavailable/throwing getters.
 Serialized standard maps, lists, sets, `CompositeDataSupport`,
