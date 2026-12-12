@@ -4,7 +4,10 @@ use std::{
     io::{Read, Write},
     net::{TcpStream, ToSocketAddrs},
     path::Path,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -75,14 +78,19 @@ fn tls_config(path: Option<&Path>) -> Result<krafka::auth::TlsConfig> {
 pub fn build(path: Option<&Path>) -> Result<Transport> {
     let config = tls_config(path)?;
     let runtime = Arc::new(
-        tokio::runtime::Builder::new_current_thread()
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
             .enable_all()
             .build()?,
     );
     let connector = runtime.block_on(krafka::auth::tls::build_transport_connector(&config))?;
     let sni = config.sni_hostname().map(str::to_owned);
+    let verification_failed = AtomicBool::new(false);
     Ok(Transport {
         connector: Arc::new(move |host, port, timeout, tls| {
+            if verification_failed.load(Ordering::Acquire) {
+                return Err(Error::Usage("JMX transport stopped after TLS authentication failure; no reconnect attempted".into()));
+            }
             let socket = tcp(host, port, timeout)?;
             if !tls {
                 return Ok(Box::new(socket) as Box<dyn Io>);
@@ -109,7 +117,16 @@ pub fn build(path: Option<&Path>) -> Result<Transport> {
                 })
                 .map_err(|_| {
                     std::io::Error::new(std::io::ErrorKind::TimedOut, "JMX TLS handshake timeout")
-                })??;
+                })?;
+            let stream = match stream {
+                Ok(stream) => stream,
+                Err(error) => {
+                    if matches!(error, krafka::KrafkaError::Auth { .. }) {
+                        verification_failed.store(true, Ordering::Release);
+                    }
+                    return Err(error.into());
+                }
+            };
             Ok(Box::new(BlockingTls {
                 stream,
                 runtime: runtime.clone(),

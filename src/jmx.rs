@@ -9,6 +9,8 @@ use crate::{
     output::{self, OutputFormat},
 };
 
+#[path = "jmx_dgc.rs"]
+mod dgc;
 #[path = "jmx_queries.rs"]
 mod queries;
 #[path = "jmx_serial.rs"]
@@ -31,7 +33,7 @@ pub struct Args {
     /// Comma-separated attributes; absent means all attributes from real metadata.
     #[arg(long)]
     pub attributes: Option<String>,
-    /// Run once; polling/lease renewal is not yet supported by the native transport.
+    /// Run once instead of polling with live remote-reference leases.
     #[arg(long, num_args = 0..=1, default_missing_value = "true", default_value = "false")]
     pub one_time: bool,
     /// -1 selects a single sample, matching the original tool.
@@ -125,6 +127,18 @@ fn invoke(
     timeout: Duration,
     void: bool,
 ) -> Result<std::rc::Rc<serial::Value>> {
+    invoke_reply(transport, remote, operation, hash, arguments, timeout, void).map(|reply| reply.0)
+}
+
+fn invoke_reply(
+    transport: &transport::Transport,
+    remote: &Remote,
+    operation: i32,
+    hash: i64,
+    arguments: &[u8],
+    timeout: Duration,
+    void: bool,
+) -> Result<(std::rc::Rc<serial::Value>, [u8; 14])> {
     let mut socket = transport.connect(&remote.host, remote.port, timeout, remote.tls)?;
     // JRMP v2 SingleOpProtocol; each request owns and closes its socket.
     let mut request = b"JRMI\0\x02\x4c\x50\xac\xed\0\x05\x77\x22".to_vec();
@@ -148,8 +162,11 @@ fn invoke(
     if bytes[0] != 1 && bytes[0] != 2 {
         return Err(serial::invalid("JRMP return status"));
     }
+    let ack = bytes[1..]
+        .try_into()
+        .map_err(|_| serial::invalid("JRMP return UID"))?;
     if void && bytes[0] == 1 {
-        return Ok(std::rc::Rc::new(serial::Value::Null));
+        return Ok((std::rc::Rc::new(serial::Value::Null), ack));
     }
     let value = input.value(0)?;
     if bytes[0] == 2 {
@@ -161,7 +178,20 @@ fn invoke(
         }
         return Err(Error::Usage(format!("JMX remote call failed: {class}")));
     }
-    Ok(value)
+    Ok((value, ack))
+}
+
+fn acknowledge(
+    transport: &transport::Transport,
+    remote: &Remote,
+    uid: &[u8; 14],
+    timeout: Duration,
+) -> Result<()> {
+    let mut socket = transport.connect(&remote.host, remote.port, timeout, remote.tls)?;
+    socket.write_all(b"JRMI\0\x02\x4c\x54")?;
+    socket.write_all(uid)?;
+    socket.flush()?;
+    Ok(())
 }
 
 fn remote(value: &serial::Value) -> Result<Remote> {
@@ -273,8 +303,10 @@ struct Selection {
 }
 
 fn selection(args: &Args) -> Result<Selection> {
-    if !args.one_time && args.reporting_interval != -1 {
-        return Err(Error::Unsupported("native JRMP currently requires --one-time or --reporting-interval -1; continuous polling needs DGC lease renewal".into()));
+    if args.reporting_interval < -1 {
+        return Err(Error::Usage(
+            "reporting interval must be -1 or nonnegative".into(),
+        ));
     }
     let attributes = args.attributes.as_deref().map(|value| {
         value
@@ -307,11 +339,37 @@ fn selection(args: &Args) -> Result<Selection> {
 pub fn execute(args: &Args, format: OutputFormat) -> Result<()> {
     // TLS owns a runtime on this bounded worker thread; CLI execution may already
     // be inside Tokio, so nesting block_on on the caller would panic.
-    std::thread::scope(|scope| scope.spawn(|| execute_inner(args, format)).join())
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    std::thread::scope(|scope| scope.spawn(|| execute_inner(args, format, &stop)).join())
         .map_err(|_| std::io::Error::other("native JMX worker panicked"))?
 }
 
-fn execute_inner(args: &Args, format: OutputFormat) -> Result<()> {
+/// CLI companion that stops polling and closes the remote session on SIGINT.
+pub async fn execute_with_signals(args: &Args, format: OutputFormat) -> Result<()> {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    let stop = Arc::new(AtomicBool::new(false));
+    let worker_stop = stop.clone();
+    let args = args.clone();
+    let mut worker =
+        tokio::task::spawn_blocking(move || execute_inner(&args, format, &worker_stop));
+    tokio::select! {
+        result = &mut worker => result.map_err(|error| std::io::Error::other(error.to_string()))?,
+        signal = tokio::signal::ctrl_c() => {
+            stop.store(true, Ordering::Release);
+            signal?;
+            worker.await.map_err(|error| std::io::Error::other(error.to_string()))?
+        }
+    }
+}
+
+fn execute_inner(
+    args: &Args,
+    format: OutputFormat,
+    stop: &std::sync::atomic::AtomicBool,
+) -> Result<()> {
     let queries = selection(args)?;
     let timeout = Duration::from_millis(args.request_timeout_ms);
     let transport = transport::build(args.jmx_config.as_deref())?;
@@ -320,34 +378,44 @@ fn execute_inner(args: &Args, format: OutputFormat) -> Result<()> {
     registry.tls = args.jmx_ssl_enable;
     let mut lookup = Vec::new();
     serial::string(&mut lookup, &binding)?;
-    let server = remote(
-        invoke(
-            &transport,
-            &registry,
-            2,
-            4_905_912_898_345_647_071,
-            &lookup,
-            timeout,
-            false,
-        )?
-        .as_ref(),
+    let (server_reply, server_ack) = invoke_reply(
+        &transport,
+        &registry,
+        2,
+        4_905_912_898_345_647_071,
+        &lookup,
+        timeout,
+        false,
     )?;
-    let connection = remote(
-        invoke(
-            &transport,
-            &server,
-            -1,
-            -1_089_742_558_549_201_240,
-            &auth,
-            timeout,
-            false,
-        )?
-        .as_ref(),
+    let server = remote(server_reply.as_ref())?;
+    let mut server_lease = dgc::Lease::register(&transport, &server, timeout)?;
+    acknowledge(&transport, &registry, &server_ack, timeout)?;
+    let (connection_reply, connection_ack) = invoke_reply(
+        &transport,
+        &server,
+        -1,
+        -1_089_742_558_549_201_240,
+        &auth,
+        timeout,
+        false,
     )?;
-    let (rows, mut errors, tls_failed) = read_selection(&transport, &connection, &queries, timeout);
+    let connection = remote(connection_reply.as_ref())?;
+    let mut connection_lease =
+        establish_lease(&transport, &server, &connection, &connection_ack, timeout)?;
+    let (rows, mut errors, tls_failed) = sample_loop(
+        args,
+        format,
+        &transport,
+        &connection,
+        &queries,
+        timeout,
+        stop,
+        &server_lease,
+        &connection_lease,
+    );
     let close = if tls_failed {
         Err(Error::Usage(
-            "session close unverified after TLS verification failure; no reconnect attempted"
+            "session close unverified after transport verification or DGC failure; no reconnect attempted"
                 .into(),
         ))
     } else {
@@ -366,10 +434,65 @@ fn execute_inner(args: &Args, format: OutputFormat) -> Result<()> {
     if let Err(error) = close {
         errors.push(format!("JMX session close failed: {error}"));
     }
-    output::write_value_with_errors(format, "jmx", &rows, &errors, |rows| {
+    for lease in [&mut connection_lease, &mut server_lease] {
+        if let Err(error) = lease.stop(!tls_failed) {
+            errors.push(format!("JMX DGC cleanup failed: {error}"));
+        }
+    }
+    write_sample(format, &rows, &errors)?;
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::Partial {
+            failed: errors.len(),
+            total,
+        })
+    }
+}
+
+fn establish_lease(
+    transport: &transport::Transport,
+    server: &Remote,
+    connection: &Remote,
+    ack: &[u8; 14],
+    timeout: Duration,
+) -> Result<dgc::Lease> {
+    let lease = dgc::Lease::register(transport, connection, timeout);
+    let result = lease.and_then(|mut lease| {
+        if let Err(error) = acknowledge(transport, server, ack, timeout) {
+            let _ = lease.stop(false);
+            return Err(error);
+        }
+        Ok(lease)
+    });
+    if let Err(error) = &result {
+        // newClient already created a real session. On a non-verification
+        // bootstrap failure attempt close; TLS authentication failures never
+        // trigger another connection or a plaintext downgrade.
+        if !matches!(error, Error::Krafka(krafka::KrafkaError::Auth { .. }))
+            && let Err(close) = invoke(
+                transport,
+                connection,
+                -1,
+                -4_742_752_445_160_157_748,
+                &[],
+                timeout,
+                true,
+            )
+        {
+            return Err(Error::Usage(format!(
+                "{error}; session close failed: {close}"
+            )));
+        }
+    }
+    result
+}
+
+fn write_sample(format: OutputFormat, rows: &[Row], errors: &[String]) -> Result<()> {
+    output::write_value_with_errors(format, "jmx", &rows, errors, |rows| {
         let mut table = comfy_table::Table::new();
         table.set_header(["Object name", "Attribute", "Value", "Error"]);
-        for row in rows {
+        for row in *rows {
             table.add_row([
                 row.object_name.clone(),
                 row.attribute.clone(),
@@ -378,14 +501,46 @@ fn execute_inner(args: &Args, format: OutputFormat) -> Result<()> {
             ]);
         }
         table.to_string()
-    })?;
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(Error::Partial {
-            failed: errors.len(),
-            total,
-        })
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sample_loop(
+    args: &Args,
+    format: OutputFormat,
+    transport: &transport::Transport,
+    connection: &Remote,
+    queries: &Selection,
+    timeout: Duration,
+    stop: &std::sync::atomic::AtomicBool,
+    server_lease: &dgc::Lease,
+    connection_lease: &dgc::Lease,
+) -> (Vec<Row>, Vec<String>, bool) {
+    let once = args.one_time || args.reporting_interval == -1;
+    loop {
+        if let Err(error) = server_lease.check().and_then(|()| connection_lease.check()) {
+            return (Vec::new(), vec![error.to_string()], true);
+        }
+        let sample = read_selection(transport, connection, queries, timeout);
+        if once || !sample.1.is_empty() || stop.load(std::sync::atomic::Ordering::Acquire) {
+            return sample;
+        }
+        if let Err(error) = write_sample(format, &sample.0, &sample.1) {
+            return (Vec::new(), vec![error.to_string()], false);
+        }
+        let started = std::time::Instant::now();
+        let interval =
+            Duration::from_millis(u64::try_from(args.reporting_interval).unwrap_or_default());
+        while started.elapsed() < interval {
+            if stop.load(std::sync::atomic::Ordering::Acquire) {
+                return (Vec::new(), Vec::new(), false);
+            }
+            std::thread::sleep(
+                interval
+                    .saturating_sub(started.elapsed())
+                    .min(Duration::from_millis(50)),
+            );
+        }
     }
 }
 
