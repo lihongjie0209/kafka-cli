@@ -1,6 +1,6 @@
 //! Native Trogdor REST clients. Java task execution remains on the remote server.
 
-use std::{io::Read, time::Duration};
+use std::{fmt::Write as _, io::Read, time::Duration};
 
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
@@ -211,7 +211,7 @@ fn target(endpoint: &Endpoint) -> Result<&str> {
     let (host, port) = target
         .rsplit_once(':')
         .ok_or_else(|| Error::Usage("target requires host:port".into()))?;
-    if host.is_empty() || port.parse::<u16>().ok().filter(|port| *port > 0).is_none() {
+    if host.is_empty() || port.parse::<u16>().ok().is_none_or(|port| port == 0) {
         return Err(Error::Usage("invalid target host or port".into()));
     }
     if host.contains(':')
@@ -295,11 +295,10 @@ fn spec(argument: &str) -> Result<http::Json> {
 
 fn task_body(id: &str, input: &str, worker: Option<i64>) -> Result<Value> {
     let mut spec = spec(input)?;
-    let mut body = if let Some(worker_id) = worker {
-        json!({"workerId":worker_id,"taskId":id})
-    } else {
-        json!({"id":id})
-    };
+    let mut body = worker.map_or_else(
+        || json!({"id":id}),
+        |worker_id| json!({"workerId":worker_id,"taskId":id}),
+    );
     body["spec"] = std::mem::take(&mut spec.0);
     Ok(body)
 }
@@ -327,10 +326,10 @@ fn client_request(action: &ClientAction) -> Result<Request> {
                 "/coordinator/tasks?firstStartMs=0&lastStartMs=0&firstEndMs=0&lastEndMs=0",
             );
             for id in id {
-                path.push_str(&format!("&taskId={}", encode(id)));
+                let _ = write!(path, "&taskId={}", encode(id));
             }
             if let Some(state) = state {
-                path.push_str(&format!("&state={}", encode(state)));
+                let _ = write!(path, "&state={}", encode(state));
             }
             let mut result = request("showTasks", "GET", path, None);
             result.pattern = id_pattern.as_deref().map(JavaPattern::new).transpose()?;
