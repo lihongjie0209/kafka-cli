@@ -13,6 +13,10 @@ acknowledgements. Quality jobs use the locally validated Rust1.96 toolchain on
 Ubuntu24.04; release and extracted-source builds retain Rust1.88. Heavy replica
 oracle tests run sequentially without removing fault assertions.
 
+Pre-publication ordinary tests: 490 passed, 0 failed, 47 ignored (407 library
+tests); strict Clippy and formatting passed. Ignored environment-dependent
+tests are not counted as passed by this ordinary test command.
+
 Runtime requires no Java or Python. Java/Python and broker plugins are used only
 by development fixtures. Arbitrary JVM plugins/sensors and version/endpoint
 limitations remain documented in `KAFKA_COMPATIBILITY_REPORT.zh-CN.md`.

@@ -1,5 +1,12 @@
 # kafka-cli 与 Apache Kafka 原版工具功能对比报告
 
+## v0.2.0 发行基线补充
+
+本轮发布修复增加console consumer的有限超时连接确认/同预算重连，以及Share pending ack期间的
+持久SIGINT监听。发布前普通回归490 passed/0 failed/47 ignored（407 lib），严格Clippy/fmt通过；
+default/bundled真实socket、健康空topic与zero边界均有独立验证。旧`39c281f` native debug归档
+是历史审计，不是v0.2.0优化产物；正式三平台包与源码以该tag的Release工作流验证和校验和为准。
+
 ## 当前能力修订（2026-12-12）
 
 产品代码基准为 `a57cc57`，专项资产截至 `cb4877b`，包括原生 API75 分页 `8826325`
