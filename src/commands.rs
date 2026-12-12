@@ -11288,9 +11288,11 @@ fn decode_quorum_response(mut buffer: impl Buf, version: i16) -> Result<QuorumDe
         None
     };
     if top_error != 0 {
-        return Err(Error::Config(top_message.unwrap_or_else(|| {
-            format!("DescribeQuorum failed with error code {top_error}")
-        })));
+        return Err(Error::Krafka(krafka::KrafkaError::broker(
+            krafka::error::ErrorCode::from_i16(top_error),
+            top_message
+                .unwrap_or_else(|| format!("DescribeQuorum failed with error code {top_error}")),
+        )));
     }
     let topic_count = decode_compact_len(&mut buffer)?;
     let mut description = None;
@@ -11309,11 +11311,14 @@ fn decode_quorum_response(mut buffer: impl Buf, version: i16) -> Result<QuorumDe
                 None
             };
             if error_code != 0 {
-                return Err(Error::Config(error_message.unwrap_or_else(|| {
-                    format!(
-                        "DescribeQuorum failed for {topic}-{partition}: error code {error_code}"
-                    )
-                })));
+                return Err(Error::Krafka(krafka::KrafkaError::broker(
+                    krafka::error::ErrorCode::from_i16(error_code),
+                    error_message.unwrap_or_else(|| {
+                        format!(
+                            "DescribeQuorum failed for {topic}-{partition}: error code {error_code}"
+                        )
+                    }),
+                )));
             }
             if buffer.remaining() < 16 {
                 return Err(Error::Config("truncated quorum partition state".into()));
@@ -11374,14 +11379,21 @@ fn decode_quorum_response(mut buffer: impl Buf, version: i16) -> Result<QuorumDe
 #[path = "controller_commands.rs"]
 mod controller_commands;
 
+pub(crate) fn quorum_controller_moved(bytes: bytes::Bytes, version: i16) -> Result<bool> {
+    match decode_quorum_response(bytes, version) {
+        Ok(_) => Ok(false),
+        Err(Error::Krafka(krafka::KrafkaError::Broker { code, .. }))
+            if matches!(code.to_i16(), 5 | 6 | 41 | 74 | 75) =>
+        {
+            Ok(true)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 async fn describe_metadata_quorum(
     client: &crate::controller::Session,
 ) -> Result<QuorumDescription> {
-    let connection = client.get_controller_connection().await?;
-    let version = connection
-        .negotiate_api_version(ApiKey::DescribeQuorum, 2, 0)
-        .await
-        .ok_or_else(|| Error::Unsupported("controller does not support DescribeQuorum".into()))?;
     let request = krafka::protocol::DescribeQuorumRequest {
         topics: vec![krafka::protocol::DescribeQuorumTopicRequest {
             topic_name: "__cluster_metadata".into(),
@@ -11390,12 +11402,11 @@ async fn describe_metadata_quorum(
             }],
         }],
     };
-    let bytes = connection
-        .send_request(ApiKey::DescribeQuorum, version, |buffer| {
+    let (version, bytes) = client
+        .request(ApiKey::DescribeQuorum, 2, 0, |buffer, _| {
             request.encode_v0(buffer)
         })
         .await?;
-    drop(connection);
     decode_quorum_response(bytes, version)
 }
 
@@ -11530,27 +11541,17 @@ fn controller_from_properties(path: &Path) -> Result<(i32, [u8; 16], Vec<Control
 async fn alter_raft_voter(
     client: &crate::controller::Session,
     api_key: i16,
-    timeout: Duration,
-    encode: impl FnOnce(&mut BytesMut, i16),
+    _timeout: Duration,
+    encode: impl Fn(&mut BytesMut, i16) + Send + Sync,
 ) -> Result<()> {
-    let connection = client.get_controller_connection().await?;
     let key = ApiKey::Unknown(api_key);
     let maximum = i16::from(api_key == 80);
-    let version = connection
-        .negotiate_api_version(key, maximum, 0)
-        .await
-        .ok_or_else(|| Error::Unsupported(format!("controller does not support API {api_key}")))?;
-    let mut bytes = connection
-        .send_request_with_timeout(key, version, timeout, |buffer| {
-            // krafka treats unknown API keys as non-flexible. Raft voter APIs
-            // are flexible at every version, including their request header.
-            buffer.put_u8(0);
+    let (_, mut bytes) = client
+        .request(key, maximum, 0, |buffer, version| {
             encode(buffer, version);
             Ok(())
         })
         .await?;
-    drop(connection);
-    skip_tagged_fields(&mut bytes)?; // flexible response header
     if bytes.remaining() < 6 {
         return Err(Error::Config("truncated raft voter response".into()));
     }

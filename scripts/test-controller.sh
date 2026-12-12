@@ -64,6 +64,18 @@ wait_members '[1,2,3,4]'
 quorum remove-controller --controller-id 4 --controller-directory-id "$directory_id"
 wait_members '[1,2,3]'
 # This listener would close Metadata requests. Assert our run never sent one.
+leader=$(quorum describe --replication | jq -r '.data[] | select(.status == "Leader") | .node_id')
+"${compose[@]}" pause "controller$leader"
+# A single CLI process must survive an in-flight old-leader timeout and
+# rediscover the replacement. No shell retry around this mutation.
+timeout 20 "$binary" --timeout-ms 15000 --output json configs --bootstrap-controller 127.0.0.1:19193,127.0.0.1:19293,127.0.0.1:19393 alter --entity-type brokers --entity-default --add-config background.threads=13 --execute
+new_leader=$(quorum describe --replication | jq -r '.data[] | select(.status == "Leader") | .node_id')
+[[ "$new_leader" != "$leader" ]]
+"${compose[@]}" unpause "controller$leader"
+cli configs --bootstrap-controller 127.0.0.1:19393 describe --entity-type brokers --entity-default > "$fixture_dir/failover-state.json"
+jq -e 'any(.data[]; .name == "background.threads" and .value == "13")' "$fixture_dir/failover-state.json"
+jq '.data[] | select(.name == "background.threads")' "$fixture_dir/failover-state.json"
+echo "Controller leader failover $leader -> $new_leader passed in one CLI mutation."
 "${compose[@]}" logs --no-color > "$fixture_dir/controllers.log"
 if rg -q 'disabled api with key 3 \(Metadata\)' "$fixture_dir/controllers.log"; then
     echo 'Unexpected broker Metadata request on a controller listener' >&2
@@ -121,6 +133,36 @@ for mechanism in SCRAM-SHA-256 SCRAM-SHA-512; do
         [[ "$migrated" == true ]]
         cli reassign --bootstrap-controller 127.0.0.1:19193 list | jq -e '.data == []'
         echo 'Controller-routed reassignment moved a real partition from broker5 to broker6.'
+        cli --bootstrap-server 127.0.0.1:19592 --command-config "$fixture_dir/auth.properties" topics create --topic controller-cancel --replica-assignment '5'
+        "${compose[@]}" stop broker6
+        printf '%s\n' '{"version":1,"partitions":[{"topic":"controller-cancel","partition":0,"replicas":[6]}]}' > "$fixture_dir/cancel.json"
+        cli reassign --bootstrap-controller 127.0.0.1:19393 execute --reassignment-json-file "$fixture_dir/cancel.json" --execute
+        cli reassign --bootstrap-controller 127.0.0.1:19293 list | jq -e 'any(.data[]; .topic == "controller-cancel" and (.adding_replicas | index(6)) != null)'
+        cli reassign --bootstrap-controller 127.0.0.1:19193 cancel --reassignment-json-file "$fixture_dir/cancel.json" --preserve-throttles --execute
+        cli reassign --bootstrap-controller 127.0.0.1:19293 list | jq -e '.data == []'
+        cancelled=false
+        for ((attempt=0; attempt<60; attempt++)); do
+            if cli --bootstrap-server 127.0.0.1:19592 --command-config "$fixture_dir/auth.properties" topics describe --topic controller-cancel > "$fixture_dir/cancel-state.json" && jq -e '.data | length == 1 and all(.[]; .replicas == [5] and .isr == [5])' "$fixture_dir/cancel-state.json" >/dev/null; then cancelled=true; break; fi
+            sleep 1
+        done
+        [[ "$cancelled" == true ]]
+        jq '.data[] | {topic, partition, replicas, isr}' "$fixture_dir/cancel-state.json"
+        echo 'Controller cancellation reverted an active reassignment to broker5.'
+        fenced=false
+        for ((attempt=0; attempt<60; attempt++)); do
+            if cli --bootstrap-server 127.0.0.1:19592 --command-config "$fixture_dir/auth.properties" cluster list-endpoints --include-fenced-brokers > "$fixture_dir/brokers-before.json" && jq -e 'any(.data[]; .id == 6 and .fenced)' "$fixture_dir/brokers-before.json" >/dev/null; then fenced=true; break; fi
+            sleep 1
+        done
+        [[ "$fenced" == true ]]
+        cli cluster --bootstrap-controller 127.0.0.1:19393 unregister --id 6 --execute
+        unregistered=false
+        for ((attempt=0; attempt<60; attempt++)); do
+            if cli --bootstrap-server 127.0.0.1:19592 --command-config "$fixture_dir/auth.properties" cluster list-endpoints --include-fenced-brokers > "$fixture_dir/brokers-after.json" && jq -e 'any(.data[]; .id == 5) and all(.data[]; .id != 6)' "$fixture_dir/brokers-after.json" >/dev/null; then unregistered=true; break; fi
+            sleep 1
+        done
+        [[ "$unregistered" == true ]]
+        jq '[.data[] | {id, fenced}]' "$fixture_dir/brokers-before.json" "$fixture_dir/brokers-after.json"
+        echo 'Controller unregister removed fenced broker6 from the actual registered broker set.'
     fi
     scram --delete-config "$mechanism" --execute
     deleted=false

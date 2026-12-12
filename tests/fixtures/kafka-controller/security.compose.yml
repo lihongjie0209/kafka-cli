@@ -1,0 +1,9 @@
+x-secure: &secure
+  volumes: ["${CONTROLLER_TLS_DIR:?set CONTROLLER_TLS_DIR}:/security:ro"]
+  environment:
+    CONTROLLER_SECURITY: ${CONTROLLER_SECURITY:?set CONTROLLER_SECURITY}
+services:
+  controller1: *secure
+  controller2: *secure
+  controller3: *secure
+  controller4: *secure

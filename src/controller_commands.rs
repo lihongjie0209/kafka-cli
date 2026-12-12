@@ -36,24 +36,30 @@ async fn features(session: &Session, format: OutputFormat, action: &FeatureActio
         if node_id.is_some_and(|id| id < 0) {
             return Err(Error::Usage("node ID must be non-negative".into()));
         }
-        // Target a specific registered controller when requested.
-        let connection = if let Some(id) = node_id {
-            session.node_connection(*id).await?
-        } else {
-            session.get_controller_connection().await?
-        };
-        let version = connection
-            .negotiate_api_version(ApiKey::ApiVersions, 3, 3)
-            .await
-            .ok_or_else(|| {
-                Error::Unsupported("controller feature discovery requires ApiVersions v3".into())
-            })?;
         let request =
             ApiVersionsRequest::new().with_client_software("kafka-cli", env!("CARGO_PKG_VERSION"));
-        let mut bytes = connection
-            .send_request(ApiKey::ApiVersions, version, |buf| request.encode_v3(buf))
-            .await?;
-        drop(connection);
+        let mut bytes = if let Some(id) = node_id {
+            // An explicit node selector must retain that node rather than fail over.
+            let connection = session.node_connection(*id).await?;
+            let version = connection
+                .negotiate_api_version(ApiKey::ApiVersions, 3, 3)
+                .await
+                .ok_or_else(|| {
+                    Error::Unsupported(
+                        "controller feature discovery requires ApiVersions v3".into(),
+                    )
+                })?;
+            let bytes = connection
+                .send_request(ApiKey::ApiVersions, version, |buf| request.encode_v3(buf))
+                .await?;
+            drop(connection);
+            bytes
+        } else {
+            session
+                .request(ApiKey::ApiVersions, 3, 3, |buf, _| request.encode_v3(buf))
+                .await?
+                .1
+        };
         let response = krafka::protocol::ApiVersionsResponse::decode_v3(&mut bytes)?;
         check_error(response.error_code, None)?;
         let finalized = response

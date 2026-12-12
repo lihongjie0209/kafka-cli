@@ -11,9 +11,10 @@ use crate::{
     error::{Error, Result},
 };
 use bytes::{Buf, BufMut, Bytes};
+use futures::{StreamExt, stream::FuturesUnordered};
 use krafka::{
     admin::AdminClient,
-    network::{BrokerConnection, ConnectionConfig, ConnectionPool},
+    network::{BrokerConnection, ConnectionConfig, ConnectionPool, ConnectionRetryConfig},
     protocol::ApiKey,
 };
 
@@ -22,6 +23,7 @@ pub enum Session {
     Controller {
         pool: Box<ConnectionPool>,
         bootstrap: Vec<String>,
+        timeout: Duration,
     },
 }
 
@@ -37,7 +39,57 @@ impl Session {
         key: ApiKey,
         max: i16,
         min: i16,
-        encode: impl FnOnce(&mut bytes::BytesMut, i16) -> krafka::error::Result<()>,
+        encode: impl Fn(&mut bytes::BytesMut, i16) -> krafka::error::Result<()> + Send + Sync,
+    ) -> Result<(i16, Bytes)> {
+        self.retry(&format!("{key:?}"), || {
+            self.request_once(key, max, min, &encode)
+        })
+        .await
+    }
+
+    async fn retry<T, F, Fut>(&self, operation: &str, mut action: F) -> Result<T>
+    where
+        F: FnMut() -> Fut,
+        Fut: std::future::Future<Output = Result<T>>,
+    {
+        let Self::Controller { timeout, .. } = self else {
+            return action().await;
+        };
+        let deadline = tokio::time::Instant::now() + *timeout;
+        loop {
+            let attempt_deadline =
+                deadline.min(tokio::time::Instant::now() + Duration::from_secs(2));
+            let result = tokio::time::timeout_at(attempt_deadline, action())
+                .await
+                .unwrap_or_else(|_| {
+                    Err(Error::Krafka(krafka::KrafkaError::timeout(format!(
+                        "controller {operation} attempt timed out"
+                    ))))
+                });
+            match result {
+                Err(error) if retryable(&error) => {
+                    tokio::time::timeout_at(
+                        deadline,
+                        tokio::time::sleep(Duration::from_millis(100)),
+                    )
+                    .await
+                    .map_err(|_| {
+                        Error::Krafka(krafka::KrafkaError::timeout(format!(
+                            "controller {operation} retry deadline exceeded"
+                        )))
+                    })?;
+                }
+                other => return other,
+            }
+        }
+    }
+
+    async fn request_once(
+        &self,
+        key: ApiKey,
+        max: i16,
+        min: i16,
+        encode: &(impl Fn(&mut bytes::BytesMut, i16) -> krafka::error::Result<()> + Sync),
     ) -> Result<(i16, Bytes)> {
         let connection = self.get_controller_connection().await?;
         let version = connection
@@ -46,15 +98,33 @@ impl Session {
             .ok_or_else(|| {
                 Error::Unsupported(format!("controller does not advertise {key:?} v{min}+"))
             })?;
-        let bytes = connection
-            .send_request(key, version, |buffer| encode(buffer, version))
+        let raft_voter = matches!(key, ApiKey::Unknown(80 | 81));
+        let mut bytes = connection
+            .send_request(key, version, |buffer| {
+                if raft_voter {
+                    buffer.put_u8(0);
+                }
+                encode(buffer, version)
+            })
             .await?;
         drop(connection);
+        if raft_voter {
+            skip_tagged_fields(&mut bytes)?;
+        }
+        if super::controller_retry::controller_moved(key, version, bytes.clone())? {
+            return Err(Error::Krafka(krafka::KrafkaError::broker(
+                krafka::error::ErrorCode::NotController,
+                "controller leadership changed; rediscovering",
+            )));
+        }
         Ok((version, bytes))
     }
 
     pub(crate) async fn endpoints(&self) -> Result<Vec<(i32, String)>> {
-        Ok(self.discover().await?.nodes)
+        Ok(self
+            .retry("DescribeCluster", || self.discover())
+            .await?
+            .nodes)
     }
 
     pub(crate) async fn node_connection(&self, id: i32) -> Result<Arc<BrokerConnection>> {
@@ -102,18 +172,26 @@ impl Session {
             return Err(Error::Usage("controller bootstrap is empty".into()));
         }
         Ok(Self::Controller {
-            pool: Box::new(ConnectionPool::new(builder.build()?)),
+            // All retries belong to this session's deadline and policy; the
+            // pool must not retry TLS/SASL failures internally.
+            pool: Box::new(ConnectionPool::with_retry_config(
+                builder.build()?,
+                ConnectionRetryConfig::builder().max_retries(0).build(),
+            )),
             bootstrap,
+            timeout,
         })
     }
 
     async fn discover(&self) -> Result<Cluster> {
-        let Self::Controller { pool, bootstrap } = self else {
+        let Self::Controller {
+            pool, bootstrap, ..
+        } = self
+        else {
             return Err(Error::Config("expected controller session".into()));
         };
         let mut last = None;
-        for address in bootstrap {
-            let result = async {
+        let mut attempts = bootstrap.iter().map(|address| async {
                 let connection = pool.get_connection(address).await?;
                 let version = connection.negotiate_api_version(ApiKey::DescribeCluster, 1, 1).await
                     .ok_or_else(|| Error::Unsupported("controller bootstrap requires DescribeCluster v1+ (Kafka 3.7+); broker Metadata fallback is disabled".into()))?;
@@ -125,9 +203,15 @@ impl Session {
                 }).await?;
                 drop(connection);
                 decode_cluster(bytes)
-            }.await;
+            }).collect::<FuturesUnordered<_>>();
+        while let Some(result) = attempts.next().await {
             match result {
                 Ok(cluster) => return Ok(cluster),
+                Err(
+                    error @ Error::Krafka(
+                        krafka::KrafkaError::Auth { .. } | krafka::KrafkaError::Config { .. },
+                    ),
+                ) => return Err(error),
                 Err(error) => last = Some(error),
             }
         }
@@ -137,7 +221,9 @@ impl Session {
     pub(crate) async fn cluster_id(&self) -> Result<String> {
         match self {
             Self::Broker(client) => Ok(client.describe_cluster().await?.cluster_id),
-            Self::Controller { .. } => Ok(self.discover().await?.id),
+            Self::Controller { .. } => {
+                Ok(self.retry("DescribeCluster", || self.discover()).await?.id)
+            }
         }
     }
 
@@ -167,9 +253,12 @@ fn decode_cluster(mut bytes: Bytes) -> Result<Cluster> {
     let error = bytes.get_i16();
     let message = decode_nullable_compact_string(&mut bytes)?;
     if error != 0 {
-        return Err(Error::Config(message.unwrap_or_else(|| {
-            format!("controller DescribeCluster failed with error code {error}")
-        })));
+        return Err(Error::Krafka(krafka::KrafkaError::broker(
+            krafka::error::ErrorCode::from_i16(error),
+            message.unwrap_or_else(|| {
+                format!("controller DescribeCluster failed with error code {error}")
+            }),
+        )));
     }
     require(&bytes, 1)?;
     if bytes.get_i8() != 2 {
@@ -210,7 +299,29 @@ fn decode_cluster(mut bytes: Bytes) -> Result<Cluster> {
     require(&bytes, 4)?;
     bytes.advance(4);
     skip_tagged_fields(&mut bytes)?;
+    if !nodes.iter().any(|(node, _)| *node == leader) {
+        return Err(Error::Krafka(krafka::KrafkaError::broker(
+            krafka::error::ErrorCode::NotController,
+            "no active controller was returned",
+        )));
+    }
     Ok(Cluster { id, leader, nodes })
+}
+
+fn retryable(error: &Error) -> bool {
+    match error {
+        Error::Krafka(krafka::KrafkaError::Network(error)) => !matches!(
+            error.kind(),
+            std::io::ErrorKind::InvalidInput
+                | std::io::ErrorKind::InvalidData
+                | std::io::ErrorKind::PermissionDenied
+        ),
+        Error::Krafka(krafka::KrafkaError::Timeout { .. }) => true,
+        Error::Krafka(krafka::KrafkaError::Broker { code, .. }) => {
+            matches!(code.to_i16(), 5 | 6 | 7 | 41 | 74 | 75)
+        }
+        _ => false,
+    }
 }
 
 fn require(bytes: &Bytes, size: usize) -> Result<()> {
@@ -226,6 +337,200 @@ fn require(bytes: &Bytes, size: usize) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn authentication_and_tls_failures_open_only_one_connection() {
+        use std::io::{Read, Write};
+        for protocol in ["SASL_PLAINTEXT", "SSL"] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+            let address = listener.local_addr().expect("address");
+            let server = std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().expect("accept");
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .expect("read timeout");
+                if protocol == "SSL" {
+                    let mut hello = [0; 2048];
+                    assert!(socket.read(&mut hello).expect("TLS client hello") > 0);
+                    socket
+                        .write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+                        .expect("invalid TLS peer");
+                } else {
+                    let mut size = [0; 4];
+                    socket.read_exact(&mut size).expect("SASL size");
+                    let mut request =
+                        vec![0; usize::try_from(i32::from_be_bytes(size)).expect("size")];
+                    socket.read_exact(&mut request).expect("SASL handshake");
+                    assert_eq!(i16::from_be_bytes([request[0], request[1]]), 17);
+                    let mut response = bytes::BytesMut::new();
+                    response.extend_from_slice(&request[4..8]);
+                    response.put_i16(33);
+                    response.put_i32(0);
+                    socket
+                        .write_all(&i32::try_from(response.len()).expect("length").to_be_bytes())
+                        .expect("size");
+                    socket.write_all(&response).expect("SASL rejection");
+                }
+                drop(socket);
+                listener.set_nonblocking(true).expect("nonblocking");
+                let until = std::time::Instant::now() + Duration::from_millis(400);
+                let mut count = 1;
+                while std::time::Instant::now() < until {
+                    if listener.accept().is_ok() {
+                        count += 1;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                count
+            });
+            let mut properties = tempfile::NamedTempFile::new().expect("properties");
+            writeln!(properties, "security.protocol={protocol}\nsasl.mechanism=PLAIN\nsasl.username=alice\nsasl.password=secret-marker").expect("properties");
+            let session = Session::connect(
+                &address.to_string(),
+                true,
+                Duration::from_secs(2),
+                Some(properties.path()),
+            )
+            .await
+            .expect("session");
+            let error = session
+                .cluster_id()
+                .await
+                .expect_err("authentication rejection");
+            drop(session);
+            assert!(
+                matches!(error, Error::Krafka(krafka::KrafkaError::Auth { .. })),
+                "{error}"
+            );
+            assert!(!error.to_string().contains("secret-marker"));
+            assert_eq!(
+                server.join().expect("server"),
+                1,
+                "{protocol} must not reconnect"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn request_rediscovers_and_replays_after_not_controller() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+        let address = listener.local_addr().expect("address");
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().expect("accept");
+            socket
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .expect("read timeout");
+            let mut previous_mutation = None;
+            for key in [18, 60, 64, 60, 64] {
+                let mut size = [0; 4];
+                socket.read_exact(&mut size).expect("frame length");
+                let mut request =
+                    vec![0; usize::try_from(i32::from_be_bytes(size)).expect("length")];
+                socket.read_exact(&mut request).expect("frame");
+                assert_eq!(
+                    i16::from_be_bytes([request[0], request[1]]),
+                    key,
+                    "unexpected API, especially Metadata"
+                );
+                let mut out = bytes::BytesMut::new();
+                out.extend_from_slice(&request[4..8]);
+                if key != 18 {
+                    out.put_u8(0);
+                }
+                match key {
+                    18 => {
+                        out.put_i16(0);
+                        out.put_u8(3);
+                        for (api, max) in [(60, 1), (64, 0)] {
+                            out.put_i16(api);
+                            out.put_i16(max);
+                            out.put_i16(max);
+                            out.put_u8(0);
+                        }
+                        out.put_i32(0);
+                        out.put_u8(0);
+                    }
+                    60 => {
+                        let mut body = response(2, "127.0.0.1", 1).to_vec();
+                        let at = body.len() - 11;
+                        body[at..at + 4].copy_from_slice(&i32::from(address.port()).to_be_bytes());
+                        out.extend_from_slice(&body);
+                    }
+                    _ => {
+                        let body = request[8..].to_vec();
+                        let code = if let Some(first) = &previous_mutation {
+                            assert_eq!(&body, first, "retry must preserve the encoded request");
+                            0
+                        } else {
+                            previous_mutation = Some(body);
+                            41
+                        };
+                        out.put_i32(0);
+                        out.put_i16(code);
+                        out.put_u8(0);
+                        out.put_u8(0);
+                    }
+                }
+                socket
+                    .write_all(
+                        &i32::try_from(out.len())
+                            .expect("short response")
+                            .to_be_bytes(),
+                    )
+                    .expect("size");
+                socket.write_all(&out).expect("response");
+            }
+        });
+        let session = Session::connect(&address.to_string(), true, Duration::from_secs(3), None)
+            .await
+            .expect("session");
+        let (_, bytes) = session
+            .request(ApiKey::UnregisterBroker, 0, 0, |b, _| {
+                b.put_i32(6);
+                b.put_u8(0);
+                Ok(())
+            })
+            .await
+            .expect("retried mutation");
+        drop(session);
+        assert_eq!(&bytes[4..6], &[0, 0]);
+        server.join().expect("mock server");
+    }
+
+    #[tokio::test]
+    async fn retries_share_a_deadline_and_auth_fails_immediately() {
+        let session = Session::connect("127.0.0.1:1", true, Duration::from_millis(250), None)
+            .await
+            .expect("session");
+        let calls = std::cell::Cell::new(0);
+        let start = std::time::Instant::now();
+        let result: Result<()> = session
+            .retry("test", || async {
+                calls.set(calls.get() + 1);
+                Err(Error::Krafka(krafka::KrafkaError::broker(
+                    krafka::error::ErrorCode::NotController,
+                    "moved",
+                )))
+            })
+            .await;
+        assert!(matches!(
+            result,
+            Err(Error::Krafka(krafka::KrafkaError::Timeout { .. }))
+        ));
+        assert!(calls.get() >= 2);
+        assert!(start.elapsed() < Duration::from_secs(1));
+        calls.set(0);
+        let result: Result<()> = session
+            .retry("auth", || async {
+                calls.set(calls.get() + 1);
+                Err(Error::Krafka(krafka::KrafkaError::auth("denied")))
+            })
+            .await;
+        drop(session);
+        assert!(result.is_err());
+        assert_eq!(calls.get(), 1);
+    }
+
     fn response(endpoint: i8, host: &str, count: u8) -> Bytes {
         let mut b = bytes::BytesMut::new();
         b.put_i32(0);
