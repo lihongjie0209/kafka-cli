@@ -151,6 +151,15 @@ jobs:
             features=(--features bundled)
           fi
           cargo test --locked "${features[@]}" --test kafka_mtls_integration -- --ignored --nocapture
+      - name: Run delegation token SASL login matrix
+        shell: bash
+        run: |
+          set -euo pipefail
+          features=()
+          if [[ '${{ matrix.features }}' == bundled ]]; then
+            features=(--features bundled)
+          fi
+          cargo test --locked "${features[@]}" --test kafka_token_auth_integration -- --ignored --nocapture
 
   kafka-offline-official:
     runs-on: ubuntu-latest
