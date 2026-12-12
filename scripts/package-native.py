@@ -140,6 +140,15 @@ def licenses(package, features):
                       "license": "Unicode-DFS-2016 AND LicenseRef-Public-Domain",
                       "files": [{"path": str(locale_license.relative_to(package)),
                                  "sha256": digest(locale_license)}]})
+    charset = destination / "native-charset-data"
+    charset.mkdir(parents=True)
+    for source, name in ((ROOT / "LICENSE", "LICENSE"),
+                         (ROOT / "tests/fixtures/JDK_CHARSETS.md", "NOTICE.md")):
+        shutil.copyfile(source, charset / name)
+    inventory.append({"name": "native-charset-data", "version": "JDK21-public-API-facts",
+                      "license": "Apache-2.0", "files": [
+                          {"path": str(path.relative_to(package)), "sha256": digest(path)}
+                          for path in sorted(charset.iterdir())]})
     (destination / "inventory.json").write_text(json.dumps({
         "features": features or "default/native", "scope": "normal/build dependency closure, including target-specific edges; dev-only packages excluded",
         "packages": inventory,

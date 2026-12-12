@@ -23,6 +23,10 @@ This distribution includes or is built from third-party software:
   through the public JDK 21.0.11 APIs. Copyright 1991-2022 Unicode, Inc.
   See src/perf_locale_data.LICENSE. Timezone transition facts derive from
   public-domain IANA tzdb 2026a; no JDK implementation source is included.
+* Native charset mapping and decoder-control facts generated through public
+  JDK Charset APIs. Generators, independent Rust interpreters and generated
+  factual assets are provided under this project's Apache-2.0 license.
+  See tests/fixtures/JDK_CHARSETS.md; no JDK implementation code is included.
 
 Binary archives additionally contain THIRD_PARTY_LICENSES with the resolved
 Cargo dependency license inventory and the license/notice files supplied by
