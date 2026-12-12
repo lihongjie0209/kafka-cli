@@ -21,3 +21,11 @@
 - 每项失败先区分实现缺陷与基础设施问题；无法执行的验收标记“未验证”，不得标记完成。
 - 不扩展 Connect/Broker 启停/JMX/Trogdor/完整交互式 metadata shell 的既定范围。
 - 持续推进其他不依赖阻塞的任务；需要新权限或不可获得的外部条件时明确报告。
+
+## 已执行验收记录
+
+- 三节点 Kafka 4.3.1：RF=3 的 ISR 掉队/恢复与过滤通过，退出清理通过。
+- 三节点 Kafka 4.3.1：RF=2 副本集合从 `[1,2]` 迁移到 `[2,3]` 通过。
+- `verify --preserve-throttles` 保留 topic 限流配置；普通 verify 后 topic 与三个 broker 的限流配置清除，均通过。
+- preferred election 后 leader 为目标副本集合第一项 broker2，ISR 保持 2，通过。
+- 鉴权阶段已发现：krafka 0.14 的 SCRAM TLS 配置字段为 crate-private，公开 constructor 仅提供 plaintext SCRAM。`from_env` 能创建默认 TLS SCRAM，但不能传入用户 CA/client cert；不得通过修改进程全局环境绕过此限制。需要公开构造接口或项目自有协议传输实现后才能完整交付。
