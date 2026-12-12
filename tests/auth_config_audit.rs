@@ -2,7 +2,7 @@
 use std::{io::Write, process::Command};
 
 #[test]
-fn unsupported_store_types_and_jks_binary_headers_fail_safely_in_both_cli_routes() {
+fn malformed_supported_stores_and_unknown_types_fail_safely_in_both_cli_routes() {
     for (kind, bytes) in [
         ("JCEKS", &b"-----BEGIN CERTIFICATE-----\nPUBLIC\n"[..]),
         ("PKCS12", &b"-----BEGIN CERTIFICATE-----\nPUBLIC\n"[..]),
