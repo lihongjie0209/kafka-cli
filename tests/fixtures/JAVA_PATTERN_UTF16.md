@@ -34,3 +34,21 @@ no OpenJDK runtime implementation source was copied. Existing vendored
 MIT/Apache-2.0 licenses remain in place. Checked APIs report budget exhaustion
 as an error. Legacy unchecked scalar APIs retain their prior offset contract.
 This finite matrix does not establish equivalence for every regex/JDK version.
+
+Final acceptance after merging the parent's product wiring `b6177aa` into
+`9535efe` (helper product candidate `9d72355`, master cherry-pick `930c06b`):
+
+- All seven selected tests passed again, including all three actual oracles
+  above: 1,392 + 8,004 + 281 cases. No cases were removed.
+- `cargo test --locked -p java_regex`: 110 unit tests and five doc tests passed,
+  including the new non-ignored raw-surrogate/empty-match regression.
+- `cargo clippy --locked --features bundled --all-targets -- -D warnings`:
+  exit 0. An upstream java-properties lifetime warning remains dependency-only.
+- `cargo fmt --check`: exit 0.
+
+Product wiring counts trailing payload positions in UTF-16 and delegates header
+parsing to the raw-unit helper. No commands/auth/formatter changes are included
+in the offline helper commit. Local raw logs are ignored development artifacts
+under `target/evidence/java-utf16-*-final.log`; the reproducible oracle sources
+and assertions are committed here. This acceptance does not claim a new broker
+integration or a remote CI run.
