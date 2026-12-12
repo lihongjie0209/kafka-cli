@@ -71,6 +71,13 @@ public class NativeJmxFixture {
         }
     }
     public static void main(String[] args) throws Exception {
+        if (args[0].equals("key-fingerprint")) {
+            var store = java.security.KeyStore.getInstance(Path.of(args[1]).toFile(), args[2].toCharArray());
+            byte[] encoded = store.getKey("identity", args[3].toCharArray()).getEncoded();
+            System.out.println(java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(encoded)));
+            Arrays.fill(encoded, (byte) 0);
+            return;
+        }
         var flags = Arrays.asList(args);
         boolean auth = flags.contains("auth");
         boolean tls = flags.contains("tls") || flags.contains("remote-tls");
@@ -107,7 +114,11 @@ public class NativeJmxFixture {
         System.setProperty("java.rmi.server.hostname", flags.contains("bad-host") || proxy ? "127.0.0.2" : "127.0.0.1");
         int port = Integer.parseInt(args[1]);
         var clientFactory = new SslRMIClientSocketFactory();
-        var serverFactory = new SslRMIServerSocketFactory(null, null, flags.contains("mtls"));
+        String cipherProperty = System.getProperty("fixture.tls.ciphers");
+        String protocolProperty = System.getProperty("fixture.tls.protocols");
+        var serverFactory = new SslRMIServerSocketFactory(
+            cipherProperty == null ? null : cipherProperty.split(","),
+            protocolProperty == null ? null : protocolProperty.split(","), flags.contains("mtls"));
         Registry registry = registryTls ? LocateRegistry.createRegistry(port, clientFactory, serverFactory)
             : LocateRegistry.createRegistry(port);
         MBeanServer server = ManagementFactory.getPlatformMBeanServer();

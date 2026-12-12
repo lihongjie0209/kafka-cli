@@ -212,3 +212,59 @@ query left no additional session. The owned server exited zero without force
 (`cleanup.json`). This stage does not claim continuous/DGC or N15 algorithm
 matrix completion.
 
+## Final CLI DGC and N15 signing-algorithm evidence
+
+The formal CLI (parent async dispatch included) was built at worker merge
+`43a13ef61597cbf3929da063ba0debb877a7051f`, debug/bundled, Rust 1.96. Frozen
+artifact `/tmp/kafka-native-jmx-dgc-algorithms-bin` SHA256:
+`f2d55dd34f6286f49c11a8e15abdab7d57fe62962840f1e5307333cd1ad743d4`.
+Later test ordering/fixture/document edits do not change runtime behavior.
+
+Formal CLI short-lease Tick/Slow/SIGINT and actual proxy dirty/clean/DGCAck
+all passed at `/tmp/kafka-native-jmx-polling-fugw2pvp`, log
+`/tmp/controller-jmx-dgc-final-live.log`. The owned server exited zero without
+force, with no surviving session. This supersedes harness-only signal evidence.
+The same binary also passed all three metadata/open-data groups at
+`/tmp/kafka-native-jmx-allattrs-bx9qsyur`, log
+`/tmp/controller-jmx-final-allattrs-live.log`, cleanup exit zero/no force.
+
+`verify_native_jmx_algorithms.py` requires the encrypted synthetic key-oracle
+directory (`NATIVE_KEY_ALGORITHM_ORACLE_DIR` for its ignored Rust wrapper).
+It reads source JKS files only, makes owned copies, and replaces clientAuth
+certificates with real serverAuth + IP/DNS SAN certificates signed by owned
+test CAs. Java private-key SHA256 before/after matches the frozen oracle;
+no plaintext server key is exported. Test CA keys are removed after signing.
+The product still uses only the shared protocol TLS policy and narrow native
+transport API, with no JMX-specific cipher/backend selector.
+
+Both Java 21 and Java 17 completed the final fixture:
+
+- Java 21 `/tmp/kafka-native-jmx-algorithms-pt9s1l9y`, log
+  `/tmp/controller-jmx-algorithms-final-live.log`.
+- Java 17 `/tmp/kafka-native-jmx-algorithms-4b4ueo5z`, log
+  `/tmp/controller-jmx-algorithms-final-jdk17-live.log`.
+- Ed448 TLS1.3 returns actual 42/name with explicit CA and with no config file
+  through shared policy (scoped test CA environment). Slow TLS polling survives
+  a one-second DGC grant, returns increasing real values, exits zero on SIGINT
+  and leaves no session.
+- DSA TLS1.2 with explicit modern DHE-DSS AES-GCM ciphers returns 42/name;
+  an independent standard Java JMX client agrees. Wrong-CA controls retain the
+  positive case's cipher configuration, changing only trust anchors.
+- Five refusals: Ed448 wrong CA/hostname; DSA wrong CA/missing explicit cipher;
+  DSA-only server restricted to TLS1.3. The latter's owned server log explicitly
+  records `No available authentication scheme`. This is actual peer refusal,
+  not inferred from a generic SDK error.
+- All four owned servers per JDK exited zero without force; every query/refusal
+  and interrupted poll was checked against the local empty-session oracle.
+  No broker, global security-level/provider/environment change, musl build or
+  publication was involved.
+
+Rust 1.88 library check, ten actual selected JMX unit tests, formatting, and
+bundled strict lib/integration-wrapper Clippy passed. The later `cfg(test)`
+Clippy ordering correction is a separate mechanical test-module move, not an
+algorithm/runtime change. These artifacts are debug acceptance evidence, not
+release builds or proof of arbitrary third-party Java serialization execution.
+After that mechanical move, bundled `clippy --lib --tests -- -D warnings`
+also passed, including library `cfg(test)` and integration targets; log
+`/tmp/controller-jmx-test-cfg-clippy.log`.
+

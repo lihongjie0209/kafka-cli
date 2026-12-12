@@ -83,3 +83,23 @@ fn continuous_queries_renew_real_leases_and_close_on_sigint() {
         .expect("run actual short-lease JRMP and interrupt cleanup fixture");
     assert!(status.success(), "JMX polling fixture: {status}");
 }
+
+#[test]
+#[ignore = "requires JDK/keytool/OpenSSL and NATIVE_KEY_ALGORITHM_ORACLE_DIR encrypted synthetic stores"]
+fn shared_native_tls_queries_real_ed448_and_explicit_dsa_servers() {
+    let oracle = std::env::var_os("NATIVE_KEY_ALGORITHM_ORACLE_DIR")
+        .expect("encrypted synthetic signing-key oracle directory");
+    let status = Command::new("python3")
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/verify_native_jmx_algorithms.py"
+        ))
+        .arg("--binary")
+        .arg(env!("CARGO_BIN_EXE_kafka"))
+        .arg("--oracle-dir")
+        .arg(oracle)
+        .status()
+        .expect("run actual Ed448 and explicit TLS1.2 DSA JMX query fixture");
+    assert!(status.success(), "JMX signing algorithms fixture: {status}");
+}
