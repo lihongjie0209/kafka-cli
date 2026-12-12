@@ -37,19 +37,23 @@ fn u32le(data: &[u8], offset: usize) -> Result<u32> {
     ))
 }
 
-/// Read ordinary nonencrypted ZIP entries, checking boundaries, size and CRC.
-pub fn read(data: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
-    if data.len() > MAX_ARCHIVE {
-        return Err(invalid("archive exceeds 256 MiB"));
-    }
-    let end = (data.len().saturating_sub(65_557)..data.len().saturating_sub(21))
+fn end_record(data: &[u8]) -> Result<usize> {
+    (data.len().saturating_sub(65_557)..data.len().saturating_sub(21))
         .rev()
         .find(|&at| {
             data.get(at..at + 4) == Some(b"PK\x05\x06")
                 && u16le(data, at + 20)
                     .is_ok_and(|length| at + 22 + usize::from(length) == data.len())
         })
-        .ok_or_else(|| invalid("missing end record"))?;
+        .ok_or_else(|| invalid("missing end record"))
+}
+
+/// Read ordinary nonencrypted ZIP entries, checking boundaries, size and CRC.
+pub fn read(data: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
+    if data.len() > MAX_ARCHIVE {
+        return Err(invalid("archive exceeds 256 MiB"));
+    }
+    let end = end_record(data)?;
     let count = u16le(data, end + 10)?;
     if u16le(data, end + 4)? != 0
         || u16le(data, end + 6)? != 0
