@@ -20,6 +20,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.x509.oid import NameOID
+from oauth_assertion_oracle import AssertionOracle
 
 
 def encoded(value):
@@ -44,6 +45,9 @@ class Oracle:
         self.calls = []
         self.lock = threading.Lock()
         self.denied = False
+        self.assertions = None
+        self.events = None
+        self.control = None
 
     def token(self, principal="client-a", **overrides):
         claims = {"sub": principal, "iss": self.issuer, "aud": self.audience,
@@ -96,12 +100,32 @@ def issuer_server(oracle, context=None):
                 except (ValueError, UnicodeError):
                     self.reply(401, {})
                     return
+            algorithm = None
+            if "assertion" in form or "client_assertion" in form:
+                try:
+                    assert not self.headers.get("Authorization")
+                    client, algorithm, _ = oracle.assertions.verify(form)
+                    authorized = True
+                except Exception:
+                    authorized = False
+            else:
+                authorized = oracle.secrets.get(client) == secret and form.get("grant_type") == ["client_credentials"]
+            refresh = self.path in ["/refresh-native", "/refresh-protocol"]
+            authorized = authorized and not oracle.denied and not (refresh and oracle.control.exists())
             with oracle.lock:
-                oracle.calls.append({"path": self.path, "client": client, "denied": oracle.denied})
-            if oracle.denied or oracle.secrets.get(client) != secret or form.get("grant_type") != ["client_credentials"]:
+                event = {"path": self.path, "client": client, "authorized": authorized, "algorithm": algorithm,
+                         "unix_ms": int(time.time() * 1000), "java_oracle": self.headers.get("User-Agent", "").startswith("Java/"),
+                         "grant": "jwt-bearer" if form.get("grant_type") == ["urn:ietf:params:oauth:grant-type:jwt-bearer"] else "client_credentials"}
+                oracle.calls.append(event)
+                with oracle.events.open("a") as out:
+                    out.write(json.dumps(event) + "\n")
+            if not authorized:
                 self.reply(401, {"error": "invalid_client"})
                 return
-            self.reply(200, {"access_token": oracle.token(client), "token_type": "Bearer", "expires_in": 120})
+            # Preserve krafka's existing 30-second pre-handshake safety window.
+            lifetime = 32 if refresh else 120
+            self.reply(200, {"access_token": oracle.token(client, exp=int(time.time()) + lifetime),
+                             "token_type": "Bearer", "expires_in": lifetime})
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     if context is not None:
@@ -145,18 +169,25 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", required=True)
     parser.add_argument("--kafka-home", required=True)
+    parser.add_argument("--sources", help="diagnostic subset only; omitted for the complete matrix")
+    parser.add_argument("--skip-negative", action="store_true", help="diagnostic positive subset only")
+    parser.add_argument("--refresh-test-binary", help="matching frozen oauth_broker_refresh Rust test executable")
     args = parser.parse_args()
+    if args.sources and not args.skip_negative:
+        parser.error("diagnostic --sources requires --skip-negative")
     binary, home = Path(args.binary).resolve(), Path(args.kafka_home).resolve()
     root = Path(tempfile.mkdtemp(prefix="kafka-native-oauth-"))
     os.chmod(root, 0o700)
     oracle = Oracle()
+    oracle.events = root / "issuer-events.jsonl"
+    oracle.control = root / "deny-refresh"
     issuer, issuer_thread = issuer_server(oracle)
     other_issuers = []
     broker = None
     evidence = []
     print("evidence directory:", root, flush=True)
 
-    def run(label, command, *, success=True, data=None, timeout=35):
+    def run(label, command, *, success=True, data=None, timeout=35, category="cli"):
         result = subprocess.run(list(map(str, command)), input=data, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
         output = result.stdout.decode(errors="replace")
         assert all(secret not in output for secret in oracle.private), "credential guard blocked diagnostic disclosure"
@@ -165,7 +196,7 @@ def main():
             assert result.returncode == 0, (label, result.returncode, "see sanitized evidence log")
         else:
             assert result.returncode != 0, (label, "negative path unexpectedly succeeded")
-        evidence.append({"case": label, "exit": result.returncode, "success_expected": success})
+        evidence.append({"case": label, "exit": result.returncode, "success_expected": success, "category": category})
         return output
 
     def java(klass, *tail):
@@ -184,9 +215,14 @@ def main():
                 context.verify_mode = ssl.CERT_REQUIRED
                 context.load_verify_locations(issuer_root / "ca.pem")
             other_issuers.append(issuer_server(oracle, context))
-        plain, controller, oauth_plain, oauth_ssl = port(), port(), port(), port()
+        plain, controller, oauth_plain, oauth_ssl, oauth_refresh = port(), port(), port(), port(), port()
         endpoint = f"127.0.0.1:{plain}"
         issuer_url = f"http://127.0.0.1:{issuer.server_port}"
+        oracle.assertions = AssertionOracle(root, issuer_url + "/token", oracle.private)
+        classes = root / "oracle-classes"
+        classes.mkdir()
+        run("oracle-compile", ["javac", "-J-Xms32m", "-J-Xmx256m", "-proc:none", "-cp", str(home / "libs" / "*"),
+                               "-d", classes, Path(__file__).with_name("OAuthRetrieverOracle.java")], category="setup")
         config = root / "server.properties"
         config.write_text(f"""process.roles=broker,controller
 node.id=1
@@ -209,10 +245,17 @@ sasl.oauthbearer.expected.issuer={oracle.issuer}
 sasl.oauthbearer.expected.audience={oracle.audience}
 """)
         with config.open("a") as out:
-            for listener in ["oauth", "oauthssl"]:
+            listeners = ["oauth", "oauthssl"]
+            if args.refresh_test_binary:
+                out.write(f"listeners=PLAINTEXT://127.0.0.1:{plain},CONTROLLER://127.0.0.1:{controller},OAUTH://127.0.0.1:{oauth_plain},OAUTHSSL://127.0.0.1:{oauth_ssl},OAUTHREFRESH://127.0.0.1:{oauth_refresh}\n")
+                out.write(f"advertised.listeners=PLAINTEXT://{endpoint},OAUTH://localhost:{oauth_plain},OAUTHSSL://localhost:{oauth_ssl},OAUTHREFRESH://localhost:{oauth_refresh}\n")
+                out.write("listener.security.protocol.map=PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,OAUTH:SASL_PLAINTEXT,OAUTHSSL:SASL_SSL,OAUTHREFRESH:SASL_PLAINTEXT\n")
+                out.write("listener.name.oauthrefresh.oauthbearer.connections.max.reauth.ms=1000\nsasl.oauthbearer.clock.skew.seconds=0\n")
+                listeners.append("oauthrefresh")
+            for listener in listeners:
                 out.write(f"listener.name.{listener}.oauthbearer.sasl.jaas.config=org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required;\n")
                 out.write(f"listener.name.{listener}.oauthbearer.sasl.server.callback.handler.class=org.apache.kafka.common.security.oauthbearer.OAuthBearerValidatorCallbackHandler\n")
-        run("format", [binary, "storage", "format", "--config", config, "--cluster-id", "MkU3OEVBNTcwNTJENDM2Qk", "--release-version", "4.3-IV0"])
+        run("format", [binary, "storage", "format", "--config", config, "--cluster-id", "MkU3OEVBNTcwNTJENDM2Qk", "--release-version", "4.3-IV0"], category="setup")
         with (root / "broker.log").open("wb") as log:
             broker = subprocess.Popen(java("kafka.Kafka", config), stdout=log, stderr=subprocess.STDOUT)
         deadline = time.monotonic() + 90
@@ -252,7 +295,15 @@ sasl.oauthbearer.expected.audience={oracle.audience}
                 if index:
                     sources[method] += (f"sasl.oauthbearer.ssl.certificate.location={issuer_root / 'client.pem'}\n"
                                         f"sasl.oauthbearer.ssl.key.location={issuer_root / 'client-key.pem'}\n")
+            sources.update(oracle.assertions.sources)
+            mtls_endpoint = f"https://localhost:{other_issuers[1][0].server_port}/token"
+            sources["signed-rs256-mtls"] = oracle.assertions.sources["signed-rs256"].replace(issuer_url + "/token", mtls_endpoint, 1)
+            sources["signed-rs256-mtls"] += (f"sasl.oauthbearer.ssl.ca.location={issuer_root / 'ca.pem'}\n"
+                                              f"sasl.oauthbearer.ssl.certificate.location={issuer_root / 'client.pem'}\n"
+                                              f"sasl.oauthbearer.ssl.key.location={issuer_root / 'client-key.pem'}\n")
             for source, setting in sources.items():
+                if args.sources and source not in args.sources.split(","):
+                    continue
                 properties.write_text(base + setting)
                 label = security.lower() + "-" + source
                 topic = "oauth-" + label
@@ -261,6 +312,30 @@ sasl.oauthbearer.expected.audience={oracle.audience}
                 record = cli(label + "-consume", "consume", "--topic", topic, "--partition", "0", "--offset", "earliest", "--max-messages", "1", "--timeout-ms", "10000")
                 assert "oauth-record" in record
                 cli(label + "-protocol", "configs", "describe", "--entity-type", "broker-loggers", "--entity-name", "1")
+            if security == "SASL_PLAINTEXT":
+                for source in oracle.assertions.java_cases:
+                    if args.sources and source not in args.sources.split(","):
+                        continue
+                    setting = sources[source].replace("sasl.oauthbearer.client.id=", "sasl.oauthbearer.client.credentials.client.id=")
+                    setting = setting.replace("sasl.oauthbearer.client.secret=", "sasl.oauthbearer.client.credentials.client.secret=")
+                    if source == "jwt-bearer-signed":
+                        setting += "sasl.oauthbearer.jwt.retriever.class=org.apache.kafka.common.security.oauthbearer.JwtBearerJwtRetriever\n"
+                    properties.write_text(setting)
+                    output = root / ("java-" + source + ".jwt")
+                    allowed_files = ",".join(str(path.resolve()) for path in oracle.assertions.root.iterdir() if path.is_file())
+                    command = ["java", "-Xms32m", "-Xmx256m", f"-Dorg.apache.kafka.sasl.oauthbearer.allowed.urls={issuer_url}/token",
+                               f"-Dorg.apache.kafka.sasl.oauthbearer.allowed.files={allowed_files}",
+                               "-cp", str(classes) + ":" + str(home / "libs" / "*"), "OAuthRetrieverOracle", properties, output]
+                    run("java-" + source, command, category="oracle")
+                    fetched = output.read_text()
+                    oracle.private.append(fetched)
+                    header, payload, signature = fetched.split(".")
+                    claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+                    assert claims["aud"] == oracle.audience and claims["iss"] == oracle.issuer
+                    oracle.key.public_key().verify(base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4)),
+                                                   (header + "." + payload).encode(), padding.PKCS1v15(), hashes.SHA256())
+            if args.skip_negative:
+                continue
             for label, override in [("wrong-signature", {"wrong_key": True}), ("wrong-issuer", {"iss": "other"}),
                                     ("wrong-audience", {"aud": "other"}), ("expired", {"exp": 1})]:
                 properties.write_text(base + f"sasl.oauthbearer.token={oracle.token(**override)}\n")
@@ -271,6 +346,7 @@ sasl.oauthbearer.expected.audience={oracle.audience}
                 "wrong-issuer-ca": sources["https"].replace(str(issuer_root / "ca.pem"), str(root / "ca.pem")),
                 "missing-issuer-cert": sources["https-mtls"].split("sasl.oauthbearer.ssl.certificate.location")[0],
             }
+            invalid_sources.update(oracle.assertions.negatives())
             for label, setting in invalid_sources.items():
                 properties.write_text(base + setting)
                 # A valid credential must be able to complete these operations:
@@ -283,9 +359,34 @@ sasl.oauthbearer.expected.audience={oracle.audience}
                     ("protocol", ["configs", "describe", "--entity-type", "broker-loggers", "--entity-name", "1"], None),
                 ]:
                     cli(security.lower() + "-" + label + "-" + operation, *tail, success=False, data=data)
+        if args.refresh_test_binary:
+            paths = {}
+            for mode, client in [("native", "client-a"), ("protocol", "client-b")]:
+                path = root / ("refresh-" + mode + ".properties")
+                path.write_text(f"security.protocol=SASL_PLAINTEXT\nsasl.mechanism=OAUTHBEARER\n"
+                                f"sasl.oauthbearer.token.endpoint.url={issuer_url}/refresh-{mode}\n"
+                                f"sasl.oauthbearer.client.id={client}\nsasl.oauthbearer.client.secret={oracle.secrets[client]}\n"
+                                "sasl.login.read.timeout.ms=5000\nsasl.login.connect.timeout.ms=2000\nsocket.timeout.ms=5000\n")
+                paths[mode] = str(path)
+            paths.update({"bootstrap": f"localhost:{oauth_refresh}", "events": str(oracle.events), "control": str(oracle.control)})
+            (root / "oauth-refresh-info.json").write_text(json.dumps(paths))
+            refresh_binary = Path(args.refresh_test_binary).resolve()
+            # cwd is the only input locator; no credential/environment mutation.
+            result = subprocess.run([str(refresh_binary), "--exact", "real_broker_refresh_failure_expiry_and_shutdown_are_not_fake_success", "--ignored", "--nocapture"],
+                                    cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+            output = result.stdout.decode(errors="replace")
+            assert all(secret not in output for secret in oracle.private), "credential guard blocked refresh diagnostic disclosure"
+            (root / "refresh-sdk.log").write_text(output)
+            assert result.returncode == 0, "real SDK refresh failed; see private evidence log"
+            evidence.append({"case": "real-sdk-refresh", "exit": result.returncode, "success_expected": True, "category": "refresh"})
+            output = run("refresh-rejected-write-readback", [binary, "-b", endpoint, "--timeout-ms", "5000", "topics", "list"], category="refresh")
+            assert "oauth-refresh-rejected-native" not in output and "oauth-refresh-rejected-protocol" not in output
         (root / "issuer-requests.json").write_text(json.dumps(oracle.calls, indent=2))
-        (root / "results.json").write_text(json.dumps({"binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(), "cases": evidence}, indent=2))
-        print("OAuth broker matrix passed:", len(evidence) - 1, "cases", flush=True)
+        (root / "results.json").write_text(json.dumps({"binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+                                                       "diagnostic_sources": args.sources, "skip_negative": args.skip_negative, "cases": evidence}, indent=2))
+        cli_cases = [case for case in evidence if case["category"] == "cli"]
+        print("OAuth broker matrix passed:", sum(case["success_expected"] for case in cli_cases), "positive /",
+              sum(not case["success_expected"] for case in cli_cases), "negative; oracle", sum(case["category"] == "oracle" for case in evidence), flush=True)
     finally:
         if broker is not None and broker.poll() is None:
             broker.terminate()
