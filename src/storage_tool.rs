@@ -680,7 +680,9 @@ fn feature_dependencies(features: &[String]) -> Result<String> {
             )
             .map_err(|e| Error::Config(e.to_string()))?;
         } else if feature_dependency(name, level)?.is_some() {
-            output.push_str("eligible.leader.replicas.version=1 requires:\n    metadata.version=23 (4.0-IV1)\n");
+            output.push_str(
+                "eligible.leader.replicas.version=1 requires:\n    metadata.version=23 (4.0-IV1)\n",
+            );
         } else {
             writeln!(output, "{name}={level} has no dependencies.")
                 .map_err(|e| Error::Config(e.to_string()))?;
