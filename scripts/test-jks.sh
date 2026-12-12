@@ -3,7 +3,7 @@
 set -euo pipefail
 binary=$(realpath "${1:?usage: test-jks.sh KAFKA_BINARY}")
 mode=${2:-}
-[[ -z $mode || $mode == --alias-only || $mode == --formats-only ]] || { echo 'unknown fixture mode' >&2; exit 2; }
+[[ -z $mode || $mode == --alias-only || $mode == --formats-only || $mode == --pem-only ]] || { echo 'unknown fixture mode' >&2; exit 2; }
 [[ -x $binary ]] || { echo 'Build the native kafka binary first' >&2; exit 1; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 fixture=$(mktemp -d)
@@ -130,6 +130,56 @@ paths() {
     negative "$label/consume" consume --topic "$topic" --partition 0 --offset earliest --max-messages 1 --timeout-ms 10000
     negative "$label/protocol" configs describe --entity-type broker-loggers --entity-name 1
 }
+if [[ $mode == --pem-only ]]; then
+    pem_properties() {
+        python3 - "$fixture" "$config" "$1" "${2:-client}" "${3:-server-ca}" "${4:-jks-key-password}" <<'PY'
+import pathlib, sys
+root, output, mode, identity, ca, password = sys.argv[1:]
+root = pathlib.Path(root)
+def escape(value):
+    return value.replace('\\', '\\\\').replace('\n', '\\n').replace('\r', '\\r')
+values = {'security.protocol': 'SSL', 'socket.timeout.ms': '5000', 'message.timeout.ms': '5000'}
+if mode == 'inline':
+    values['ssl.ca.pem'] = (root / (ca + '.pem')).read_text()
+    values['ssl.certificate.pem'] = (root / (identity + '.pem')).read_text()
+    values['ssl.key.pem'] = (root / (identity + '.encrypted.pem')).read_text()
+else:
+    values['ssl.ca.location'] = str(root / (ca + '.pem'))
+    values['ssl.certificate.location'] = str(root / (identity + '.pem'))
+    values['ssl.key.location'] = str(root / (identity + '.encrypted.pem'))
+values['ssl.key.password'] = password
+pathlib.Path(output).write_text(''.join(key + '=' + escape(value) + '\n' for key, value in values.items()))
+PY
+    }
+    for identity in client ec-client wrong-client; do
+        openssl pkcs8 -topk8 -in "$fixture/$identity.key" -out "$fixture/$identity.encrypted.pem" \
+            -v2 aes-256-cbc -passout pass:jks-key-password >/dev/null 2>&1
+    done
+    for mode in inline location; do
+        for identity in client ec-client; do
+            topic="pem-$mode-$identity"
+            pem_properties "$mode" "$identity"
+            cli topics create --topic "$topic" --partitions 1 --replication-factor 1 >/dev/null
+            printf 'pem-in-memory-record\n' | cli produce --topic "$topic" --sync >/dev/null
+            cli topics describe --topic "$topic" | jq -e '.errors == [] and (.data | length) == 1' >/dev/null
+            cli consume --topic "$topic" --partition 0 --offset earliest --max-messages 1 --timeout-ms 10000 | rg -q pem-in-memory-record
+            cli configs describe --entity-type broker-loggers --entity-name 1 | jq -e '.errors == [] and (.data | length) > 0' >/dev/null
+            echo "PASS PEM/$mode/$identity admin produce consume protocol"
+        done
+        pem_properties "$mode" client server-ca wrong-jks-password
+        paths "PEM/$mode/wrong-key-password"
+        pem_properties "$mode" client rogue-ca
+        paths "PEM/$mode/untrusted-server"
+        pem_properties "$mode" wrong-client
+        paths "PEM/$mode/untrusted-client"
+        pem_properties "$mode" client
+        bootstrap="127.0.0.1:$tls_port"
+        paths "PEM/$mode/hostname-mismatch"
+        bootstrap="localhost:$tls_port"
+    done
+    echo 'PASS encrypted PEM: 4 positive combinations and 32 negative checks'
+    exit 0
+fi
 if [[ $mode == --alias-only ]]; then
     for identity in rsa ec; do
         properties multi-key server-ca jks-store-password "$identity-key-password"

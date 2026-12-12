@@ -21,17 +21,15 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 #[cfg(feature = "socks5")]
 use tokio::time::timeout_at;
-use tokio_rustls::TlsConnector;
 use tokio_util::time::{DelayQueue, delay_queue};
 use tracing::{debug, error, info, trace, warn};
 
 use crate::CorrelationId;
 use crate::auth::msk_iam::MAX_SIGV4_CLOCK_SKEW_SECS;
-use crate::auth::tls::build_tls_connector;
-use crate::auth::{
-    AuthConfig, ChannelBinding, SaslMechanism, SecurityProtocol, connect_tls,
-    extract_tls_server_end_point,
+use crate::auth::tls::{
+    TransportConnector, build_transport_connector, connect_transport, transport_channel_binding,
 };
+use crate::auth::{AuthConfig, ChannelBinding, SaslMechanism, SecurityProtocol};
 use crate::error::{ErrorCode, KrafkaError, ProtocolErrorKind, Result};
 use crate::metrics::ConnectionMetrics;
 
@@ -342,7 +340,7 @@ pub struct ConnectionConfig {
     /// Wrapped in `Arc<ArcSwap<…>>` so that all clones of this config share
     /// the same connector and [`refresh_tls()`](ConnectionConfig::refresh_tls)
     /// atomically updates it for every future connection.
-    pub(crate) tls_connector: Arc<ArcSwap<Option<TlsConnector>>>,
+    pub(crate) tls_connector: Arc<ArcSwap<Option<TransportConnector>>>,
     /// TCP keepalive interval.
     ///
     /// When set, enables TCP keepalive on all broker connections with the
@@ -448,7 +446,7 @@ impl ConnectionConfig {
         if let Some(ref auth) = self.auth
             && let Some(ref tls_config) = auth.tls_config
         {
-            let connector = build_tls_connector(tls_config).await?;
+            let connector = build_transport_connector(tls_config).await?;
             self.tls_connector.store(Arc::new(Some(connector)));
         }
         Ok(())
@@ -475,7 +473,7 @@ impl ConnectionConfig {
         if let Some(ref auth) = self.auth
             && let Some(ref tls_config) = auth.tls_config
         {
-            let connector = build_tls_connector(tls_config).await?;
+            let connector = build_transport_connector(tls_config).await?;
             self.tls_connector.store(Arc::new(Some(connector)));
             info!("TLS connector refreshed from disk");
         }
@@ -1145,7 +1143,7 @@ impl BrokerConnection {
             // repeated disk I/O it entails.
             let connector = match &**config.tls_connector.load() {
                 Some(c) => c.clone(),
-                None => build_tls_connector(tls_config).await?,
+                None => build_transport_connector(tls_config).await?,
             };
 
             // Extract hostname (without port) for TLS SNI.
@@ -1158,7 +1156,7 @@ impl BrokerConnection {
             // `connecting` slot, every other task targeting this broker.
             let tls_stream = tokio::time::timeout_at(
                 handshake_deadline,
-                connect_tls(
+                connect_transport(
                     stream,
                     hostname,
                     tls_config.sni_hostname.as_deref(),
@@ -1191,7 +1189,7 @@ impl BrokerConnection {
                 // failure, and there is no in-band way to detect that, so the
                 // fallback has to be an explicit configuration choice.
                 let channel_binding = if auth.scram_channel_binding {
-                    extract_tls_server_end_point(&tls_stream)
+                    transport_channel_binding(&tls_stream)
                         .map(ChannelBinding::TlsServerEndPoint)
                         .unwrap_or(ChannelBinding::None)
                 } else {

@@ -1,6 +1,8 @@
 //! TLS support for Kafka connections.
 //!
-//! This module provides TLS encryption using rustls. All public functions are
+//! This module provides TLS encryption using rustls, with an optional native
+//! OpenSSL transport selected explicitly by the configuration. Public rustls
+//! functions retain their original signatures. All public functions are
 //! async and use `spawn_blocking` internally so that file I/O for certificates
 //! and keys never blocks the Tokio runtime.
 //!
@@ -31,6 +33,64 @@ use tracing::warn;
 use crate::auth::TlsConfig;
 use crate::error::{KrafkaError, Result};
 
+#[cfg(feature = "openssl-tls")]
+mod native;
+
+#[derive(Clone)]
+#[non_exhaustive]
+pub enum TransportConnector {
+    Rustls(TlsConnector),
+    #[cfg(feature = "openssl-tls")]
+    OpenSsl(openssl::ssl::SslConnector),
+}
+
+/// Build the explicitly selected transport, preserving the public rustls API.
+/// File I/O and native context construction run outside the async executor.
+pub async fn build_transport_connector(config: &TlsConfig) -> Result<TransportConnector> {
+    #[cfg(feature = "openssl-tls")]
+    if config.native_openssl {
+        let config = config.clone();
+        return tokio::task::spawn_blocking(move || native::build(&config))
+            .await
+            .map_err(|_| KrafkaError::config("Native TLS configuration task failed"))?
+            .map(TransportConnector::OpenSsl);
+    }
+    build_tls_connector(config)
+        .await
+        .map(TransportConnector::Rustls)
+}
+
+/// Upgrade an established TCP stream with the prebuilt transport connector.
+/// The returned stream implements AsyncRead + AsyncWrite + Unpin + Send.
+/// Callers impose their existing handshake deadline around this future.
+pub async fn connect_transport(
+    stream: TcpStream,
+    hostname: &str,
+    sni_hostname: Option<&str>,
+    connector: &TransportConnector,
+) -> Result<MaybeSecureStream> {
+    match connector {
+        TransportConnector::Rustls(connector) => {
+            connect_tls(stream, hostname, sni_hostname, connector)
+                .await
+                .map(|stream| MaybeSecureStream::Tls(Box::new(stream)))
+        }
+        #[cfg(feature = "openssl-tls")]
+        TransportConnector::OpenSsl(connector) => {
+            native::connect(stream, sni_hostname.unwrap_or(hostname), connector).await
+        }
+    }
+}
+
+pub(crate) fn transport_channel_binding(stream: &MaybeSecureStream) -> Option<Vec<u8>> {
+    match stream {
+        MaybeSecureStream::Tls(stream) => extract_tls_server_end_point(stream),
+        #[cfg(feature = "openssl-tls")]
+        MaybeSecureStream::OpenSsl(stream) => native::channel_binding(stream),
+        MaybeSecureStream::Plain(_) => None,
+    }
+}
+
 /// A stream that can be either plain TCP or TLS.
 #[non_exhaustive]
 pub enum MaybeSecureStream {
@@ -38,6 +98,9 @@ pub enum MaybeSecureStream {
     Plain(TcpStream),
     /// TLS-encrypted stream (boxed to reduce enum size).
     Tls(Box<TlsStream<TcpStream>>),
+    /// Native OpenSSL stream; verification is mandatory in this backend.
+    #[cfg(feature = "openssl-tls")]
+    OpenSsl(Box<tokio_openssl::SslStream<TcpStream>>),
 }
 
 impl AsyncRead for MaybeSecureStream {
@@ -47,6 +110,10 @@ impl AsyncRead for MaybeSecureStream {
         buf: &mut tokio::io::ReadBuf<'_>,
     ) -> std::task::Poll<std::io::Result<()>> {
         match self.get_mut() {
+            #[cfg(feature = "openssl-tls")]
+            MaybeSecureStream::OpenSsl(stream) => {
+                std::pin::Pin::new(stream.as_mut()).poll_read(cx, buf)
+            }
             MaybeSecureStream::Plain(stream) => std::pin::Pin::new(stream).poll_read(cx, buf),
             MaybeSecureStream::Tls(stream) => {
                 std::pin::Pin::new(stream.as_mut()).poll_read(cx, buf)
@@ -62,6 +129,10 @@ impl AsyncWrite for MaybeSecureStream {
         buf: &[u8],
     ) -> std::task::Poll<std::io::Result<usize>> {
         match self.get_mut() {
+            #[cfg(feature = "openssl-tls")]
+            MaybeSecureStream::OpenSsl(stream) => {
+                std::pin::Pin::new(stream.as_mut()).poll_write(cx, buf)
+            }
             MaybeSecureStream::Plain(stream) => std::pin::Pin::new(stream).poll_write(cx, buf),
             MaybeSecureStream::Tls(stream) => {
                 std::pin::Pin::new(stream.as_mut()).poll_write(cx, buf)
@@ -74,6 +145,10 @@ impl AsyncWrite for MaybeSecureStream {
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<std::io::Result<()>> {
         match self.get_mut() {
+            #[cfg(feature = "openssl-tls")]
+            MaybeSecureStream::OpenSsl(stream) => {
+                std::pin::Pin::new(stream.as_mut()).poll_flush(cx)
+            }
             MaybeSecureStream::Plain(stream) => std::pin::Pin::new(stream).poll_flush(cx),
             MaybeSecureStream::Tls(stream) => std::pin::Pin::new(stream.as_mut()).poll_flush(cx),
         }
@@ -84,6 +159,10 @@ impl AsyncWrite for MaybeSecureStream {
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<std::io::Result<()>> {
         match self.get_mut() {
+            #[cfg(feature = "openssl-tls")]
+            MaybeSecureStream::OpenSsl(stream) => {
+                std::pin::Pin::new(stream.as_mut()).poll_shutdown(cx)
+            }
             MaybeSecureStream::Plain(stream) => std::pin::Pin::new(stream).poll_shutdown(cx),
             MaybeSecureStream::Tls(stream) => std::pin::Pin::new(stream.as_mut()).poll_shutdown(cx),
         }

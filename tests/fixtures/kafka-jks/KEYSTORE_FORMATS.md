@@ -30,7 +30,9 @@ output are zeroized; public certificates remain public data.
   native OpenSSL writer oracles additionally prove empty/Unicode/paired-surrogate
   passwords. Correctness of every historical Java provider or arbitrary BER
   encoding is not claimed.
-* The prior common RSA and named-curve EC PKCS8 key scope remains explicit.
+* The N02 frozen network corpus covers RSA and named-curve EC PKCS8 keys.
+  Later native key-parser/transport extensions are tracked separately; these
+  N02 results do not claim network acceptance of other algorithms.
   JCEKS serialized SecretKey entries and PKCS12 non-TLS secret/CRL bags are
   rejected rather than deserialized or silently reinterpreted as PEM. This is
   TLS identity/truststore support, not arbitrary Java KeyStore object support.

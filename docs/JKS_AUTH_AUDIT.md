@@ -22,9 +22,13 @@ test oracles are distinct from runtime dependencies.
 `config::client_config` supplies in-memory PEM to librdkafka and `protocol_auth`
 supplies in-memory DER to krafka. PEM alias normalization alone is not JKS
 compatibility. Neither path creates a decrypted key file, calls Java or mutates
-the process environment. Supported identities are one RSA or named-curve EC
-PKCS#8 v0 key with a chain. JCEKS, PKCS12, other key algorithms/attributes and
-ambiguous multiple-key identities remain explicitly unsupported.
+the process environment. Multiple keys require explicit `ssl.keystore.alias`;
+only the selected key is decrypted. Native JCEKS and PKCS12 readers, with their
+integrity, bounds and actual dual-build acceptance, are documented separately in
+[native store formats](../tests/fixtures/kafka-jks/KEYSTORE_FORMATS.md).
+PKCS#8 v0 algorithms/attributes now use native validation without stripping
+AlgorithmIdentifier restrictions. Ed25519/Ed448/RSA-PSS parsing unit evidence
+does not substitute for their pending N15 server/TLS acceptance.
 
 JKS v1/v2 contains trusted certificate entries and protected PKCS#8 private keys.
 The store integrity check and Sun key protector use SHA-1 for legacy format
@@ -129,10 +133,14 @@ rather than repeating the frozen whole authentication matrix:
 - Explicit PEM CAs pin roots in the Rust transport. Empty or binary containers
   yielding zero PEM certificates are errors, rather than keeping system roots.
   Java PEM certificate-location aliases work in both transports.
-- Direct user inline PEM and encrypted-PEM password options remain native-SDK
-  capabilities; for SSL/SASL_SSL the Rust protocol transport rejects them before connecting,
-  instead of ignoring them. This does not affect internal JKS DER builders or
-  JKS-generated native in-memory PEM. Token SCRAM and JKS TLS are independent
+- Direct user inline PEM and encrypted-PEM password options now use shared
+  bounded OpenSSL parsing and key/leaf matching. Errors are redacted; private
+  DER/PEM owned copies are zeroized. The protocol uses memory DER and an optional
+  native TLS connector with mandatory hostname/peer verification and TLS >=1.2.
+  Existing rustls public APIs/defaults are retained; the application selects
+  native TLS for converted identities. C public getters retain their data,
+  with Debug redaction and the documented external-copy ownership boundary.
+  This does not change internal store builders. Token SCRAM and JKS TLS are independent
   layers and may be combined; tokenauth still requires SASL plus SCRAM.
 - Verifiable producer now uses common auth conversion/validation, including JKS.
   Its existing file-over-CLI-default precedence is retained and regression-tested;

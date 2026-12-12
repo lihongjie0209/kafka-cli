@@ -1,5 +1,7 @@
 //! Kafka client property loading and normalization.
 
+mod pem;
+
 use std::{
     collections::HashMap,
     fs::File,
@@ -99,6 +101,9 @@ fn build_client_config(values: &HashMap<String, String>) -> Result<ClientConfig>
     token_auth(values)?;
     validate_auth_selection(values)?;
     let material = store_material(values)?;
+    // Validate the same inline/encrypted material used by the protocol path.
+    // Keep native public configuration getters unchanged.
+    let _ = pem::material(values)?;
 
     let mut config = ClientConfig::new();
     for (key, value) in values {
@@ -134,7 +139,7 @@ fn build_client_config(values: &HashMap<String, String>) -> Result<ClientConfig>
     Ok(config)
 }
 
-/// Builds the pure-Rust admin client used for APIs absent from librdkafka.
+/// Builds the Rust protocol admin client used for APIs absent from librdkafka.
 pub async fn protocol_admin(
     bootstrap: &str,
     timeout: std::time::Duration,
@@ -294,15 +299,11 @@ fn validate_auth_selection(values: &HashMap<String, String>) -> Result<()> {
 }
 
 fn protocol_tls(values: &HashMap<String, String>, material: &StoreMaterial) -> Result<TlsConfig> {
-    if ["ssl.ca.pem", "ssl.certificate.pem", "ssl.key.pem"]
-        .iter()
-        .any(|key| values.contains_key(*key))
-    {
-        return Err(Error::Config("direct inline PEM properties are unsupported by the Rust protocol transport; use PEM locations or JKS stores".into()));
-    }
-    if material.identity.is_none() && values.contains_key("ssl.key.password") {
-        return Err(Error::Config("encrypted PEM key passwords are unsupported by the Rust protocol transport; use a JKS identity".into()));
-    }
+    let converted = pem::material(values)?;
+    let material = &StoreMaterial {
+        ca: material.ca.clone().or(converted.ca),
+        identity: material.identity.clone().or(converted.identity),
+    };
     let ca_path = values
         .get("ssl.ca.location")
         .or_else(|| values.get("ssl.truststore.location"));
@@ -324,7 +325,9 @@ fn protocol_tls(values: &HashMap<String, String>, material: &StoreMaterial) -> R
         tls = tls.with_ca_cert(ca);
     }
     if let Some((chain, key)) = &material.identity {
-        tls = tls.with_client_cert_der(chain.clone(), key.to_vec());
+        tls = tls
+            .with_client_cert_der(chain.clone(), key.to_vec())
+            .with_native_openssl();
     } else {
         match (
             values
@@ -581,7 +584,7 @@ mod tests {
             let mut values = HashMap::from([("security.protocol".into(), "SSL".into())]);
             values.insert(key.into(), "PRIVATE-SECRET-MARKER".into());
             let error = protocol_auth(&values).unwrap_err().to_string();
-            assert!(error.contains("unsupported"));
+            assert!(error.contains("invalid PEM"));
             assert!(!error.contains("PRIVATE-SECRET-MARKER"));
         }
     }

@@ -74,3 +74,20 @@ the existing ShareFetch MaxBytes field. `recv_buffer_size` forwards a positive
 u32-bounded size to the existing ConnectionConfig TCP receive-buffer setting;
 the existing socket constructor applies SO_RCVBUF. Default SDK behavior remains
 50 MiB fetch and OS-default receive buffer when these setters are unused.
+
+Optional native TLS delta: `openssl-tls` adds `TlsConfig::with_native_openssl`
+and an additive, feature-gated `MaybeSecureStream::OpenSsl` variant. Existing
+public rustls connector/configuration functions and default behavior remain.
+The additive public `auth::tls::{TransportConnector, build_transport_connector,
+connect_transport}` API permits other protocol clients to share this selection;
+the latter returns `MaybeSecureStream` (AsyncRead + AsyncWrite + Unpin + Send).
+The internal cached connector and transport dispatch use the same entry points. The native
+connector requires certificate/hostname verification and TLS 1.2 or newer,
+replaces default roots when explicit roots are supplied, and accepts client
+identity DER in memory. It never changes the environment or global providers.
+The existing connection deadline, refresh cache and SASL handshake are reused.
+`tokio-openssl` 0.6.5 is MIT/Apache-2.0 and wraps the existing OpenSSL dependency;
+no helper executable or additional crypto library is introduced. Upgrades must
+recheck original public API compatibility, hostname/CA rejection, handshake
+timeouts, PEM/store four-path fixtures, and feature-disabled compilation before
+removing/reapplying this delta. Upstream LICENSE-MIT/LICENSE-APACHE are retained.

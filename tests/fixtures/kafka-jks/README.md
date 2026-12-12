@@ -35,11 +35,14 @@ or silently treated as PEM. Token SCRAM login and TLS stores are independent,
 compatible layers. See [native store formats](KEYSTORE_FORMATS.md) for the new
 readers and their separate default/bundled validation status.
 
-Direct inline PEM and encrypted PEM passwords supplied by users are supported
-only where the native SDK supports them; Rust protocol SSL/SASL_SSL connections
-reject these options before connecting. Use PEM locations with unencrypted keys or JKS for
-the shared path. Internal JKS memory builders remain supported. Verifiable
+Direct inline PEM and encrypted PEM passwords use bounded native parsing shared
+by the C and Rust protocol entry points. The Rust protocol receives memory DER;
+the C configuration retains its original public getter values. No interactive
+password prompt, helper or plaintext conversion file is used. Internal store
+memory builders remain supported. Verifiable
 producer uses the same auth conversion while retaining file-over-default order.
+See [shared PEM acceptance](PEM_AUTH.md) for the frozen dual-build evidence and
+the additive public transport API used by other protocol clients.
 For repeated identical property names the Java properties last-value rule is
 unchanged. This is distinct from alias conflicts: equivalent aliases produce
 the same normalized configuration, while contradictory sources are errors.
@@ -54,8 +57,10 @@ the same normalized configuration, while contradictory sources are errors.
   decrypted, using `ssl.key.password` (or the store password when omitted).
   Alias metadata is consumed locally and is not an unknown librdkafka property.
 - Sun KeyProtector OID `1.3.6.1.4.1.42.2.17.1.1`, legacy SHA-1 format compatibility
-  through existing ring. Common PKCS#8 v0 RSA and named-curve EC identities are
-  supported; other algorithms/attributes are explicitly rejected. TLS backends
+  through existing ring. PKCS#8 v0 algorithms and attributes are validated by
+  native OpenSSL while preserving the AlgorithmIdentifier. RSA/EC network
+  acceptance and Ed25519/Ed448/RSA-PSS parser unit acceptance are separate
+  evidence; additional algorithm network cases remain the N15 queue. TLS backends
   still validate certificate DER, key internals, key/chain correspondence and
   peer trust. This implements a published Java format, not a new password cipher.
 - Full store digest checked before entries are interpreted; constant-time digest

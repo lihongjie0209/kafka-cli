@@ -464,6 +464,8 @@ impl fmt::Debug for AwsMskIamCredentials {
 /// CA bundle), use [`TlsConfig::insecure()`].
 #[derive(Clone)]
 pub struct TlsConfig {
+    #[cfg(feature = "openssl-tls")]
+    pub(crate) native_openssl: bool,
     pub(crate) memory: Option<Arc<TlsMaterial>>,
     /// Path to CA certificate file.
     pub(crate) ca_cert_path: Option<String>,
@@ -513,6 +515,8 @@ impl Default for TlsConfig {
     /// Returns a secure default: certificate verification enabled.
     fn default() -> Self {
         Self {
+            #[cfg(feature = "openssl-tls")]
+            native_openssl: false,
             memory: None,
             ca_cert_path: None,
             client_cert_path: None,
@@ -526,6 +530,13 @@ impl Default for TlsConfig {
 }
 
 impl TlsConfig {
+    /// Select native OpenSSL for identities outside the rustls signing-key set.
+    /// Peer certificate and hostname verification remain mandatory.
+    #[cfg(feature = "openssl-tls")]
+    pub fn with_native_openssl(mut self) -> Self {
+        self.native_openssl = true;
+        self
+    }
     /// Trust in-memory DER CA certificates. Existing file APIs remain available.
     pub fn with_ca_cert_der(mut self, certs: Vec<Vec<u8>>) -> Self {
         Arc::make_mut(self.memory.get_or_insert_with(Default::default)).ca = Some(certs);

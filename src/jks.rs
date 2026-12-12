@@ -390,33 +390,18 @@ fn validate_private_key(key: &[u8]) -> Result<()> {
     if seq.der(2)? != [0] {
         return Err(invalid("unsupported PKCS#8 version"));
     }
-    let mut algorithm = Reader(seq.der(0x30)?);
-    let oid = algorithm.der(6)?;
-    match oid {
-        // rsaEncryption and id-ecPublicKey: the common Java TLS entries.
-        [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 1, 1] => {
-            if !algorithm.0.is_empty() && !algorithm.der(5)?.is_empty() {
-                return Err(invalid("invalid RSA algorithm parameters"));
-            }
-        }
-        [0x2a, 0x86, 0x48, 0xce, 0x3d, 2, 1] => {
-            if algorithm.der(6)?.is_empty() {
-                return Err(invalid("missing named EC curve"));
-            }
-        }
-        _ => {
-            return Err(invalid(
-                "unsupported PKCS#8 algorithm (RSA and named-curve EC supported)",
-            ));
-        }
-    }
-    algorithm.end()?;
+    seq.der(0x30)?;
     if seq.der(4)?.is_empty() {
         return Err(invalid("empty private key"));
     }
-    // Optional attributes are not needed for TLS identities; reject rather
-    // than accepting an unparsed tail.
+    if !seq.0.is_empty() {
+        // Preserve attributes and AlgorithmIdentifier; native ASN.1 decoding
+        // validates their structure without stripping RSA-PSS restrictions.
+        seq.der(0xa0)?;
+    }
     seq.end()?;
+    openssl::pkey::PKey::private_key_from_pkcs8(key)
+        .map_err(|_| invalid("invalid or unsupported native PKCS#8 private key"))?;
     Ok(())
 }
 
@@ -439,6 +424,45 @@ pub fn pem(label: &str, bytes: &[u8]) -> Zeroizing<String> {
 mod tests {
     use super::*;
     use ring::rand::SecureRandom;
+
+    #[test]
+    fn native_pkcs8_preserves_algorithms_and_accepts_attributes() {
+        use openssl::{
+            pkey::{Id, PKey},
+            pkey_ctx::PkeyCtx,
+        };
+        let mut pss = PkeyCtx::new_id(Id::RSA_PSS).unwrap();
+        pss.keygen_init().unwrap();
+        pss.set_rsa_keygen_bits(2048).unwrap();
+        let keys = [
+            PKey::generate_ed25519().unwrap(),
+            PKey::generate_ed448().unwrap(),
+            pss.keygen().unwrap(),
+        ];
+        for private in keys {
+            let key = Zeroizing::new(private.private_key_to_pkcs8().unwrap());
+            validate_private_key(&key).unwrap();
+            let decoded = PKey::private_key_from_pkcs8(&key).unwrap();
+            assert_eq!(decoded.id(), private.id());
+            assert!(decoded.public_eq(&private));
+            let mut reader = Reader(&key);
+            let mut body = Zeroizing::new(reader.der(0x30).unwrap().to_vec());
+            body.extend_from_slice(&[0xa0, 0]);
+            let length = body.len().to_be_bytes();
+            let length = &length[length.iter().position(|b| *b != 0).unwrap()..];
+            let mut attributes = Zeroizing::new(vec![0x30]);
+            if body.len() < 128 {
+                attributes.push(u8::try_from(body.len()).unwrap());
+            } else {
+                attributes.push(0x80 | u8::try_from(length.len()).unwrap());
+                attributes.extend_from_slice(length);
+            }
+            attributes.extend_from_slice(&body);
+            validate_private_key(&attributes).unwrap();
+            attributes.push(0);
+            assert!(validate_private_key(&attributes).is_err());
+        }
+    }
 
     #[test]
     fn openjdk_oracles_non_ascii_passwords_rsa_ec_and_aliases() {

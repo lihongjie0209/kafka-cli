@@ -43,7 +43,7 @@ java-properties = "2.0"
 java_regex = "=0.1.0"
 libc = "0.2"
 lz4_flex = { version = "0.11", features = ["frame"] }
-krafka = { version = "0.14", features = ["native-tls-roots", "unstable-protocol", "zstd"] }
+krafka = { version = "0.14", features = ["native-tls-roots", "openssl-tls", "unstable-protocol", "zstd"] }
 pbkdf2 = "0.12"
 openssl = "0.10"
 openssl-sys = "0.9"
