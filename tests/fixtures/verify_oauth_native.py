@@ -201,7 +201,7 @@ def main():
 
     def java(klass, *tail):
         return ["java", "-Xms32m", "-Xmx384m", "-XX:ActiveProcessorCount=2",
-                f"-Dorg.apache.kafka.sasl.oauthbearer.allowed.urls={issuer_url}/jwks", "-cp", str(home / "libs" / "*"), klass, *map(str, tail)]
+                f"-Dorg.apache.kafka.sasl.oauthbearer.allowed.urls={issuer_url}/jwks", "-cp", str(classes) + os.pathsep + str(home / "libs" / "*"), klass, *map(str, tail)]
 
     try:
         tls_files(root)
@@ -222,7 +222,8 @@ def main():
         classes = root / "oracle-classes"
         classes.mkdir()
         run("oracle-compile", ["javac", "-J-Xms32m", "-J-Xmx256m", "-proc:none", "-cp", str(home / "libs" / "*"),
-                               "-d", classes, Path(__file__).with_name("OAuthRetrieverOracle.java")], category="setup")
+                               "-d", classes, Path(__file__).with_name("OAuthRetrieverOracle.java"),
+                               Path(__file__).with_name("OAuthValidatorDiagnostic.java")], category="setup")
         config = root / "server.properties"
         config.write_text(f"""process.roles=broker,controller
 node.id=1
@@ -250,11 +251,16 @@ sasl.oauthbearer.expected.audience={oracle.audience}
                 out.write(f"listeners=PLAINTEXT://127.0.0.1:{plain},CONTROLLER://127.0.0.1:{controller},OAUTH://127.0.0.1:{oauth_plain},OAUTHSSL://127.0.0.1:{oauth_ssl},OAUTHREFRESH://127.0.0.1:{oauth_refresh}\n")
                 out.write(f"advertised.listeners=PLAINTEXT://{endpoint},OAUTH://localhost:{oauth_plain},OAUTHSSL://localhost:{oauth_ssl},OAUTHREFRESH://localhost:{oauth_refresh}\n")
                 out.write("listener.security.protocol.map=PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,OAUTH:SASL_PLAINTEXT,OAUTHSSL:SASL_SSL,OAUTHREFRESH:SASL_PLAINTEXT\n")
-                out.write("listener.name.oauthrefresh.oauthbearer.connections.max.reauth.ms=1000\nsasl.oauthbearer.clock.skew.seconds=0\n")
+                # Kafka refuses successive server reauth starts less than one
+                # second apart; librdkafka schedules at 90% of this limit.
+                # Five seconds exercises repeated reauth without making the
+                # fixture's session itself violate that server rate limit.
+                out.write("listener.name.oauthrefresh.oauthbearer.connections.max.reauth.ms=5000\nsasl.oauthbearer.clock.skew.seconds=0\n")
                 listeners.append("oauthrefresh")
             for listener in listeners:
                 out.write(f"listener.name.{listener}.oauthbearer.sasl.jaas.config=org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required;\n")
-                out.write(f"listener.name.{listener}.oauthbearer.sasl.server.callback.handler.class=org.apache.kafka.common.security.oauthbearer.OAuthBearerValidatorCallbackHandler\n")
+                handler = "OAuthValidatorDiagnostic" if listener == "oauthrefresh" else "org.apache.kafka.common.security.oauthbearer.OAuthBearerValidatorCallbackHandler"
+                out.write(f"listener.name.{listener}.oauthbearer.sasl.server.callback.handler.class={handler}\n")
         run("format", [binary, "storage", "format", "--config", config, "--cluster-id", "MkU3OEVBNTcwNTJENDM2Qk", "--release-version", "4.3-IV0"], category="setup")
         with (root / "broker.log").open("wb") as log:
             broker = subprocess.Popen(java("kafka.Kafka", config), stdout=log, stderr=subprocess.STDOUT)
@@ -368,7 +374,8 @@ sasl.oauthbearer.expected.audience={oracle.audience}
                                 f"sasl.oauthbearer.client.id={client}\nsasl.oauthbearer.client.secret={oracle.secrets[client]}\n"
                                 "sasl.login.read.timeout.ms=5000\nsasl.login.connect.timeout.ms=2000\nsocket.timeout.ms=5000\n")
                 paths[mode] = str(path)
-            paths.update({"bootstrap": f"localhost:{oauth_refresh}", "events": str(oracle.events), "control": str(oracle.control)})
+            paths.update({"bootstrap": f"localhost:{oauth_refresh}", "events": str(oracle.events), "control": str(oracle.control),
+                          "broker_events": str(root / "broker.log")})
             (root / "oauth-refresh-info.json").write_text(json.dumps(paths))
             refresh_binary = Path(args.refresh_test_binary).resolve()
             # cwd is the only input locator; no credential/environment mutation.

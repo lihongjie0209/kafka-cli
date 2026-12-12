@@ -130,3 +130,11 @@ These baseline binaries precede additional file-URL percent decoding and expande
 configuration-secret classification; those changes have separate configuration
 and CLI tests and are not represented as a full broker matrix of the later
 source revision. The final N04 freeze follows the assertion increment.
+
+The assertion increment and corrected real-broker refresh acceptance are
+recorded in [OAUTH_REAUTH_EVIDENCE.md](../tests/fixtures/OAUTH_REAUTH_EVIDENCE.md).
+It distinguishes each frozen binary's 216 positive / 136 negative CLI cases
+and six Java oracle cases from the separately passing default/bundled refresh
+closure. Both builds have `native-gssapi` disabled. The preserved one-second
+session failures are superseded only for the fixture by five-second sessions;
+JWT lifetime, zero skew and all authentication-failure assertions remain.
