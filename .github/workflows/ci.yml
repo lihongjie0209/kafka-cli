@@ -176,6 +176,8 @@ jobs:
           tar -xzf "$RUNNER_TEMP/kafka-oracle.tgz" -C .kafka
       - name: Verify official decoders and three bootstrap modes
         run: python3 tests/fixtures/verify_offline.py --kafka-home .kafka/kafka_2.13-4.3.1 --binary target/debug/kafka --startup
+      - name: Verify decoder record and version matrix
+        run: python3 tests/fixtures/verify_decoder_matrix.py --kafka-home .kafka/kafka_2.13-4.3.1 --binary target/debug/kafka
       - name: Verify native storage release mappings
         run: python3 tests/fixtures/verify_storage_mapping.py --kafka-home .kafka/kafka_2.13-4.3.1 --binary target/debug/kafka
       - name: Verify multi-controller initialization and joining
