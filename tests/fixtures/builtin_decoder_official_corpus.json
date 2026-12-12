@@ -1,0 +1,907 @@
+{
+  "fixtures": [
+    {
+      "name": "int-extremes-none",
+      "key_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "expected": [
+        "key: -2147483648 payload: 2147483647"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABA/////wJxNWo8AAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAARwAAAAIgAAAAAh/////AA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "long-extremes-none",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "expected": [
+        "key: -9223372036854775808 payload: 9223372036854775807"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABI/////wK9VgTgAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAASwAAAAQgAAAAAAAAAAQf/////////8A",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "mixed-none",
+      "key_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "expected": [
+        "key: -17 payload: 1234567890123"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABE/////wLvUfK7AAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAASQAAAAI////7xAAAAEfcfsEywA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "trailing-none",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "expected": [
+        "key: -99 payload: -77"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABM/////wI2DjAhAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAATQAAAAW/////////50AAAAS////swAAAAAAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "null-none",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "expected": [
+        "key: null payload: null"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAAA4/////wLqDQrqAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAQwAAAABAQA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "null-key-none",
+      "key_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "expected": [
+        "key: null payload: 99"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABA/////wK9gowfAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAARwAAAABEAAAAAAAAABjAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "null-value-none",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "expected": [
+        "key: -99 payload: null"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABA/////wKAtqBiAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAARwAAAAQ/////////50BAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "short-key-none",
+      "key_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "error": true,
+      "bytes": "AAAAAAAAAAAAAABA/////wKHJoBFAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAARwAAAAGAAAACnZhbHVlAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "short-value-none",
+      "key_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "error": true,
+      "bytes": "AAAAAAAAAAAAAABC/////wLm+jUSAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAASAAAAAGa2V5DgAAAAAAAAAA",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "empty-numeric-none",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "error": true,
+      "bytes": "AAAAAAAAAAAAAAA4/////wJc7gDjAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAQwAAAAAAAA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "raw-none",
+      "key_decoder": "org.apache.kafka.tools.api.DefaultDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.DefaultDecoder",
+      "expected": [
+        "key: [0, 127, -128, -1] payload: []"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAAA8/////wIlaGRFAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAARQAAAAIAH+A/wAA",
+      "raw_array": true,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "utf8-none",
+      "key_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "expected": [
+        "key: \u4e2d\u6587\ud83d\ude00 payload: \ufffd"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABD/////wKg6H+oAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAASIAAAAU5Lit5paH8J+YgAL/AA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "int-extremes-gzip",
+      "key_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "expected": [
+        "key: -2147483648 payload: 2147483647"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABS/////wKnS3kXAAEAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAR+LCAAAAAAAAP+TYWBg4GgAEfX///9nAAAV5+ruDwAAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "long-extremes-gzip",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "expected": [
+        "key: -9223372036854775808 payload: 9223372036854775807"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABT/////wKN3ke/AAEAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAR+LCAAAAAAAAP/TYWBgEGhggACB+v8QwAAA9nVZrBcAAAA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "mixed-gzip",
+      "key_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "expected": [
+        "key: -17 payload: 1234567890123"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABY/////wKD4ul9AAEAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAR+LCAAAAAAAAP9TYWBg4Pj///97AQYGRvnC3yynGQB/+FSTEwAAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "trailing-gzip",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "expected": [
+        "key: -99 payload: -77"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABV/////wIPPf3dAAEAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAR+LCAAAAAAAAP8zYWBgEPsPAXOBbCEgvZkBDABuT9A5GwAAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "null-gzip",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "expected": [
+        "key: null payload: null"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABM/////wIHIz6LAAEAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAR+LCAAAAAAAAP/jYWBgYGRkAAB87hVCBwAAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "null-key-gzip",
+      "key_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "expected": [
+        "key: null payload: 99"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABP/////wLrF95lAAEAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAR+LCAAAAAAAAP+TYWBgYBRggIBkBgAAU7R+DwAAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "null-value-gzip",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "expected": [
+        "key: -99 payload: null"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABP/////wLwmpfFAAEAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAR+LCAAAAAAAAP+TYWBgEPgPAXMZGQBdFrJ4DwAAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "short-key-gzip",
+      "key_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "error": true,
+      "bytes": "AAAAAAAAAAAAAABS/////wJ9OkoaAAEAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAR+LCAAAAAAAAP+TYWBgYANirrLEnNJUBgCCbejYDwAAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "short-value-gzip",
+      "key_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "error": true,
+      "bytes": "AAAAAAAAAAAAAABQ/////wIXHxMlAAEAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAR+LCAAAAAAAAP9TYGBgYMtOreRjgAIAJpt0/REAAAA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "empty-numeric-gzip",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "error": true,
+      "bytes": "AAAAAAAAAAAAAABI/////wIJQxKDAAEAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAR+LCAAAAAAAAP/jYQADAAq1zFoHAAAA",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "raw-gzip",
+      "key_decoder": "org.apache.kafka.tools.api.DefaultDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.DefaultDecoder",
+      "expected": [
+        "key: [0, 127, -128, -1] payload: []"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABQ/////wI6m39QAAEAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAR+LCAAAAAAAAP8TYWBg4GCob/jPwAAACr0EbgsAAAA=",
+      "raw_array": true,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "utf8-gzip",
+      "key_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "expected": [
+        "key: \u4e2d\u6587\ud83d\ude00 payload: \ufffd"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABY/////wJ6LjtvAAEAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAR+LCAAAAAAAAP9TYmBgEHmyY+2zae0f5s9oYPrPAAD7RfCoEgAAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "int-extremes-snappy",
+      "key_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "expected": [
+        "key: -2147483648 payload: 2147483647"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABW/////wJ1ggToAAIAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAYJTTkFQUFkAAAAAAQAAAAEAAAARDzgcAAAACIAAAAAIf////wA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "long-extremes-snappy",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "expected": [
+        "key: -9223372036854775808 payload: 9223372036854775807"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABb/////wIuIwbXAAIAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAYJTTkFQUFkAAAAAAQAAAAEAAAAWFxgsAAAAEIAACQEkEH//////////AA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "mixed-snappy",
+      "key_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "expected": [
+        "key: -17 payload: 1234567890123"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABa/////wLXEz8HAAIAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAYJTTkFQUFkAAAAAAQAAAAEAAAAVE0gkAAAACP///+8QAAABH3H7BMsA",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "trailing-snappy",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "expected": [
+        "key: -99 payload: -77"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABf/////wJ54NGhAAIAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAYJTTkFQUFkAAAAAAQAAAAEAAAAaGxQ0AAAAFv8JATidAAAAEv///7MAAAAAAAA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "null-snappy",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "expected": [
+        "key: null payload: null"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABO/////wJ+AFBuAAIAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAYJTTkFQUFkAAAAAAQAAAAEAAAAJBxgMAAAAAQEA",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "null-key-snappy",
+      "key_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "expected": [
+        "key: null payload: 99"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABW/////wK5NeLLAAIAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAYJTTkFQUFkAAAAAAQAAAAEAAAARDzgcAAAAARAAAAAAAAAAYwA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "null-value-snappy",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "expected": [
+        "key: -99 payload: null"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABW/////wKEAc62AAIAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAYJTTkFQUFkAAAAAAQAAAAEAAAARDzgcAAAAEP////////+dAQA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "short-key-snappy",
+      "key_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "error": true,
+      "bytes": "AAAAAAAAAAAAAABW/////wKDke6RAAIAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAYJTTkFQUFkAAAAAAQAAAAEAAAARDzgcAAAABgAAAAp2YWx1ZQA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "short-value-snappy",
+      "key_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "error": true,
+      "bytes": "AAAAAAAAAAAAAABY/////wJw81Y3AAIAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAYJTTkFQUFkAAAAAAQAAAAEAAAATEUAgAAAABmtleQ4AAAAAAAAAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "empty-numeric-snappy",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "error": true,
+      "bytes": "AAAAAAAAAAAAAABO/////wLI41pnAAIAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAYJTTkFQUFkAAAAAAQAAAAEAAAAJBxgMAAAAAAAA",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "raw-snappy",
+      "key_decoder": "org.apache.kafka.tools.api.DefaultDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.DefaultDecoder",
+      "expected": [
+        "key: [0, 127, -128, -1] payload: []"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABS/////wJno0OYAAIAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAYJTTkFQUFkAAAAAAQAAAAEAAAANCygUAAAACAB/gP8AAA==",
+      "raw_array": true,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "utf8-snappy",
+      "key_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "expected": [
+        "key: \u4e2d\u6587\ud83d\ude00 payload: \ufffd"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABZ/////wIg9FszAAIAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAYJTTkFQUFkAAAAAAQAAAAEAAAAUEkQiAAAAFOS4reaWh/CfmIAC/wA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "int-extremes-lz4",
+      "key_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "expected": [
+        "key: -2147483648 payload: 2147483647"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABP/////wIJgG/SAAMAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAQQiTRhgQIIPAACAHAAAAAiAAAAACH////8AAAAAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "long-extremes-lz4",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "expected": [
+        "key: -9223372036854775808 payload: 9223372036854775807"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABV/////wIwxRmiAAMAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAQQiTRhgQIIVAAAAciwAAAAQgAABAKAQf/////////8AAAAAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "mixed-lz4",
+      "key_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "expected": [
+        "key: -17 payload: 1234567890123"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABT/////wIILYpKAAMAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAQQiTRhgQIITAACAJAAAAAj////vEAAAAR9x+wTLAAAAAAA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "trailing-lz4",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "expected": [
+        "key: -99 payload: -77"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABa/////wILIjI/AAMAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAQQiTRhgQIIaAAAAYjQAAAAW/wEA8ACdAAAAEv///7MAAAAAAAAAAAAA",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "null-lz4",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "expected": [
+        "key: null payload: null"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABH/////wIHWj2MAAMAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAQQiTRhgQIIHAACADAAAAAEBAAAAAAA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "null-key-lz4",
+      "key_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "expected": [
+        "key: null payload: 99"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABP/////wKPHsDSAAMAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAQQiTRhgQIIPAACAHAAAAAEQAAAAAAAAAGMAAAAAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "null-value-lz4",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "expected": [
+        "key: -99 payload: null"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABP/////wKMHtXYAAMAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAQQiTRhgQIIPAACAHAAAABD/////////nQEAAAAAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "short-key-lz4",
+      "key_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "error": true,
+      "bytes": "AAAAAAAAAAAAAABP/////wKzs+0eAAMAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAQQiTRhgQIIPAACAHAAAAAYAAAAKdmFsdWUAAAAAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "short-value-lz4",
+      "key_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "error": true,
+      "bytes": "AAAAAAAAAAAAAABR/////wIXusQdAAMAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAQQiTRhgQIIRAACAIAAAAAZrZXkOAAAAAAAAAAAAAAAA",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "empty-numeric-lz4",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "error": true,
+      "bytes": "AAAAAAAAAAAAAABH/////wKAaXpdAAMAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAQQiTRhgQIIHAACADAAAAAAAAAAAAAA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "raw-lz4",
+      "key_decoder": "org.apache.kafka.tools.api.DefaultDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.DefaultDecoder",
+      "expected": [
+        "key: [0, 127, -128, -1] payload: []"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABL/////wJBc4xWAAMAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAQQiTRhgQIILAACAFAAAAAgAf4D/AAAAAAAA",
+      "raw_array": true,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "utf8-lz4",
+      "key_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "expected": [
+        "key: \u4e2d\u6587\ud83d\ude00 payload: \ufffd"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABS/////wJ0NYvlAAMAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAQQiTRhgQIISAACAIgAAABTkuK3mlofwn5iAAv8AAAAAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "int-extremes-zstd",
+      "key_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "expected": [
+        "key: -2147483648 payload: 2147483647"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABM/////wKbOXtFAAQAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAASi1L/0AWHgAABwAAAAIgAAAAAh/////AAEAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "long-extremes-zstd",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "expected": [
+        "key: -9223372036854775808 payload: 9223372036854775807"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABU/////wLlq0IkAAQAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAASi1L/0AWLgAACwAAAAQgAAAAAAAAAAQf/////////8AAQAA",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "mixed-zstd",
+      "key_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "expected": [
+        "key: -17 payload: 1234567890123"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABQ/////wJB+UPEAAQAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAASi1L/0AWJgAACQAAAAI////7xAAAAEfcfsEywABAAA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "trailing-zstd",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "expected": [
+        "key: -99 payload: -77"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABY/////wKXDFmWAAQAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAASi1L/0AWNgAADQAAAAW/////////50AAAAS////swAAAAAAAAEAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "null-zstd",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "expected": [
+        "key: null payload: null"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABE/////wKigYFYAAQAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAASi1L/0AWDgAAAwAAAABAQABAAA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "null-key-zstd",
+      "key_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "expected": [
+        "key: null payload: 99"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABM/////wLkHNgBAAQAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAASi1L/0AWHgAABwAAAABEAAAAAAAAABjAAEAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "null-value-zstd",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "expected": [
+        "key: -99 payload: null"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABM/////wLqPUkSAAQAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAASi1L/0AWHgAABwAAAAQ/////////50BAAEAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "short-key-zstd",
+      "key_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "error": true,
+      "bytes": "AAAAAAAAAAAAAABM/////wKSqsl9AAQAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAASi1L/0AWHgAABwAAAAGAAAACnZhbHVlAAEAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "short-value-zstd",
+      "key_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "error": true,
+      "bytes": "AAAAAAAAAAAAAABO/////wLPZVhBAAQAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAASi1L/0AWIgAACAAAAAGa2V5DgAAAAAAAAAAAQAA",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "empty-numeric-zstd",
+      "key_decoder": "org.apache.kafka.tools.api.LongDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.IntegerDecoder",
+      "error": true,
+      "bytes": "AAAAAAAAAAAAAABE/////wJ1oIXtAAQAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAASi1L/0AWDgAAAwAAAAAAAABAAA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "raw-zstd",
+      "key_decoder": "org.apache.kafka.tools.api.DefaultDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.DefaultDecoder",
+      "expected": [
+        "key: [0, 127, -128, -1] payload: []"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABI/////wI41Nu+AAQAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAASi1L/0AWFgAABQAAAAIAH+A/wAAAQAA",
+      "raw_array": true,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "utf8-zstd",
+      "key_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "expected": [
+        "key: \u4e2d\u6587\ud83d\ude00 payload: \ufffd"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABP/////wJQ9unyAAQAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAASi1L/0AWJAAACIAAAAU5Lit5paH8J+YgAL/AAEAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "utf8-malformed-0-none",
+      "key_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "expected": [
+        "key: \ufffd payload: \ufffd"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAAA+/////wKo5KlWAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAARgAAAAG7aCABu2ggAA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "utf8-malformed-1-none",
+      "key_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "expected": [
+        "key: \ufffd payload: \ufffd"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAAA8/////wJNWfdCAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAARQAAAAE7aAE7aAA",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "utf8-malformed-2-none",
+      "key_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "expected": [
+        "key: \ufffdA payload: \ufffdA"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAAA+/////wJCror4AAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAARgAAAAG7aBBBu2gQQA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "utf8-malformed-3-none",
+      "key_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "expected": [
+        "key: \ufffd\ufffd\ufffd payload: \ufffd\ufffd\ufffd"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAAA+/////wIOwtLCAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAARgAAAAG4ICABuCAgAA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "utf8-malformed-4-none",
+      "key_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "expected": [
+        "key: \ufffd\ufffd\ufffd\ufffd payload: \ufffd\ufffd\ufffd\ufffd"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAABA/////wLcWtSwAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAARwAAAAI9JCAgAj0kICAAA==",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "utf8-malformed-5-none",
+      "key_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "expected": [
+        "key: \ufffd payload: \ufffd"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAAA8/////wKdVj8JAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAARQAAAAE8J8E8J8A",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "utf8-malformed-6-none",
+      "key_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "expected": [
+        "key: \ufffd\ufffd payload: \ufffd\ufffd"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAAA8/////wKdjFkjAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAARQAAAAEwK8EwK8A",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "utf8-malformed-7-none",
+      "key_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "expected": [
+        "key: \ufffd payload: \ufffd"
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAAA8/////wLU8/C/AAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAARQAAAAE4oIE4oIA",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "utf8-malformed-8-none",
+      "key_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "value_decoder": "org.apache.kafka.tools.api.StringDecoder",
+      "expected": [
+        "key:  payload: "
+      ],
+      "error": false,
+      "bytes": "AAAAAAAAAAAAAAA4/////wJc7gDjAAAAAAAAAAAAAAAABNIAAAAAAAAE0v//////////////////AAAAAQwAAAAAAAA=",
+      "raw_array": false,
+      "oracle": "Kafka 4.3.1 actual tools-api Decoder implementations and MemoryRecords writer"
+    },
+    {
+      "name": "magic0-none",
+      "key_decoder": "kafka.serializer.LongDecoder",
+      "value_decoder": "kafka.serializer.IntegerDecoder",
+      "expected": [
+        "key: -9223372036854775808 payload: 0",
+        "key: 9223372036854775807 payload: -1",
+        "key: -123 payload: -123",
+        "key: null payload: null"
+      ],
+      "bytes": "AAAAAAAAACkAAAAftR8piQAAAAAACoAAAAAAAAAAAAAAAAAHAAAAAAAAAAAAAAAAAAAqAAAAH19nPT4AAAAAAAp//////////wAAAAAAB/////8AAAAAAAAAAAAAKwAAAB9RDom7AAAAAAAK/////////4UAAAAAAAf///+FAAAAAAAAAAAAACwAAAAOp+xoAwAA//////////8=",
+      "error": false,
+      "oracle": "Kafka 3.6.2 actual kafka.serializer decoders and legacy MemoryRecords writer"
+    },
+    {
+      "name": "magic0-gzip",
+      "key_decoder": "kafka.serializer.LongDecoder",
+      "value_decoder": "kafka.serializer.IntegerDecoder",
+      "expected": [
+        "key: -9223372036854775808 payload: 0",
+        "key: 9223372036854775807 payload: -1",
+        "key: -123 payload: -123",
+        "key: null payload: null"
+      ],
+      "bytes": "AAAAAAAAACwAAABnFt8HzQAB/////wAAAFkfiwgAAAAAAAD/Y2AAA00glt8qr9kJ5nE1MCABdgYUoAVSGp9uawdRWv8fAiBK4Sww0AYpDeTr3A1RClXZClfailCqA8R8y99kMDMwQJX9BwDpQCNpmwAAAA==",
+      "error": false,
+      "oracle": "Kafka 3.6.2 actual kafka.serializer decoders and legacy MemoryRecords writer"
+    },
+    {
+      "name": "magic0-snappy",
+      "key_decoder": "kafka.serializer.LongDecoder",
+      "value_decoder": "kafka.serializer.IntegerDecoder",
+      "expected": [
+        "key: -9223372036854775808 payload: 0",
+        "key: 9223372036854775807 payload: -1",
+        "key: -123 payload: -123",
+        "key: null payload: null"
+      ],
+      "bytes": "AAAAAAAAACwAAACNyKSEbwAC/////wAAAH+CU05BUFBZAAAAAAEAAAABAAAAa5sBAAAJASApAAAAH7UfKYkFDwQKgAUHDQEABw0IDQEAKgErDF9nPT4FEAgKf/8JAQUOAAcBDAUKBQEgKwAAAB9RDom7BQ4ACgEdDP///4UFDgErCQoFAUgsAAAADqfsaAMAAP//////////",
+      "error": false,
+      "oracle": "Kafka 3.6.2 actual kafka.serializer decoders and legacy MemoryRecords writer"
+    },
+    {
+      "name": "magic0-lz4",
+      "key_decoder": "kafka.serializer.LongDecoder",
+      "value_decoder": "kafka.serializer.IntegerDecoder",
+      "expected": [
+        "key: -9223372036854775808 payload: 0",
+        "key: 9223372036854775807 payload: -1",
+        "key: -123 payload: -123",
+        "key: null payload: null"
+      ],
+      "bytes": "AAAAAAAAACwAAACOWOX8WQAD/////wAAAIAEIk0YYEAacQAAABIAAQCRKQAAAB+1HymJDwAhCoAHAAMCABMHCAADAgAQKisAQV9nPT4QADIKf/8BAAEOABAHDAABCgABAgAQKysAQVEOibsOABAKHQBB////hQ4AACsAAgoAAQIA8AQsAAAADqfsaAMAAP//////////AAAAAA==",
+      "error": false,
+      "oracle": "Kafka 3.6.2 actual kafka.serializer decoders and legacy MemoryRecords writer"
+    },
+    {
+      "name": "magic1-none",
+      "key_decoder": "kafka.serializer.LongDecoder",
+      "value_decoder": "kafka.serializer.IntegerDecoder",
+      "expected": [
+        "key: -9223372036854775808 payload: 0",
+        "key: 9223372036854775807 payload: -1",
+        "key: -123 payload: -123",
+        "key: null payload: null"
+      ],
+      "bytes": "AAAAAAAAACkAAAAnIUXvswEAAAAAAAAABNIAAAAKgAAAAAAAAAAAAAAAAAcAAAAAAAAAAAAAAAAAACoAAAAnyz37BAEAAAAAAAAABNIAAAAKf/////////8AAAAAAAf/////AAAAAAAAAAAAACsAAAAnxVRPgQEAAAAAAAAABNIAAAAK/////////4UAAAAAAAf///+FAAAAAAAAAAAAACwAAAAW6E6kXwEAAAAAAAAABNP//////////w==",
+      "error": false,
+      "oracle": "Kafka 3.6.2 actual kafka.serializer decoders and legacy MemoryRecords writer"
+    },
+    {
+      "name": "magic1-gzip",
+      "key_decoder": "kafka.serializer.LongDecoder",
+      "value_decoder": "kafka.serializer.IntegerDecoder",
+      "expected": [
+        "key: -9223372036854775808 payload: 0",
+        "key: 9223372036854775807 payload: -1",
+        "key: -123 payload: -123",
+        "key: null payload: null"
+      ],
+      "bytes": "AAAAAAAAACwAAABz49nfRwEBAAAAAAAABNP/////AAAAXR+LCAAAAAAAAP9jYIADdUXX95sZoRyWS0CCq4EBCbAzoACQSvXTtr9ZULXU/4cAiBY4CwyYQFqOhvg3omqB6miFa2lFaGEGYrEXfkvi4VouQ5X/BwAYXZttuwAAAA==",
+      "error": false,
+      "oracle": "Kafka 3.6.2 actual kafka.serializer decoders and legacy MemoryRecords writer"
+    },
+    {
+      "name": "magic1-snappy",
+      "key_decoder": "kafka.serializer.LongDecoder",
+      "value_decoder": "kafka.serializer.IntegerDecoder",
+      "expected": [
+        "key: -9223372036854775808 payload: 0",
+        "key: 9223372036854775807 payload: -1",
+        "key: -123 payload: -123",
+        "key: null payload: null"
+      ],
+      "bytes": "AAAAAAAAACwAAACgSEnJGAECAAAAAAAABNP/////AAAAioJTTkFQUFkAAAAAAQAAAAEAAAB2uwEAABkBFCchRe+zAQ0QHATSAAAACoAAHQEABx0MCAAAAAEqECfLPfsEAQkBAQQE0gEzBH//CQEAAAEBAAcBDAEJCQEgAgAAACfFVE+BNjMAASUM////hQUlATMJCgUBIAMAAAAW6E6kXxUzINP//////////w==",
+      "error": false,
+      "oracle": "Kafka 3.6.2 actual kafka.serializer decoders and legacy MemoryRecords writer"
+    },
+    {
+      "name": "magic1-lz4",
+      "key_decoder": "kafka.serializer.LongDecoder",
+      "value_decoder": "kafka.serializer.IntegerDecoder",
+      "expected": [
+        "key: -9223372036854775808 payload: 0",
+        "key: 9223372036854775807 payload: -1",
+        "key: -123 payload: -123",
+        "key: null payload: null"
+      ],
+      "bytes": "AAAAAAAAACwAAACfQ387gwEDAAAAAAAABNP/////AAAAiQQiTRhgQIJ6AAAAFgABAGMnIUXvswEQAHME0gAAAAqADgABAgARBwYABQIAACoAUCfLPfsECQAAAgACMwAif/8BAAASACAABwwAAQoAAQIAmgIAAAAnxVRPgTMAACUAQf///4UkAAAzAAIKAAECAJUDAAAAFuhOpF8zAJDT//////////8AAAAA",
+      "error": false,
+      "oracle": "Kafka 3.6.2 actual kafka.serializer decoders and legacy MemoryRecords writer"
+    }
+  ],
+  "oracle_artifacts": {
+    "kafka-clients-4.3.1.jar": "dc3d65e3ac811a446184ea1dca0fe9cf957c2d8984dcb4668d01f4b77fc8f50e",
+    "kafka-tools-4.3.1.jar": "463e92a3ae2a3daec073c4e43f628d83fe0228087f0b8a6e93b29b29df8287c1",
+    "kafka-tools-api-4.3.1.jar": "809471933daf794080bebebdc43e47728de0b3fffb8d52c00149e2f7e1774c43",
+    "kafka-clients-3.6.2.jar": "03a06da18a391f480910e590aa580f9ddc392e3eacca0d28553adc0968bb351f",
+    "kafka-tools-3.6.2.jar": "2340621bd293f867e3e6820d797619518bd7d3b4bc419d23f953064c03df09d4",
+    "kafka-tools-api-3.6.2.jar": "9f5b94cfd821624a545e75fa48f2f265b4bcc2adfa62cd78f08c94d400e633e0"
+  }
+}
