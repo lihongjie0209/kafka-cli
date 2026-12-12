@@ -98,3 +98,26 @@ no helper executable or additional crypto library is introduced. Upgrades must
 recheck original public API compatibility, hostname/CA rejection, handshake
 timeouts, PEM/store four-path fixtures, and feature-disabled compilation before
 removing/reapplying this delta. Upstream LICENSE-MIT/LICENSE-APACHE are retained.
+
+## OAuth refresh scheduling
+
+`src/auth/oauthbearer.rs` adds a cache-change Notify. The proactive task registers
+its waiter before reading the cache, so an initial token fetch or concurrent
+cache replacement wakes and recalculates the original timer. Unknown-expiry
+entries use the remaining maximum cache age. A one-second minimum prevents a
+valid token shorter than the 30-second skew window from causing a busy loop.
+Demand refresh still checks staleness immediately. Tasks sharing a handle
+recheck freshness after acquiring the refresh mutex instead of duplicating HTTP
+requests. Cache read/write guards are not held across the provider await.
+
+The public provider/handle/getter APIs, existing cache and error semantics are
+retained. Aborting the returned JoinHandle drops its waiter and in-flight future
+and releases refresh serialization. Root blocking HTTP adapters separately own
+their inputs through cancellation and native cleanup; this does not promise
+immediate cancellation of arbitrary third-party blocking provider code.
+
+`tests/oauth_refresh_sdk.rs` uses real-clock, bounded public-API tests. The pinned
+implementation reproduces two failures (initial wake and short-token busy loop),
+while timer/in-flight/pool cancellation and refusal of stale credentials are retained
+as independent regression cases. Re-run these tests in both builds on upgrade;
+do not substitute the static/client-secret broker matrix for refresh evidence.

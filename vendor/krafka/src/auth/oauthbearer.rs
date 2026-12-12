@@ -46,7 +46,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::{Mutex, Notify, RwLock};
 use tokio::task::JoinHandle;
 use tracing::{debug, warn};
 use zeroize::{Zeroize, ZeroizeOnDrop};
@@ -141,6 +141,8 @@ struct OAuthTokenStoreInner {
     /// the cached token stale queue behind this lock; the first winner fetches
     /// while the rest get the result on unlock.
     refreshing: Mutex<()>,
+    /// Recalculate the timer after the first fetch or another cache update.
+    changed: Notify,
 }
 
 /// A cached token together with the instant it was fetched.
@@ -209,6 +211,7 @@ impl OAuthBearerTokenProviderHandle {
             provider: Arc::new(provider),
             cached: RwLock::new(None),
             refreshing: Mutex::new(()),
+            changed: Notify::new(),
         }))
     }
 
@@ -250,6 +253,7 @@ impl OAuthBearerTokenProviderHandle {
         // Fetch a fresh token and update the cache.
         let token = self.0.provider.provide_token().await?;
         *self.0.cached.write().await = Some(CachedToken::new(token.clone()));
+        self.0.changed.notify_waiters();
         Ok(token)
     }
 
@@ -260,6 +264,7 @@ impl OAuthBearerTokenProviderHandle {
     pub(crate) async fn test_seed_cache(&self, token: OAuthBearerToken, age: Duration) {
         let fetched_at = Instant::now().checked_sub(age).unwrap_or_else(Instant::now);
         *self.0.cached.write().await = Some(CachedToken { token, fetched_at });
+        self.0.changed.notify_waiters();
     }
 
     /// Start a background task that proactively refreshes the token before expiry.
@@ -276,38 +281,25 @@ impl OAuthBearerTokenProviderHandle {
     ///
     /// Returns the [`JoinHandle`] so the caller can abort the task on shutdown.
     /// Must be called from within a Tokio runtime.
+    /// Cache updates wake and recalculate the timer. A one-second minimum
+    /// schedule bounds refresh calls for tokens already inside the skew window;
+    /// connection-path refresh remains immediate when a cached token is stale.
     pub fn start_refresh_task(&self) -> JoinHandle<()> {
         let inner = self.0.clone();
         tokio::spawn(async move {
             loop {
-                // Compute how long to sleep before the next refresh window.
-                let sleep_duration = {
-                    let guard = inner.cached.read().await;
-                    match guard.as_ref().and_then(|e| e.token.lifetime_ms()) {
-                        Some(lifetime_ms) => {
-                            // Wake at `lifetime_ms - OAUTHBEARER_EXPIRY_SKEW_MARGIN_MS`.
-                            let wake_at_ms =
-                                lifetime_ms.saturating_sub(OAUTHBEARER_EXPIRY_SKEW_MARGIN_MS);
-                            let now_ms = current_epoch_ms().unwrap_or(i64::MAX);
-                            let remaining_ms = wake_at_ms.saturating_sub(now_ms).max(0);
-                            Duration::from_millis(remaining_ms as u64)
-                        }
-                        None => {
-                            // No token yet, or the cached token declares no
-                            // expiry. Re-fetch on the same cadence that makes
-                            // an unknown-expiry entry stale, so the cache can
-                            // never serve a token older than that.
-                            OAUTHBEARER_UNKNOWN_EXPIRY_MAX_AGE
-                        }
-                    }
-                };
-
-                if !sleep_duration.is_zero() {
-                    tokio::time::sleep(sleep_duration).await;
-                }
+                wait_for_refresh_window(&inner).await;
 
                 // Proactively refresh under the coalescing lock.
                 let _coalesce = inner.refreshing.lock().await;
+                // Another pool/task may have refreshed while this task waited.
+                // Drop the cache read guard before awaiting the provider.
+                {
+                    let cached = inner.cached.read().await;
+                    if cached.as_ref().is_some_and(|entry| !entry.is_stale()) {
+                        continue;
+                    }
+                }
                 match inner.provider.provide_token().await {
                     Ok(token) => {
                         debug!(
@@ -315,6 +307,7 @@ impl OAuthBearerTokenProviderHandle {
                             "OAuthBearer token proactively refreshed"
                         );
                         *inner.cached.write().await = Some(CachedToken::new(token));
+                        inner.changed.notify_waiters();
                     }
                     Err(e) => {
                         warn!(
@@ -330,6 +323,40 @@ impl OAuthBearerTokenProviderHandle {
                 }
             }
         })
+    }
+}
+
+async fn wait_for_refresh_window(inner: &OAuthTokenStoreInner) {
+    loop {
+        let changed = inner.changed.notified();
+        tokio::pin!(changed);
+        // Register before reading the cache: notify_waiters does not retain a
+        // permit for an unregistered waiter, so a late registration loses races.
+        changed.as_mut().enable();
+        let duration = {
+            let cached = inner.cached.read().await;
+            match cached.as_ref() {
+                Some(entry) => match entry.token.lifetime_ms() {
+                    Some(lifetime_ms) => {
+                        let wake_at_ms =
+                            lifetime_ms.saturating_sub(OAUTHBEARER_EXPIRY_SKEW_MARGIN_MS);
+                        let now_ms = current_epoch_ms().unwrap_or(i64::MAX);
+                        Duration::from_millis(wake_at_ms.saturating_sub(now_ms).max(0) as u64)
+                    }
+                    None => OAUTHBEARER_UNKNOWN_EXPIRY_MAX_AGE
+                        .saturating_sub(entry.fetched_at.elapsed()),
+                },
+                None => OAUTHBEARER_UNKNOWN_EXPIRY_MAX_AGE,
+            }
+        };
+        // Tokens shorter than the skew margin are valid inputs, but must not
+        // turn an immediately-ready provider into an unbounded refresh loop.
+        let duration = duration.max(Duration::from_secs(1));
+        tokio::select! {
+            _ = tokio::time::sleep(duration) => return,
+            _ = &mut changed => {},
+        }
+        // Both cache and notification guards end before any provider/HTTP await.
     }
 }
 
