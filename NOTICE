@@ -1,0 +1,26 @@
+kafka-cli
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+This distribution includes or is built from third-party software:
+
+* krafka, Copyright its upstream contributors, MIT OR Apache-2.0.
+  Local changes and upstream source attribution: vendor/krafka/KAFKA_CLI_PATCH.md.
+  License texts: vendor/krafka/LICENSE-MIT and LICENSE-APACHE.
+* rust-rdkafka / rdkafka-sys, Copyright its upstream contributors, MIT.
+  Local changes: vendor/rdkafka-sys/KAFKA_CLI_PATCH.md.
+  License text: vendor/rdkafka-sys/LICENSE-MIT.
+* librdkafka and its included components, Copyright their upstream contributors.
+  See vendor/rdkafka-sys/librdkafka/LICENSE and LICENSES.txt, and the component
+  LICENSE.* files retained with that source tree.
+* Apache Kafka protocol and offline schemas, Apache-2.0.
+  See tests/fixtures/NOTICE.offline and tests/fixtures/APACHE-2.0.txt.
+
+Binary archives additionally contain THIRD_PARTY_LICENSES with the resolved
+Cargo dependency license inventory and the license/notice files supplied by
+those packages, plus the vendored component and schema notices above.
+The inventory identifies its feature selection and includes build/test packages
+conservatively; it is not a claim that every listed package is linked at runtime.
+
+Cargo registry publication is disabled while local dependency patches are
+required. Official delivery is a native binary archive and a complete source
+archive retaining Cargo.toml, Cargo.lock, vendor patches and schema attribution.
