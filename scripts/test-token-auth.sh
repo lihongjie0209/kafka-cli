@@ -2,6 +2,8 @@
 # Actual delegation-token SCRAM login in both native SDKs; no runtime bridge.
 set -euo pipefail
 binary=$(realpath "${1:?usage: test-token-auth.sh KAFKA_BINARY}")
+mode=${2:-}
+[[ -z $mode || $mode == --mtls ]] || { echo 'unknown fixture mode' >&2; exit 2; }
 [[ -x $binary ]] || { echo 'Build the native kafka binary first' >&2; exit 1; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 fixture=$(mktemp -d)
@@ -27,6 +29,17 @@ openssl x509 -req -in "$fixture/server.csr" -CA "$fixture/ca.pem" -CAkey "$fixtu
 openssl pkcs12 -export -in "$fixture/server.pem" -inkey "$fixture/server.key" -certfile "$fixture/ca.pem" -out "$fixture/server.p12" -passout pass:fixture-store >/dev/null 2>&1
 chmod 755 "$fixture"
 chmod 644 "$fixture/server.p12"
+if [[ $mode == --mtls ]]; then
+    for issuer in client-ca rogue-client-ca; do
+        openssl req -x509 -newkey rsa:2048 -nodes -keyout "$fixture/$issuer.key" -out "$fixture/$issuer.pem" -days 1 -subj "/CN=$issuer" >/dev/null 2>&1
+    done
+    for identity in client wrong-client; do
+        [[ $identity == client ]] && signer=client-ca || signer=rogue-client-ca
+        openssl req -newkey rsa:2048 -nodes -keyout "$fixture/$identity.key" -out "$fixture/$identity.csr" -subj /CN=alice >/dev/null 2>&1
+        printf 'extendedKeyUsage=clientAuth\n' > "$fixture/client.ext"
+        openssl x509 -req -in "$fixture/$identity.csr" -CA "$fixture/$signer.pem" -CAkey "$fixture/$signer.key" -CAcreateserial -out "$fixture/$identity.pem" -days 1 -extfile "$fixture/client.ext" >/dev/null 2>&1
+    done
+fi
 docker run --detach --name "$container" --user 0:0 --entrypoint /bin/bash \
     -p 127.0.0.1::9094 -p 127.0.0.1::9096 -v "$fixture:/fixture:ro" apache/kafka:4.3.1 -ec '
     until test -f /fixture/ready; do sleep .1; done
@@ -35,9 +48,15 @@ docker run --detach --name "$container" --user 0:0 --entrypoint /bin/bash \
 sasl_port=$(docker port "$container" 9094/tcp | sed 's/.*://')
 secure_port=$(docker port "$container" 9096/tcp | sed 's/.*://')
 sed -e "s/@SASL_PORT@/$sasl_port/g" -e "s/@SECURE_PORT@/$secure_port/g" "$root/tests/fixtures/kafka-token/server.properties" > "$fixture/server.properties"
+if [[ $mode == --mtls ]]; then
+    printf 'ssl.truststore.type=PEM\nssl.truststore.location=/fixture/client-ca.pem\nlistener.name.secure.ssl.client.auth=required\n' >> "$fixture/server.properties"
+fi
 touch "$fixture/ready"
 issuer="$fixture/issuer.properties"
 printf 'security.protocol=SASL_SSL\nssl.ca.location=%s\nsasl.mechanism=PLAIN\nsasl.username=alice\nsasl.password=token-fixture-password\nsocket.timeout.ms=5000\nmessage.timeout.ms=5000\n' "$fixture/ca.pem" > "$issuer"
+if [[ $mode == --mtls ]]; then
+    printf 'ssl.certificate.location=%s\nssl.key.location=%s\n' "$fixture/client.pem" "$fixture/client.key" >> "$issuer"
+fi
 config="$issuer"
 bootstrap="localhost:$secure_port"
 cli() { timeout 30 "$binary" --bootstrap-server "$bootstrap" --command-config "$config" --timeout-ms 5000 --output json "$@"; }
@@ -58,6 +77,12 @@ negative() {
 }
 properties() {
     printf 'security.protocol=%s\nssl.ca.location=%s\nsasl.mechanism=%s\nsasl.username=%s\nsasl.password=%s\nsasl.token.auth=%s\nsocket.timeout.ms=5000\nmessage.timeout.ms=5000\n' "$1" "$fixture/ca.pem" "$2" "$token_id" "${3:-$hmac}" "${4:-true}" > "$config"
+    if [[ $mode == --mtls ]]; then
+        local identity=${5:-client}
+        if [[ $identity != missing ]]; then
+            printf 'ssl.certificate.location=%s\nssl.key.location=%s\n' "$fixture/$identity.pem" "$fixture/$identity.key" >> "$config"
+        fi
+    fi
 }
 ready=false
 for ((attempt=0; attempt<60; attempt++)); do
@@ -70,7 +95,9 @@ hmac=$(jq -er '.data[0].hmac' "$fixture/token.json")
 token_id=$(jq -er '.data[0].token_id' "$fixture/token.json")
 cli delegation-tokens renew --hmac "$hmac" --renew-time-period 3600000 | jq -e '.errors == [] and .data.expiry_timestamp_ms > 0' > /dev/null
 config="$fixture/token.properties"
-for protocol in SASL_PLAINTEXT SASL_SSL; do
+protocols=(SASL_PLAINTEXT SASL_SSL)
+[[ $mode != --mtls ]] || protocols=(SASL_SSL)
+for protocol in "${protocols[@]}"; do
     [[ $protocol == SASL_SSL ]] && bootstrap="localhost:$secure_port" || bootstrap="localhost:$sasl_port"
     for mechanism in SCRAM-SHA-256 SCRAM-SHA-512; do
         properties "$protocol" "$mechanism"
@@ -81,6 +108,16 @@ for protocol in SASL_PLAINTEXT SASL_SSL; do
         cli consume --topic "$topic" --partition 0 --offset earliest --max-messages 1 --timeout-ms 10000 | rg -q delegated-native-message
         cli configs describe --entity-type broker-loggers --entity-name 1 | jq -e '.errors == [] and (.data | length) > 0' > /dev/null
         echo "PASS token/$protocol/$mechanism admin produce consume protocol"
+        if [[ $mode == --mtls ]]; then
+            for identity in missing wrong-client; do
+                properties "$protocol" "$mechanism" "$hmac" true "$identity"
+                negative "token+mTLS/$mechanism $identity/admin" any topics list
+                negative "token+mTLS/$mechanism $identity/produce" any produce --topic "$topic" --sync <<< denied
+                negative "token+mTLS/$mechanism $identity/consume" any consume --topic "$topic" --partition 0 --offset earliest --max-messages 1 --timeout-ms 10000
+                negative "token+mTLS/$mechanism $identity/protocol" any api-versions
+            done
+            properties "$protocol" "$mechanism"
+        fi
         negative "token/$protocol/$mechanism create from token session" DelegationTokenRequestNotAllowed delegation-tokens create --max-life-time-period 60000
         negative "token/$protocol/$mechanism describe from token session" DelegationTokenRequestNotAllowed delegation-tokens describe
         properties "$protocol" "$mechanism" wrong-token-hmac
@@ -98,7 +135,7 @@ bootstrap="localhost:$secure_port"
 cli delegation-tokens expire --hmac "$hmac" --expiry-time-period -1 | jq -e '.errors == []' > /dev/null
 cli delegation-tokens describe | jq -e --arg id "$token_id" '.data | all(.token_id != $id)' > /dev/null
 config="$fixture/token.properties"
-for protocol in SASL_PLAINTEXT SASL_SSL; do
+for protocol in "${protocols[@]}"; do
     [[ $protocol == SASL_SSL ]] && bootstrap="localhost:$secure_port" || bootstrap="localhost:$sasl_port"
     for mechanism in SCRAM-SHA-256 SCRAM-SHA-512; do
         properties "$protocol" "$mechanism"
@@ -109,4 +146,8 @@ for protocol in SASL_PLAINTEXT SASL_SSL; do
         negative "token/$protocol/$mechanism expired/protocol" any api-versions
     done
 done
-echo 'PASS delegation token create/renew/login/expire: 4 positive combinations and 48 negative checks'
+if [[ $mode == --mtls ]]; then
+    echo 'PASS token+mTLS create/renew/login/expire: 2 positive combinations and 40 negative checks'
+else
+    echo 'PASS delegation token create/renew/login/expire: 4 positive combinations and 48 negative checks'
+fi
