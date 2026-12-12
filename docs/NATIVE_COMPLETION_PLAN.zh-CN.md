@@ -10,19 +10,19 @@ Java、Python、keytool 仅用于独立测试 oracle，不得由产品调用代�
 
 ## 实施队列
 
-| ID | 必须完成的能力 | 验收要求 | 初始状态 |
+| ID | 必须完成的能力 | 验收要求 | 当前状态 |
 |---|---|---|---|
-| N01 | JKS 多私钥与显式 alias | Java 生成多身份库；选定身份真实 mTLS、无 alias 歧义拒绝、错误 alias 无秘密泄漏 | 开发中 |
+| N01 | JKS 多私钥与显式 alias | Java 生成多身份库；选定身份真实 mTLS、无 alias 歧义拒绝、错误 alias 无秘密泄漏 | 已交付：`e22c2f5`，RSA/EC 四路径与28负向；格式化测试修复`bbd18e0` |
 | N02 | PKCS12/JCEKS | 官方生成、正确/错误密码、信任/身份四路径互操作；格式/长度检查及秘密清理 | 待实现 |
 | N03 | inline/encrypted PEM 全路径 | librdkafka 与 Rust 协议同配置真实 TLS/mTLS；不写明文私钥临时文件 | 待实现 |
 | N04 | OAuth/Kerberos 统一原生鉴权 | 明确认证/凭据续期接口，真实服务正负路径；不得运行 Java 或外部命令替代产品 | 待实现 |
-| N05 | console 内置反序列化器 | 官方标量、UUID、字节/集合类型逐项；key/value/headers、配置覆盖、非法长度、null 差分 | 开发中 |
-| N06 | 非 UTF-8 编码 | Java Charset 基线逐项比对，BOM/畸形/替换语义及配置优先级；不冒称 WHATWG=Java | 待实现 |
+| N05 | console 内置反序列化器 | 官方标量、UUID、字节/集合类型逐项；key/value/headers、配置覆盖、非法长度、null 差分 | 核心已实现：515 Java差分、真实broker key/value/header通过；最后合并树/错误策略回归进行中 |
+| N06 | 非 UTF-8 编码 | Java Charset 基线逐项比对，BOM/畸形/替换语义及配置优先级；不冒称 WHATWG=Java | 已实现常见编码及Java差异修正；其余Charset/alias未完成 |
 | N07 | Java 正则语义 | 盘点各执行引擎，补原生兼容层；反向引用、断言、flags、错误诊断与官方差分 | 待实现 |
 | N08 | locale/完整日期历法 | 显式 locale、周规则、历史历法/时区与 Java oracle；不得静默按 US 输出 | 待实现 |
-| N09 | storage 4.4 | 生产 metadata31..33/feature defaults/deps、reader、真启动、controller 初始化；实验34单列 | 开发中 |
+| N09 | storage 4.4 | 生产 metadata31..33/feature defaults/deps、reader、真启动、controller 初始化；实验34单列 | 已交付：`5ac45e3`，9映射/42依赖、三组reader/收发及五节点quorum通过 |
 | N10 | 原生 metadata shell | metadata image/snapshot 加载、路径与交互命令，官方 shell 差分，无 JVM 运行依赖 | 待实现 |
-| N11 | Connect internal topics | 官方 create/worker-config、分区/RF/配置、存在与错误结果真实读回 | 开发中 |
+| N11 | Connect internal topics | 官方 create/worker-config、分区/RF/配置、存在与错误结果真实读回 | 已实现并接线table/JSON，7模块单测/1.88 check通过；真实broker/授权差分进行中 |
 | N12 | Connect plugin path 原生辅助 | 官方动作逐项分析；文件/JAR/manifest/class 元数据可原生处理的动作实现并验收 | 待实现 |
 | N13 | 原生 JMX 客户端 | JMX/RMI 发现/属性查询/认证及有界协议错误，真实 JVM 只作为被管理端/oracle | 待实现 |
 | N14 | 故障/权限验证缺口 | coordinator/rebalance、混合错误、远端故障等按具体有限场景补测，不把已有路径称未实现 | 待验收 |

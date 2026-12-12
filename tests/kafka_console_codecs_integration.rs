@@ -20,6 +20,32 @@ fn cli(bootstrap: &str, args: &[&str]) -> Output {
         .expect("run native console")
 }
 
+fn consume_args(offset: &str) -> Vec<&str> {
+    vec![
+        "consume",
+        "--topic",
+        "console-codecs",
+        "--partition",
+        "0",
+        "--offset",
+        offset,
+        "--max-messages",
+        "1",
+        "--key-deserializer",
+        "org.apache.kafka.common.serialization.IntegerDeserializer",
+        "--value-deserializer",
+        "org.apache.kafka.common.serialization.StringDeserializer",
+        "--formatter-property",
+        "print.key=true",
+        "--formatter-property",
+        "print.headers=true",
+        "--formatter-property",
+        "headers.deserializer=org.apache.kafka.common.serialization.LongDeserializer",
+        "--formatter-property",
+        "value.deserializer.deserializer.encoding=UTF-16LE",
+    ]
+}
+
 #[test]
 #[ignore = "requires Docker with apache/kafka:4.3.1"]
 fn scalar_key_encoded_value_and_header_reach_real_console() {
@@ -88,79 +114,23 @@ fn scalar_key_encoded_value_and_header_reach_real_console() {
             .await
             .expect("produce invalid-width record");
     });
-    let args = [
-        "consume",
-        "--topic",
-        "console-codecs",
-        "--partition",
-        "0",
-        "--offset",
-        "0",
-        "--max-messages",
-        "1",
-        "--key-deserializer",
-        "org.apache.kafka.common.serialization.IntegerDeserializer",
-        "--value-deserializer",
-        "org.apache.kafka.common.serialization.StringDeserializer",
-        "--formatter-property",
-        "print.key=true",
-        "--formatter-property",
-        "print.headers=true",
-        "--formatter-property",
-        "headers.deserializer=org.apache.kafka.common.serialization.LongDeserializer",
-        "--formatter-property",
-        "value.deserializer.deserializer.encoding=UTF-16LE",
-    ];
-    let output = cli(&bootstrap, &args);
+    let output = cli(&bootstrap, &consume_args("0"));
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(output.stdout, "counter:-2\t42\t中\n".as_bytes());
-    let output = cli(
-        &bootstrap,
-        &[
-            "consume",
-            "--topic",
-            "console-codecs",
-            "--partition",
-            "0",
-            "--offset",
-            "1",
-            "--max-messages",
-            "1",
-            "--key-deserializer",
-            "org.apache.kafka.common.serialization.IntegerDeserializer",
-            "--formatter-property",
-            "print.key=true",
-        ],
-    );
+    let mut invalid = consume_args("1");
+    let output = cli(&bootstrap, &invalid);
     assert!(
         !output.status.success(),
         "invalid key width must not silently pass"
     );
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("exactly 4 bytes"));
-    let output = cli(
-        &bootstrap,
-        &[
-            "consume",
-            "--topic",
-            "console-codecs",
-            "--partition",
-            "0",
-            "--offset",
-            "1",
-            "--max-messages",
-            "1",
-            "--key-deserializer",
-            "org.apache.kafka.common.serialization.IntegerDeserializer",
-            "--formatter-property",
-            "print.key=true",
-            "--skip-message-on-error",
-        ],
-    );
+    invalid.push("--skip-message-on-error");
+    let output = cli(&bootstrap, &invalid);
     assert!(
         output.status.success(),
         "{}",

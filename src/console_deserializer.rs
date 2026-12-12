@@ -652,10 +652,6 @@ mod tests {
 
     #[test]
     #[ignore = "requires Java and KAFKA_OPERATIONS_TEST_HOME with official Kafka jars"]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one batched external oracle covers all scalar representations and invalid lengths"
-    )]
     fn official_console_deserializer_oracle() {
         use base64::{Engine, engine::general_purpose::STANDARD};
         use std::{
@@ -830,20 +826,21 @@ mod tests {
             .spawn()
             .unwrap();
         let mut input = child.stdin.take().unwrap();
-        let requests: String = cases
-            .iter()
-            .map(|(class, encoding, bytes)| {
-                let inner = if bytes.first() == Some(&0) {
-                    "Integer"
-                } else {
-                    "String"
-                };
-                format!(
-                    "{class}\t{encoding}\t{}\tvalue\t{inner}\n",
-                    STANDARD.encode(bytes)
-                )
-            })
-            .collect();
+        let mut requests = String::new();
+        for (class, encoding, bytes) in &cases {
+            let inner = if bytes.first() == Some(&0) {
+                "Integer"
+            } else {
+                "String"
+            };
+            use std::fmt::Write as _;
+            writeln!(
+                &mut requests,
+                "{class}\t{encoding}\t{}\tvalue\t{inner}",
+                STANDARD.encode(bytes)
+            )
+            .unwrap();
+        }
         let writer = std::thread::spawn(move || input.write_all(requests.as_bytes()).unwrap());
         let output = child.wait_with_output().unwrap();
         writer.join().unwrap();
