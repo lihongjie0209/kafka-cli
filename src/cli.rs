@@ -107,6 +107,7 @@ fn compatibility_command(executable: &str) -> Option<&'static str> {
         "kafka-metadata-quorum" => Some("metadata-quorum"),
         "kafka-delegation-tokens" => Some("delegation-tokens"),
         "kafka-jmx" => Some("jmx"),
+        "kafka-server-stop" => Some("server-stop"),
         "connect-internal-topics" => Some("connect-internal-topics"),
         "connect-plugin-path" => Some("connect-plugin-path"),
         _ => None,
@@ -218,7 +219,7 @@ fn rewrite_legacy_action(args: &mut Vec<OsString>, command: &str) {
         return;
     }
     match command {
-        "delete-records" | "leader-election" => {
+        "delete-records" | "leader-election" | "server-stop" => {
             args.insert(2, OsString::from("--execute"));
         }
         "cluster" => {
@@ -374,6 +375,8 @@ fn rewrite_legacy_config_entities(args: &mut Vec<OsString>) {
 /// Top-level command suite.
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    /// Preview or signal local Kafka processes without shell helpers.
+    ServerStop(crate::server_stop::Args),
     /// Create Kafka Connect internal topics using a worker configuration.
     ConnectInternalTopics(crate::connect_internal_topics::Args),
     /// Inspect and synchronize Connect plugin metadata without executing JVM code.

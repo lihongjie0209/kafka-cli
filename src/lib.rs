@@ -21,6 +21,7 @@ pub mod output;
 #[doc(hidden)]
 pub mod perf_date;
 mod perf_metrics;
+pub mod server_stop;
 mod share_completion;
 pub mod storage_tool;
 
