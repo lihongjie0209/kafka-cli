@@ -6,6 +6,8 @@ use std::net::{SocketAddr, TcpStream};
 use std::sync::{Arc, atomic::AtomicBool};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
+#[path = "gssapi_probe_ffi.rs"]
+mod credential_ffi;
 
 enum ProbeError {
     Wire,
@@ -182,6 +184,21 @@ fn main() {
             assert!(!lease.as_raw().is_null());
             println!("GSS_ACQUIRE_PREWARM_OK");
             if let Some(port) = std::env::args().nth(2) {
+                if port == "--export-file" {
+                    let path = std::env::args_os()
+                        .nth(3)
+                        .expect("owned FILE argument required");
+                    match credential_ffi::export_file(&lease, std::path::Path::new(&path)) {
+                        Ok(()) => {
+                            println!("GSS_FILE_EXPORTED");
+                            return;
+                        }
+                        Err(error) => {
+                            eprintln!("GSS_FILE_FAILED {error:?}");
+                            std::process::exit(1);
+                        }
+                    }
+                }
                 let port = port.parse().expect("fixture port invalid");
                 let result = tokio::runtime::Builder::new_current_thread()
                     .enable_time()

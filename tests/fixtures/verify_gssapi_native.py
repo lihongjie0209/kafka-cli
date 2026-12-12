@@ -58,8 +58,11 @@ def main():
     parser.add_argument("--java", default="java")
     parser.add_argument("--credential-probe", type=Path, help="optional same-module test-only acquisition diagnostic")
     parser.add_argument("--full-routes", action="store_true", help="also require native producer/consumer and krafka ApiVersions")
+    parser.add_argument("--file-cache-only", action="store_true", help="finite FILE-cache readback after initial full acceptance")
     parser.add_argument("--prepare-only", action="store_true", help="write assets only; NOT login acceptance")
     args = parser.parse_args()
+    if args.file_cache_only and (args.full_routes or not args.credential_probe):
+        parser.error("--file-cache-only requires --credential-probe and excludes --full-routes")
     root = Path(tempfile.mkdtemp(prefix="kafka-native-gssapi-"))
     root.chmod(0o700)
     realm = "CLI.GSS.TEST"
@@ -246,6 +249,29 @@ sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required useKeyTab
         run("acl-create", java("org.apache.kafka.tools.AclCommand", "--bootstrap-server", f"127.0.0.1:{plain}",
                               "--add", "--allow-principal", "User:alice", "--operation", "Describe",
                               "--operation", "DescribeConfigs", "--topic", "gss-owned-topic"))
+        if args.file_cache_only:
+            run("acl-file-cluster", java("org.apache.kafka.tools.AclCommand", "--bootstrap-server", f"127.0.0.1:{plain}",
+                                        "--add", "--allow-principal", "User:alice", "--operation", "Describe", "--cluster"))
+            cache = root / "owned-source.ccache"
+            exported = run("file-export", [args.credential_probe.resolve(), root / "alice-native.properties", "--export-file", cache])
+            if "GSS_FILE_EXPORTED" not in exported or not cache.is_file():
+                raise AssertionError("real MIT credential export missing")
+            cache.chmod(0o600)
+            source_hash = digest(cache)
+            values = (root / "alice-native.properties").read_text()
+            values = "\n".join(line for line in values.splitlines() if not line.startswith("sasl.kerberos.keytab="))
+            write(root / "file-native.properties", values + "\nsasl.kerberos.ccache=FILE:" + str(cache) + "\n")
+            native_case("file-cyrus-readback", "file-native.properties")
+            api = json.loads(run("file-protocol-readback", [binary, "--output", "json", "-b", f"localhost:{sasl}",
+                                 "--timeout-ms", "8000", "--command-config", root / "file-native.properties", "api-versions"], stdout_only=True))
+            if api.get("errors") or not any(row.get("broker") == 1 and row.get("api_key") == 36 for row in api["data"]):
+                raise AssertionError("FILE protocol readback lacks authenticated broker")
+            write(root / "file-wrong-principal.properties", (values + "\nsasl.kerberos.ccache=FILE:" + str(cache) + "\n").replace("principal=alice@", "principal=bob@"))
+            native_case("file-wrong-principal", "file-wrong-principal.properties", expected=False)
+            if digest(cache) != source_hash:
+                raise AssertionError("product modified source FILE credential cache")
+            summary.update(status="passed", login_verified=True, file_cache_sha256=source_hash, phase="FILE-cache")
+            return
         if args.full_routes:
             for resource in [("topic", "gss-owned-topic", ["Read", "Write"]),
                              ("group", "gss-native-group", ["Read"]),

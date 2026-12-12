@@ -145,7 +145,31 @@ after TERM, no forced kill. Baseline evidence directories remain private700.
 No other worktree service/container was touched; credentials stay in private
 test assets, not summary output.
 
-Next finite checks after combined full-route pass: source FILE cache hash
-unchanged, keytab reacquisition/old-generation lease lifetime, two-client
+## Real FILE cache follow-up: passed
+
+Ran only the FILE-cache phase, using the SAME frozen CLI0589cd2f/sourceee9b343,
+fresh owned MIT KDC/Kafka, and `--file-cache-only --credential-probe
+/tmp/kafka-gss-file-probe-188-frozen`. No whole full-route matrix was repeated.
+
+The Rust1.88 test probe uses MIT gss_store_cred_into against its real Lease to
+create a dedicated absent FILE cache with default_cred=false. This is test setup,
+not a new product API, dynamic wrapper, kinit helper or default-cache selector.
+Probe SHA256 `74cd9528cb68b26bf6e85f30e0773a3206baa89cbc43e6c2f81c6023d5f1ac0b`.
+
+Evidence `/tmp/kafka-native-gssapi-q3d8noxv`, status=passed, phase=FILE-cache,
+failures=[]. Native Cyrus exact partition readback and krafka ApiVersions both
+exit0 using only principal+explicit FILE ccache (keytab property removed). A
+different desired principal against that same FILE is rejected with exit1.
+Source FILE SHA256 before and after all three attempts is identically
+`89099e95c91c4395701d0bc13f5150be9894d92fd008191e509bfec0d1db0e5e`.
+No source initialization, modification or deletion was accepted. The owned
+private FILE remains evidence under its700 directory; contents are not logged.
+Owned broker143/KDC0 after TERM, no forced kill.
+
+Probe compiled against the existing same static MIT prototype using Rust1.88.
+Existing prototype lib/tests (including the probe) pass strict1.96 Clippy,
+rustfmt and Python AST checks. No product/Cargo/vendor file changed for this phase.
+
+Next finite checks after this phase: keytab reacquisition/old-generation lease lifetime, two-client
 isolation, slow KDC/cancellation budget, and source-backed renewable-cache API
 assessment. No Cartesian/version expansion or permanent exclusion of renewal.
