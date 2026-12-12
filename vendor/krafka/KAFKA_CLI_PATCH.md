@@ -81,6 +81,8 @@ public rustls connector/configuration functions and default behavior remain.
 The additive public `auth::tls::{TransportConnector, build_transport_connector,
 connect_transport}` API permits other protocol clients to share this selection;
 the latter returns `MaybeSecureStream` (AsyncRead + AsyncWrite + Unpin + Send).
+The public connector type and both backend variants have API documentation;
+upgrades must retain the upstream missing-docs check for these additions.
 The internal cached connector and transport dispatch use the same entry points. The native
 connector requires certificate/hostname verification and TLS 1.2 or newer,
 replaces default roots when explicit roots are supplied, and accepts client

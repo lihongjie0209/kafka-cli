@@ -36,10 +36,14 @@ use crate::error::{KrafkaError, Result};
 #[cfg(feature = "openssl-tls")]
 mod native;
 
+/// A cached connector for the explicitly selected TLS backend.
+/// Construct with [`build_transport_connector`] and use with [`connect_transport`].
 #[derive(Clone)]
 #[non_exhaustive]
 pub enum TransportConnector {
+    /// Existing rustls connector; the default backend.
     Rustls(TlsConnector),
+    /// Optional native connector with mandatory peer and hostname verification.
     #[cfg(feature = "openssl-tls")]
     OpenSsl(openssl::ssl::SslConnector),
 }
