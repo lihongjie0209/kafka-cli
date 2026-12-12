@@ -98,7 +98,12 @@ pub fn build(path: Option<&Path>) -> Result<Transport> {
                 .block_on(async {
                     tokio::time::timeout(
                         timeout,
-                    krafka::auth::tls::connect_transport(stream, host, sni.as_deref(), &connector),
+                        krafka::auth::tls::connect_transport(
+                            stream,
+                            host,
+                            sni.as_deref(),
+                            &connector,
+                        ),
                     )
                     .await
                 })
