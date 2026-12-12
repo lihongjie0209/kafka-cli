@@ -19,10 +19,7 @@ use base64::{
     engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE_NO_PAD},
 };
 use bytes::{Buf, BufMut, Bytes, BytesMut};
-use chrono::{
-    DateTime, Local, NaiveDateTime, Utc,
-    format::{Item, StrftimeItems},
-};
+use chrono::{DateTime, Local, NaiveDateTime, Utc};
 use futures::StreamExt;
 use krafka::protocol::{
     AlterConfigOp, AlterableConfig, ApiKey, ApiVersionsRequest,
@@ -2912,9 +2909,14 @@ struct ProducerPerfShared {
 #[derive(Clone, Debug)]
 struct ProducerPerfContext {
     shared: Arc<Mutex<ProducerPerfShared>>,
+    metrics: crate::perf_metrics::NativePerfMetrics,
 }
 
-impl ClientContext for ProducerPerfContext {}
+impl ClientContext for ProducerPerfContext {
+    fn stats(&self, statistics: rdkafka::statistics::Statistics) {
+        self.metrics.record(statistics);
+    }
+}
 
 impl ProducerContext for ProducerPerfContext {
     type DeliveryOpaque = Box<ProducerPerfOpaque>;
@@ -3190,8 +3192,13 @@ fn run_producer_perf_test(
         failures: 0,
         first_error: None,
     }));
+    let metrics = crate::perf_metrics::NativePerfMetrics::default();
+    if args.print_metrics {
+        config.set("statistics.interval.ms", "100");
+    }
     let context = ProducerPerfContext {
         shared: Arc::clone(&shared),
+        metrics: metrics.clone(),
     };
     let producer: BaseProducer<ProducerPerfContext> = config.create_with_context(context)?;
     let operation_timeout = Duration::from_secs(60);
@@ -3284,6 +3291,7 @@ fn run_producer_perf_test(
             bytes
         );
         println!("record-errors: {failures}");
+        metrics.print(config.get("client.id").unwrap_or("perf-producer-client"));
     }
     if failures > 0 {
         return Err(Error::Config(format!(
@@ -3923,7 +3931,12 @@ fn run_consumer_perf_test(
     if config.get("client.id").is_none() {
         config.set("client.id", "perf-consumer-client");
     }
-    let consumer: BaseConsumer = config.create()?;
+    let metrics = crate::perf_metrics::NativePerfMetrics::default();
+    if args.print_metrics {
+        config.set("statistics.interval.ms", "100");
+    }
+    let consumer: BaseConsumer<crate::perf_metrics::NativePerfMetrics> =
+        config.create_with_context(metrics.clone())?;
     if let Some(topic) = args.topic.as_deref() {
         consumer.subscribe(&[topic])?;
     } else if let Some(include) = args.include.as_deref() {
@@ -4013,6 +4026,7 @@ fn run_consumer_perf_test(
             stats.bytes
         );
         println!("assigned-partitions: {}", consumer.assignment()?.count());
+        metrics.print(config.get("client.id").unwrap_or("perf-consumer-client"));
     }
     consumer.unsubscribe();
     Ok(())
@@ -4385,37 +4399,13 @@ fn print_share_perf_header() {
     );
 }
 
-fn java_date_pattern(pattern: &str) -> String {
-    pattern
-        .replace("yyyy", "%Y")
-        .replace("SSS", "%.3f")
-        .replace("MM", "%m")
-        .replace("dd", "%d")
-        .replace("HH", "%H")
-        .replace("mm", "%M")
-        .replace("ss", "%S")
-}
-
 fn validate_share_date_pattern(pattern: &str) -> Result<()> {
-    let translated = java_date_pattern(pattern);
-    if StrftimeItems::new(&translated).any(|item| item == Item::Error) {
-        return Err(Error::Usage(format!(
-            "invalid --date-format pattern '{pattern}'"
-        )));
-    }
-    Ok(())
+    crate::perf_date::validate(pattern)
 }
 
 fn format_share_perf_time(timestamp_ms: i64, pattern: &str) -> String {
-    DateTime::from_timestamp_millis(timestamp_ms).map_or_else(
-        || timestamp_ms.to_string(),
-        |value| {
-            value
-                .with_timezone(&Local)
-                .format(&java_date_pattern(pattern))
-                .to_string()
-        },
-    )
+    crate::perf_date::format_local(timestamp_ms, pattern)
+        .unwrap_or_else(|_| timestamp_ms.to_string())
 }
 
 #[expect(
@@ -17790,10 +17780,7 @@ mod tests {
 
     #[test]
     fn share_consumer_perf_should_match_default_date_and_rate_contract() {
-        assert_eq!(
-            java_date_pattern("yyyy-MM-dd HH:mm:ss:SSS"),
-            "%Y-%m-%d %H:%M:%S:%.3f"
-        );
+        assert_eq!(format_share_perf_time(7, "'time' SSS"), "time 007");
         let (megabytes, mb_per_sec, records_per_sec, fetch_ms) = share_perf_values(
             SharePerfStats {
                 records: 200,
@@ -19857,19 +19844,17 @@ mod tests {
     fn validate_share_date_pattern_should_accept_kafka_tokens() {
         validate_share_date_pattern("yyyy-MM-dd HH:mm:ss:SSS").expect("default");
         validate_share_date_pattern("yyyyMMdd").expect("compact");
-        // translated pattern with illegal strftime should fail
+        // Q is not a Java SimpleDateFormat field.
         let err = validate_share_date_pattern("%Q").expect_err("bad");
         assert!(err.to_string().contains("date-format"), "{err}");
     }
 
     #[test]
-    fn java_date_pattern_should_map_common_tokens() {
-        let mapped = java_date_pattern("yyyy-MM-dd HH:mm:ss:SSS");
-        assert!(mapped.contains("%Y"), "{mapped}");
-        assert!(mapped.contains("%m"), "{mapped}");
-        assert!(mapped.contains("%d"), "{mapped}");
-        assert!(mapped.contains("%H"), "{mapped}");
-        assert!(mapped.contains("%.3f") || mapped.contains("%S"), "{mapped}");
+    fn java_date_pattern_preserves_quoted_fields_and_millisecond_width() {
+        assert_eq!(
+            format_share_perf_time(7, "'yyyy' S SS SSS SSSS '%'"),
+            "yyyy 7 07 007 0007 %"
+        );
     }
 
     #[test]

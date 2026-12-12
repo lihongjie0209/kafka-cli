@@ -9,6 +9,9 @@ pub mod dump_log;
 pub mod error;
 mod ffi;
 pub mod output;
+#[doc(hidden)]
+pub mod perf_date;
+mod perf_metrics;
 mod share_completion;
 pub mod storage_tool;
 

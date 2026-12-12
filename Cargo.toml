@@ -38,6 +38,7 @@ flate2 = "1.1"
 futures = "0.3"
 hmac = "0.12"
 java-properties = "2.0"
+libc = "0.2"
 lz4_flex = { version = "0.11", features = ["frame"] }
 krafka = { version = "0.14", features = ["native-tls-roots", "unstable-protocol", "zstd"] }
 pbkdf2 = "0.12"
