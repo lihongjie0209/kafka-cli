@@ -51,3 +51,19 @@ fn real_name_discovery_and_batch_omission_match_official_tool() {
         .expect("run real JMX discovery with official batch oracle");
     assert!(status.success(), "JMX discovery fixture: {status}");
 }
+
+#[test]
+#[ignore = "requires JDK; starts a dedicated dynamic-port JVM MBean server"]
+fn real_metadata_all_attributes_and_standard_open_data() {
+    let status = Command::new("python3")
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/verify_native_jmx_allattrs.py"
+        ))
+        .arg("--binary")
+        .arg(env!("CARGO_BIN_EXE_kafka"))
+        .status()
+        .expect("run actual metadata and open-data JMX fixture");
+    assert!(status.success(), "JMX all attributes fixture: {status}");
+}

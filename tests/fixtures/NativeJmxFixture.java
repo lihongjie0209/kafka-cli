@@ -15,6 +15,11 @@ import javax.management.ObjectName;
 import javax.management.remote.JMXConnectorFactory;
 import javax.management.remote.JMXServiceURL;
 import javax.management.remote.JMXConnectorServerFactory;
+import javax.management.openmbean.CompositeData;
+import javax.management.openmbean.CompositeDataSupport;
+import javax.management.openmbean.CompositeType;
+import javax.management.openmbean.OpenType;
+import javax.management.openmbean.SimpleType;
 
 public class NativeJmxFixture {
     private static javax.management.remote.JMXConnectorServer running;
@@ -25,6 +30,11 @@ public class NativeJmxFixture {
         int[] getValues();
         boolean isEnabled();
         long getUnavailable();
+        CompositeData getComposite();
+        java.util.Map<String, Object> getMapping();
+        java.util.List<String> getNames();
+        Thread.State getState();
+        Class<?> getKind();
     }
     public static class Sample implements SampleMBean {
         private final long value;
@@ -36,13 +46,27 @@ public class NativeJmxFixture {
         public int[] getValues() { return new int[]{1, 2, 3}; }
         public boolean isEnabled() { return true; }
         public long getUnavailable() { throw new IllegalStateException("fixture unavailable"); }
+        public CompositeData getComposite() {
+            try {
+                var names = new String[]{"count", "label"};
+                var type = new CompositeType("fixture", "fixture", names, names, new OpenType<?>[]{SimpleType.LONG, SimpleType.STRING});
+                return new CompositeDataSupport(type, java.util.Map.of("count", value, "label", "real-composite"));
+            } catch (Exception error) { throw new IllegalStateException(error); }
+        }
+        public java.util.Map<String, Object> getMapping() {
+            var values = new java.util.LinkedHashMap<String, Object>();
+            values.put("count", value); values.put("active", true); return values;
+        }
+        public java.util.List<String> getNames() { return java.util.Arrays.asList("alpha", "beta"); }
+        public Thread.State getState() { return Thread.State.RUNNABLE; }
+        public Class<?> getKind() { return String.class; }
     }
     public static void main(String[] args) throws Exception {
         var flags = Arrays.asList(args);
         boolean auth = flags.contains("auth");
         boolean tls = flags.contains("tls") || flags.contains("remote-tls");
         boolean registryTls = flags.contains("tls");
-        if (args[0].equals("query") || args[0].equals("query-names") || args[0].equals("query-batch")) {
+        if (args[0].equals("query") || args[0].equals("query-names") || args[0].equals("query-batch") || args[0].equals("query-all")) {
             var environment = new HashMap<String, Object>();
             if (auth) environment.put(javax.management.remote.JMXConnector.CREDENTIALS,
                 new String[]{"fixture", "jmx-fixture-secret"});
@@ -54,8 +78,12 @@ public class NativeJmxFixture {
                             .stream().map(ObjectName::getCanonicalName).sorted().toList()) System.out.println(name);
                     return;
                 }
-                if (args[0].equals("query-batch")) {
-                    var attributes = connection.getAttributes(new ObjectName(args[2]), args[3].split(","));
+                if (args[0].equals("query-batch") || args[0].equals("query-all")) {
+                    var object = new ObjectName(args[2]);
+                    var names = args[0].equals("query-all")
+                        ? Arrays.stream(connection.getMBeanInfo(object).getAttributes()).map(javax.management.MBeanAttributeInfo::getName).toArray(String[]::new)
+                        : args[3].split(",");
+                    var attributes = connection.getAttributes(object, names);
                     for (var attribute : attributes.asList()) System.out.println(attribute.getName() + "=" + attribute.getValue());
                     return;
                 }

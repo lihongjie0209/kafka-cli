@@ -170,3 +170,21 @@ All four groups passed there; directory
 `/tmp/kafka-native-jmx-discovery-sjzb1lzv` records exit zero without forced cleanup.
 Allattrs and continuous/DGC remain the next implementation steps; discovery
 does not constitute completion of the full JMX queue.
+# Metadata-driven all attributes and standard open data
+
+The native all-attributes path calls real `getMBeanInfo`, then standard batched
+`getAttributes`. It preserves batch omission of unavailable/throwing getters.
+Serialized standard maps, lists, sets, `CompositeDataSupport`,
+`TabularDataSupport`, enum constants and class names are decoded as bounded
+data. Unknown serializable objects expose explicitly tagged serialized fields;
+this does not execute Java `readResolve`, constructors or `toString`.
+
+`verify_native_jmx_allattrs.py` passed against an owned Java 21 server at
+`/tmp/kafka-native-jmx-allattrs-xuym1bmz`: actual metadata/batch names matched
+an independent public Java client; real compound/map/list/enum/Class values
+were checked; JVM heap CompositeData and system-properties TabularData were
+read; all discovered platform beans and attributes completed. Each native
+query left no additional session. The owned server exited zero without force
+(`cleanup.json`). This stage does not claim continuous/DGC or N15 algorithm
+matrix completion.
+
