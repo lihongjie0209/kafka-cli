@@ -28,7 +28,7 @@ Java、Python、keytool 仅用于独立测试 oracle，不得由产品调用代�
 | N14 | 故障/权限验证缺口 | coordinator/rebalance、混合错误、远端故障等按具体有限场景补测，不把已有路径称未实现 | A/B已验收`b145f74`：真实混合group/topic授权与逐项副作用，原版/native退出差异明确；C coordinator和D KIP848继续，JAAS泄漏修复另列 |
 | N15 | 更多内置TLS私钥算法/属性 | 不以先前RSA/EC白名单代替SDK实际能力；EdDSA/DSA/RSA-PSS及PKCS8属性逐项读入/握手或明确服务端安全策略 | 已交付：`f70d538`/`2509577`；双构建client21/20、Ed448及DSA server各4/8及普通鉴权回归通过；JMX另有双JDK实际query证据 |
 | N16 | Kafka 内置 console formatter | NoOp/Logging、coordinator、MirrorMaker及remote metadata formatter 原生实现；官方输出/过滤/墓碑/错误策略及实际消费验证。任意第三方 JVM formatter 不包含在此有限集合 | 已交付`3526edd`：现代1120/旧版726/Mirror380/remote2598官方差分，真实CLI消费/提交/Share ack不重放71.89s通过；检查点459库+20 offline通过、8ignored，alltargets strict通过 |
-| N17 | 原生server-stop | Linux进程准确匹配、node/role筛选、SIGNAL、预览/执行、PID复用防护；仅对owned实际broker测试 | 原版源码确认纯OS能力，父Agent实现中；不可整体划JVM-only |
+| N17 | 原生server-stop | Linux进程准确匹配、node/role筛选、SIGNAL、预览/执行、PID复用防护；仅对owned实际broker测试 | 已交付`a18712c`：4unit/alltargets strict、实际native/alias/official三次owned broker停止21.05s通过，无force；旧内核kill竞态明确披露 |
 | N18 | Trogdor REST客户端 | client/agent-client各官方动作、JSON/表格、真实Agent/Coordinator读回及错误；不运行Java helper | 原版源码确认REST可实现；父Agent继续。agent/coordinator工作进程及任意Java TaskSpec执行仍为运行时边界 |
 
 每项交付必须包含：产品执行路径、正常/错误单元测试、独立互操作或真实集成证据、
