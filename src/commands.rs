@@ -3058,7 +3058,7 @@ fn read_producer_payloads(path: &Path, delimiter: &str) -> Result<Vec<Vec<u8>>> 
         .is_some_and(|found| found.start == 0 && found.end > 0);
     let trailing_empty = matches
         .last()
-        .is_some_and(|found| found.end == contents.chars().count());
+        .is_some_and(|found| found.end == contents.encode_utf16().count());
     let end = payloads.len().saturating_sub(usize::from(trailing_empty));
     let start = usize::from(leading_empty).min(end);
     Ok(payloads[start..end].to_vec())
@@ -3705,33 +3705,12 @@ fn parse_line_headers(
     headers: &str,
     options: &LineReaderOptions,
 ) -> Result<Vec<(String, Option<String>)>> {
-    if options.null_marker.as_deref() == Some(headers) {
-        return Ok(Vec::new());
-    }
-    options
-        .headers_separator
-        .split(headers, 0)?
-        .into_iter()
-        .map(|pair| {
-            if let Some(index) = pair.find(&options.headers_key_separator) {
-                let key = &pair[..index];
-                if options.null_marker.as_deref() == Some(key) {
-                    return Err(Error::Usage("header key cannot equal null.marker".into()));
-                }
-                let value = &pair[index + options.headers_key_separator.len()..];
-                Ok((
-                    key.to_owned(),
-                    nullable_field(Some(value), options.null_marker.as_deref()),
-                ))
-            } else if options.ignore_error {
-                Ok((pair, None))
-            } else {
-                Err(Error::Usage(format!(
-                    "no header key separator found in pair '{pair}'"
-                )))
-            }
-        })
-        .collect()
+    options.headers_separator.split_header_fields(
+        headers,
+        &options.headers_key_separator,
+        options.null_marker.as_deref(),
+        options.ignore_error,
+    )
 }
 
 fn nullable_field(value: Option<&str>, marker: Option<&str>) -> Option<String> {
