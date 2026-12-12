@@ -203,7 +203,7 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: Swatinem/rust-cache@v2.9.1
-      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev pkg-config
+      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev pkg-config strace
       - run: cargo build --locked --features bundled
       - name: Download official Kafka oracle
         shell: bash
@@ -243,6 +243,7 @@ jobs:
       - name: Verify Share fetch limits and actual TCP receive buffers
         env:
           KAFKA_OPERATIONS_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.3.1
+          KAFKA_TEST_STRACE: /usr/bin/strace
         run: cargo test --locked --features bundled --test kafka_share_perf_options_integration -- --ignored --nocapture
       - name: Verify real transaction abort fencing and orphan recovery
         run: cargo test --locked --features bundled --test kafka_transactions_recovery_integration -- --ignored --nocapture
