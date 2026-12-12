@@ -38,3 +38,20 @@ a claim that every listed package is linked at runtime.
 Cargo registry publication is disabled while local dependency patches are
 required. Official delivery is a native binary archive and a complete source
 archive retaining Cargo.toml, Cargo.lock, vendor patches and schema attribution.
+
+Optional native-gssapi dependency closure:
+* MIT Kerberos 1.22.3, Copyright (C) 1985-2026 Massachusetts Institute of
+  Technology and the contributors named in vendor/krb5-src/krb5/NOTICE.
+  That entire multi-component NOTICE and gssapi/LICENSE are retained in source
+  and in the selected binary's THIRD_PARTY_LICENSES. The krb5-src Rust wrapper
+  has a separate Apache-2.0 license. Upstream documentation is CC-BY-SA-3.0;
+  its full legal code is supplied in vendor/krb5-src/LICENSE-CC-BY-SA-3.0.txt.
+  Generated Bison/parser and Autoconf build support retains its upstream
+  additional permissions; canonical GPLv3 and the parser exception are supplied
+  in the vendored wrapper's LICENSE-GPL-3.0.txt/NOTICE-BUILD-SUPPORT.txt.
+* Cyrus SASL 2.1.28, Copyright (c) 1998-2003 Carnegie Mellon University
+  and other upstream contributors. The full vendor/sasl2-sys/sasl2/COPYING
+  and embedded component notices are retained. The Rust wrapper's Apache-2.0
+  license does not replace these terms.
+  This product includes software developed by Computing Services
+  at Carnegie Mellon University (http://www.cmu.edu/computing/).

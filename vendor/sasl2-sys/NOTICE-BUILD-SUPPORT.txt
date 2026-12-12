@@ -1,0 +1,6 @@
+The complete upstream config/config.guess, config/config.sub and libtool
+support scripts retain their Free Software Foundation copyright notices,
+GPLv3 grants and Autoconf distribution exceptions in the bundled sasl2 tree.
+LICENSE-GPL-3.0.txt supplies the full canonical GPLv3 text from
+https://www.gnu.org/licenses/gpl-3.0.txt. This does not replace the Cyrus
+library's sasl2/COPYING or the Apache-2.0 Rust wrapper license.

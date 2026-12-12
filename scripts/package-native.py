@@ -36,6 +36,17 @@ REQUIRED = (
     "vendor/rdkafka-sys/librdkafka/LICENSE",
     "vendor/rdkafka-sys/librdkafka/LICENSES.txt",
     "licenses/package-overrides.json",
+    "vendor/krb5-src/Cargo.toml", "vendor/krb5-src/build.rs",
+    "vendor/krb5-src/KAFKA_CLI_PATCH.md", "vendor/krb5-src/MAINTAINER-KEY.asc",
+    "vendor/krb5-src/krb5-1.22.3.tar.gz.asc", "vendor/krb5-src/krb5/NOTICE",
+    "vendor/krb5-src/krb5/src/configure",
+    "vendor/krb5-src/krb5/src/lib/gssapi/LICENSE",
+    "vendor/krb5-src/LICENSE-CC-BY-SA-3.0.txt",
+    "vendor/krb5-src/LICENSE-GPL-3.0.txt", "vendor/krb5-src/NOTICE-BUILD-SUPPORT.txt",
+    "vendor/sasl2-sys/Cargo.toml", "vendor/sasl2-sys/build.rs",
+    "vendor/sasl2-sys/KAFKA_CLI_PATCH.md", "vendor/sasl2-sys/sasl2/COPYING",
+    "vendor/sasl2-sys/sasl2/lib/staticopen.h",
+    "vendor/sasl2-sys/LICENSE-GPL-3.0.txt", "vendor/sasl2-sys/NOTICE-BUILD-SUPPORT.txt",
 )
 
 
@@ -95,7 +106,11 @@ def licenses(package, features):
         name = f'{dependency["name"]}-{dependency["version"]}'
         files = []
         for path in source.rglob("*"):
-            if not path.is_file() or not path.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE", "COPYRIGHT")):
+            license_name = path.name.upper()
+            if not path.is_file() or not (
+                license_name.startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE", "COPYRIGHT"))
+                or license_name.endswith(("_LICENSE", "_LICENCE", "_COPYRIGHT"))
+            ):
                 continue
             assert path.resolve().is_relative_to(source.resolve()), f"license symlink escapes {name}"
             relative = path.relative_to(source)
@@ -153,7 +168,40 @@ def licenses(package, features):
     (destination / "inventory.json").write_text(json.dumps({
         "features": features or "default/native", "scope": "normal/build dependency closure, including target-specific edges; dev-only packages excluded",
         "packages": inventory,
+        "embedded_components": gss_license_components(package, inventory),
     }, indent=2) + "\n")
+
+
+def gss_license_components(package, inventory):
+    """Cargo's Apache wrapper metadata does not license the embedded C trees."""
+    packages = {row["name"]: row for row in inventory}
+    components = []
+    definitions = (
+        ("krb5-src", "MIT Kerberos", "1.22.3",
+         "LicenseRef-MIT-Kerberos-NOTICE; documentation CC-BY-SA-3.0",
+         ("krb5/NOTICE", "krb5/src/lib/gssapi/LICENSE", "LICENSE-CC-BY-SA-3.0.txt",
+          "LICENSE-GPL-3.0.txt", "NOTICE-BUILD-SUPPORT.txt"),
+         "fe90af8441ad9fa9b064b8e53077cefb782a96f8a68276b031dc54af1789ff0b"),
+        ("sasl2-sys", "Cyrus SASL", "2.1.28", "LicenseRef-Cyrus-SASL-COPYING; retained subcomponent notices",
+         ("sasl2/COPYING", "sasl2/dlcompat-20010505/APPLE_LICENSE",
+          "LICENSE-GPL-3.0.txt", "NOTICE-BUILD-SUPPORT.txt"), None),
+    )
+    for wrapper, name, version, license_name, required_names, source_sha in definitions:
+        if wrapper not in packages:
+            continue
+        row = packages[wrapper]
+        root = Path("THIRD_PARTY_LICENSES") / f'{wrapper}-{row["version"]}'
+        required_files = []
+        for filename in required_names:
+            relative = root / filename
+            assert any(entry["path"] == str(relative) for entry in row["files"]), relative
+            assert (package / relative).is_file(), relative
+            required_files.append({"path": str(relative), "sha256": digest(package / relative)})
+        components.append({"name": name, "version": version, "wrapper": wrapper,
+                           "license": license_name, "source_sha256": source_sha,
+                           "files": required_files,
+                           "scope": "embedded native component; wrapper Apache-2.0 is separate"})
+    return components
 
 
 def source_archive(args):
