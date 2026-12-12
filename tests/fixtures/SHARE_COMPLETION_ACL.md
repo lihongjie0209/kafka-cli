@@ -127,3 +127,36 @@ glibc evidence, not a remote CI, musl or release result.
 The timing/hash above identify the first passing candidate. The final lint-only
 adjustment uses the equivalent single-line `std::pin::pin!` spelling instead of
 the two-line Tokio pin spelling; the parent runs final combined-tree regressions.
+
+## Partial Auto acquisition barrier
+
+Fixture `9bfc14b` (development `166c0be`) addresses the release failure where
+Auto received p1/p2, then the deliberate p1 error ended consumption before p0
+was delivered. A local original-fixture baseline passed: repeated warm delivery
+did not prove missing RELEASE coverage, so no product defect is claimed here.
+
+The proxy stages genuine broker1 p0/p1 partition blocks until actual p0/p1/p2
+acquisitions exist. Records, CRCs, acquired ranges and tags are copied unchanged;
+p2 flows normally. The first corrupted ACK must contain both p0 and p1.
+This proves mixed success/failure in one broker1 ACK plus another broker's
+success; p2 may belong to an earlier independent commit, not the same cross-broker
+commit. No ACK waits for the gate, which has a 10-second deadline; the original
+35-second CLI deadline and all success/failure/retry assertions remain intact.
+
+Staging binds group/member and each broker's connection/monotonic session epoch.
+Reconnect/reset, premature FINAL_EPOCH, server errors or duplicate partitions
+abort and clear staged blocks. Normal FINAL_EPOCH is allowed only after delivery
+and cache clearance. `gate.error` must remain empty; measured p0/p1/p2 offset0
+must each be delivered exactly once. Bounded gate/request proofs are written
+even on failure and failed temporary directories are retained.
+
+The final guarded fixture passed two complete real-broker runs, each covering
+Sync/Async/Auto: `kafka-v020-partial-gate-run2.log` and
+`kafka-v020-partial-gate-run3.log`; evidence directory basenames
+`share-partial-vc8lc7cv` and `share-partial-tmfkh9pp`. Every mode retained p0/p2
+request count1, p1 count2 (failed-only close retry), unchanged raw-block SHA256,
+empty cache/no gate error, and cleaned-up containers/network. Six synthetic
+gate tests also passed; they are separate from the real integration evidence.
+Both runs reused frozen binary SHA256
+`a3b30aa02fd843ebc97a5d40c368b27394f413c05578e9d1f9fac94c9b05acf4`.
+No product/CI/tag change, cold rebuild, musl build or release is claimed here.
