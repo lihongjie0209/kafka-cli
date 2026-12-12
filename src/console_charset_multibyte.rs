@@ -1,17 +1,16 @@
-//! Pure Rust execution of frozen public `CharsetDecoder` token facts.
-use std::{io::Read as _, sync::OnceLock};
-
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-
+//! Execution of structurally validated public charset token facts.
+use super::facts::{self, Cursor, FactResult};
+use std::sync::OnceLock;
 #[path = "console_charset_tables.rs"]
 mod assets;
+#[path = "console_charset_validate.rs"]
+mod validate;
 
 pub(super) struct FrozenTable {
     pub(super) name: &'static str,
     pub(super) encoded: &'static str,
-    pub(super) decoded: OnceLock<Table>,
+    pub(super) decoded: OnceLock<FactResult<Table>>,
 }
-
 pub(super) struct Table {
     roots: Vec<usize>,
     nodes: Vec<u32>,
@@ -19,92 +18,91 @@ pub(super) struct Table {
     ranges: Vec<[u32; 3]>,
     effects: Vec<(usize, u32)>,
 }
-
-const fn integer(bytes: &mut &[u8]) -> u32 {
-    let (first, rest) = bytes
-        .split_first_chunk::<4>()
-        .expect("frozen charset table integer");
-    *bytes = rest;
-    u32::from_be_bytes(*first)
+struct Header {
+    roots: Vec<usize>,
+    nodes: usize,
+    strings: usize,
+    ranges: usize,
+    effects: usize,
 }
 
-fn load(encoded: &str) -> Table {
-    let compressed = STANDARD
-        .decode(encoded.trim())
-        .expect("frozen charset base64");
-    let mut decoded = Vec::new();
-    flate2::read::GzDecoder::new(compressed.as_slice())
-        .take(8 * 1024 * 1024)
-        .read_to_end(&mut decoded)
-        .expect("frozen charset gzip");
-    let mut bytes = decoded.as_slice();
-    let magic = integer(&mut bytes);
-    let (roots, nodes, strings, ranges, effects) = if magic == 0x4a43_5332 {
-        let root = integer(&mut bytes) as usize;
-        (
-            vec![root],
-            integer(&mut bytes) as usize,
-            integer(&mut bytes) as usize,
-            integer(&mut bytes) as usize,
-            0,
-        )
-    } else {
-        assert_eq!(magic, 0x4a43_5334);
-        let states = integer(&mut bytes) as usize;
-        let nodes = integer(&mut bytes) as usize;
-        let strings = integer(&mut bytes) as usize;
-        let effects = integer(&mut bytes) as usize;
-        assert!(states > 0 && states <= 512);
-        let roots = (0..states).map(|_| integer(&mut bytes) as usize).collect();
-        (roots, nodes, strings, 0, effects)
-    };
-    assert!(
-        nodes <= 4096
-            && roots.iter().all(|&root| root < nodes)
-            && strings <= 4096
-            && ranges <= 4096
-            && effects <= 65536
-    );
-    let nodes = (0..nodes * 256).map(|_| integer(&mut bytes)).collect();
-    let pool = (0..strings)
-        .map(|_| {
-            let length = integer(&mut bytes) as usize;
-            assert!(length <= 16);
-            (0..length)
-                .map(|_| {
-                    let (unit, rest) = bytes
-                        .split_first_chunk::<2>()
-                        .expect("frozen charset pool unit");
-                    bytes = rest;
-                    u16::from_be_bytes(*unit)
-                })
-                .collect()
-        })
-        .collect();
-    let ranges = (0..ranges)
-        .map(|_| {
-            [
-                integer(&mut bytes),
-                integer(&mut bytes),
-                integer(&mut bytes),
-            ]
-        })
-        .collect();
-    let effects = (0..effects)
-        .map(|_| (integer(&mut bytes) as usize, integer(&mut bytes)))
-        .collect();
-    assert!(bytes.is_empty(), "frozen charset trailing data");
-    Table {
-        roots,
+fn header(cursor: &mut Cursor<'_>) -> FactResult<Header> {
+    match cursor.integer()? {
+        0x4a43_5332 => Ok(Header {
+            roots: vec![cursor.count(4095)?],
+            nodes: cursor.count(4096)?,
+            strings: cursor.count(4096)?,
+            ranges: cursor.count(4096)?,
+            effects: 0,
+        }),
+        0x4a43_5334 => {
+            let states = cursor.count(512)?;
+            if states == 0 {
+                return Err("embedded charset has no states".into());
+            }
+            let nodes = cursor.count(4096)?;
+            let strings = cursor.count(4096)?;
+            let effects = cursor.count(65536)?;
+            let roots = (0..states)
+                .map(|_| cursor.count(4095))
+                .collect::<FactResult<_>>()?;
+            Ok(Header {
+                roots,
+                nodes,
+                strings,
+                ranges: 0,
+                effects,
+            })
+        }
+        _ => Err("unknown embedded charset table version".into()),
+    }
+}
+
+pub(super) fn parse_table(name: &str, bytes: &[u8]) -> FactResult<Table> {
+    let mut cursor = Cursor::new(bytes);
+    let header = header(&mut cursor)?;
+    let entries = header
+        .nodes
+        .checked_mul(256)
+        .ok_or_else(|| "embedded charset node size overflow".to_owned())?;
+    let nodes = (0..entries)
+        .map(|_| cursor.integer())
+        .collect::<FactResult<_>>()?;
+    let pool = (0..header.strings)
+        .map(|_| cursor.units(16))
+        .collect::<FactResult<_>>()?;
+    let ranges = (0..header.ranges)
+        .map(|_| Ok([cursor.integer()?, cursor.integer()?, cursor.integer()?]))
+        .collect::<FactResult<_>>()?;
+    let effects = (0..header.effects)
+        .map(|_| Ok((cursor.count(511)?, cursor.integer()?)))
+        .collect::<FactResult<_>>()?;
+    cursor.finish()?;
+    let table = Table {
+        roots: header.roots,
         nodes,
         pool,
         ranges,
         effects,
-    }
+    };
+    validate::table(name, &table)?;
+    Ok(table)
 }
 
 pub(super) fn supports(name: &str) -> bool {
     assets::TABLES.iter().any(|table| table.name == name)
+}
+
+pub(super) fn get(name: &str) -> FactResult<&'static Table> {
+    let asset = assets::TABLES
+        .iter()
+        .find(|table| table.name == name)
+        .ok_or_else(|| "missing embedded charset token table".to_owned())?;
+    asset
+        .decoded
+        .get_or_init(|| parse_table(asset.name, &facts::decompress(asset.encoded)?))
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
 fn append(units: &mut Vec<u16>, codepoint: u32) {
@@ -145,26 +143,8 @@ fn gb18030(table: &Table, bytes: &[u8]) -> (usize, u32) {
     )
 }
 
-pub(super) fn decode(name: &str, bytes: &[u8]) -> String {
-    java_regex::java_utf8_from_utf16(&scan(name, bytes, true).units)
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum Japanese {
-    Iso2022,
-    Euc,
-    ShiftJis,
-}
-
-impl Japanese {
-    pub(super) const fn name(self) -> &'static str {
-        match self {
-            Self::Iso2022 => "ISO-2022-JP",
-            Self::Euc => "EUC-JP",
-            Self::ShiftJis if cfg!(target_os = "windows") => "windows-31j",
-            Self::ShiftJis => "Shift_JIS",
-        }
-    }
+pub(super) fn decode(table: &Table, bytes: &[u8]) -> String {
+    java_regex::java_utf8_from_utf16(&scan(table, bytes, true).units)
 }
 
 pub(super) struct Probe {
@@ -173,16 +153,11 @@ pub(super) struct Probe {
     pub(super) failed: bool,
 }
 
-pub(super) fn japanese_probe(encoding: Japanese, bytes: &[u8]) -> Probe {
-    scan(encoding.name(), bytes, false)
+pub(super) fn probe(table: &Table, bytes: &[u8]) -> Probe {
+    scan(table, bytes, false)
 }
 
-fn scan(name: &str, bytes: &[u8], replace: bool) -> Probe {
-    let asset = assets::TABLES
-        .iter()
-        .find(|table| table.name == name)
-        .expect("native multibyte catalog entry");
-    let table = asset.decoded.get_or_init(|| load(asset.encoded));
+fn scan(table: &Table, bytes: &[u8], replace: bool) -> Probe {
     let mut units = Vec::new();
     let mut position = 0;
     let mut state = 0;

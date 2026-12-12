@@ -1,15 +1,16 @@
 //! Actual official Kafka `StringDeserializer` oracle for native JDK charsets.
 use super::{canonical, catalog, decode, lookup};
+type Case = (&'static str, Vec<u8>);
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::{
-    io::Write as _,
+    io::{BufRead as _, BufReader, BufWriter, Write as _},
     process::{Command, Stdio},
 };
 
-fn multibyte_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
+fn multibyte_cases(name: &'static str, cases: &mut Vec<Case>) {
     for first in 0..=255 {
         for second in 0..=255 {
-            cases.push((name.into(), vec![first, second]));
+            cases.push((name, vec![first, second]));
         }
     }
     if name == "GB18030" {
@@ -17,7 +18,7 @@ fn multibyte_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
             for second in 0x30..=0x39 {
                 for third in 0x81..=0xfe {
                     for fourth in 0x30..=0x39 {
-                        cases.push((name.into(), vec![first, second, third, fourth]));
+                        cases.push((name, vec![first, second, third, fourth]));
                     }
                 }
             }
@@ -29,7 +30,7 @@ fn multibyte_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
     ) {
         for second in 0xa1..=0xfe {
             for third in 0xa1..=0xfe {
-                cases.push((name.into(), vec![0x8f, second, third]));
+                cases.push((name, vec![0x8f, second, third]));
             }
         }
     }
@@ -37,19 +38,19 @@ fn multibyte_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
         for plane in 0xa1..=0xb0 {
             for third in 0xa1..=0xfe {
                 for fourth in 0xa1..=0xfe {
-                    cases.push((name.into(), vec![0x8e, plane, third, fourth]));
+                    cases.push((name, vec![0x8e, plane, third, fourth]));
                 }
             }
         }
     }
 }
 
-fn iscii_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
+fn iscii_cases(name: &'static str, cases: &mut Vec<Case>) {
     for first in 0..=255 {
         for second in 0..=255 {
-            cases.push((name.into(), vec![first, second]));
+            cases.push((name, vec![first, second]));
             for third in [0xe8, 0xe9, 0xef, 0xf0] {
-                cases.push((name.into(), vec![first, second, third]));
+                cases.push((name, vec![first, second, third]));
             }
         }
     }
@@ -91,7 +92,7 @@ fn stateful_prefixes(name: &str) -> Vec<Vec<u8>> {
     prefixes
 }
 
-fn stateful_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
+fn stateful_cases(name: &'static str, cases: &mut Vec<Case>) {
     multibyte_cases(name, cases);
     let prefixes = stateful_prefixes(name);
     for prefix in &prefixes {
@@ -99,7 +100,7 @@ fn stateful_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
             for second in 0..=255 {
                 let mut bytes = prefix.clone();
                 bytes.extend_from_slice(&[first, second]);
-                cases.push((name.into(), bytes));
+                cases.push((name, bytes));
             }
         }
     }
@@ -115,7 +116,7 @@ fn stateful_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
                 bytes.extend_from_slice(second);
                 bytes.extend_from_slice(&[14, 15]);
                 bytes.extend_from_slice(payload);
-                cases.push((name.into(), bytes));
+                cases.push((name, bytes));
             }
         }
     }
@@ -125,18 +126,18 @@ fn stateful_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
                 let mut bytes = vec![27, b'$', b')', b'G', 14, 27, marker];
                 bytes.extend_from_slice(&pair);
                 bytes.extend_from_slice(b"\\~");
-                cases.push((name.into(), bytes));
+                cases.push((name, bytes));
             }
         }
     }
 }
 
-fn autodetect_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
+fn autodetect_cases(name: &'static str, cases: &mut Vec<Case>) {
     multibyte_cases(name, cases);
     for middle in [27, 14, 15, 0x8e, 0x8f, 0xa4, 0xff] {
         for first in 0..=255 {
             for last in 0..=255 {
-                cases.push((name.into(), vec![first, middle, last]));
+                cases.push((name, vec![first, middle, last]));
             }
         }
     }
@@ -159,13 +160,13 @@ fn autodetect_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
             for width in 0..=payload.len() {
                 let mut bytes = prefix.to_vec();
                 bytes.extend_from_slice(&payload[..width]);
-                cases.push((name.into(), bytes));
+                cases.push((name, bytes));
             }
         }
     }
 }
 
-fn random_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
+fn random_cases(name: &'static str, cases: &mut Vec<Case>) {
     let mut seed = 0x15ab_cafe_1234_5678_u64;
     for width in 0..=12 {
         for _ in 0..128 {
@@ -177,21 +178,21 @@ fn random_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
                     seed.to_le_bytes()[0]
                 })
                 .collect();
-            cases.push((name.into(), bytes));
+            cases.push((name, bytes));
         }
     }
 }
 
-fn cases(filter: Option<&str>) -> Vec<(String, Vec<u8>)> {
+fn cases(filter: Option<&str>) -> Vec<Case> {
     let mut cases = Vec::new();
-    for charset in catalog() {
-        if lookup(&charset.name).is_none()
-            || filter.is_some_and(|name| name != charset.name && name != charset.kind)
+    for charset in catalog().unwrap() {
+        if lookup(&charset.name).is_err()
+            || filter.is_some_and(|name| name != charset.name && name != charset.kind.as_str())
         {
             continue;
         }
         for name in std::iter::once(&charset.name).chain(&charset.aliases) {
-            cases.push((name.clone(), vec![0, 65, 0x80, 0xff]));
+            cases.push((name.as_str(), vec![0, 65, 0x80, 0xff]));
         }
         match charset.kind.as_str() {
             "autodetect" => autodetect_cases(&charset.name, &mut cases),
@@ -200,9 +201,9 @@ fn cases(filter: Option<&str>) -> Vec<(String, Vec<u8>)> {
             "multibyte" => multibyte_cases(&charset.name, &mut cases),
             "single_byte" => {
                 for byte in 0..=255 {
-                    cases.push((charset.name.clone(), vec![byte]));
+                    cases.push((charset.name.as_str(), vec![byte]));
                 }
-                cases.push((charset.name.clone(), (0..=255).collect()));
+                cases.push((charset.name.as_str(), (0..=255).collect()));
             }
             "utf32" => {
                 for codepoint in [
@@ -225,7 +226,7 @@ fn cases(filter: Option<&str>) -> Vec<(String, Vec<u8>)> {
                 ] {
                     for bytes in [codepoint.to_be_bytes(), codepoint.to_le_bytes()] {
                         for width in 0..=4 {
-                            cases.push((charset.name.clone(), bytes[..width].to_vec()));
+                            cases.push((charset.name.as_str(), bytes[..width].to_vec()));
                         }
                     }
                 }
@@ -234,7 +235,7 @@ fn cases(filter: Option<&str>) -> Vec<(String, Vec<u8>)> {
                     vec![0, 0, 0xfe, 0xff, 0, 0, 0, 65],
                     vec![0xff, 0xfe, 0, 0, 65, 0, 0, 0],
                 ] {
-                    cases.push((charset.name.clone(), bytes));
+                    cases.push((charset.name.as_str(), bytes));
                 }
             }
             "unicode" => {
@@ -246,13 +247,13 @@ fn cases(filter: Option<&str>) -> Vec<(String, Vec<u8>)> {
                     vec![0xed, 0xa0, 0x80],
                     vec![0xf0, 0x9f, 0x99, 0x82],
                 ] {
-                    cases.push((charset.name.clone(), bytes));
+                    cases.push((charset.name.as_str(), bytes));
                 }
             }
             "cesu8" => {
                 for high in 0..=255 {
                     for low in 0..=255 {
-                        cases.push((charset.name.clone(), vec![high, low]));
+                        cases.push((charset.name.as_str(), vec![high, low]));
                     }
                 }
                 for bytes in [
@@ -261,19 +262,19 @@ fn cases(filter: Option<&str>) -> Vec<(String, Vec<u8>)> {
                     vec![0xed, 0xa0, 0xbd, 0xed, 0xb9, 0x82],
                     "🙂".as_bytes().to_vec(),
                 ] {
-                    cases.push((charset.name.clone(), bytes));
+                    cases.push((charset.name.as_str(), bytes));
                 }
             }
             _ => unreachable!(),
         }
-        if charset.kind != "single_byte" {
+        if charset.kind.as_str() != "single_byte" {
             random_cases(&charset.name, &mut cases);
         }
     }
     cases
 }
 
-fn official_output(requests: Vec<u8>, class: &str) -> String {
+fn official_child(class: &str) -> (tempfile::TempDir, std::process::Child) {
     let home = std::env::var("KAFKA_OPERATIONS_TEST_HOME").expect("official Kafka home required");
     let directory = tempfile::tempdir().unwrap();
     let classpath = format!("{}:{home}/libs/*", directory.path().display());
@@ -295,7 +296,7 @@ fn official_output(requests: Vec<u8>, class: &str) -> String {
             .unwrap()
             .success()
     );
-    let mut child = Command::new("java")
+    let child = Command::new("java")
         .args([
             "-Xmx128m",
             "-XX:ActiveProcessorCount=2",
@@ -308,6 +309,11 @@ fn official_output(requests: Vec<u8>, class: &str) -> String {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    (directory, child)
+}
+
+fn official_output(requests: Vec<u8>, class: &str) -> String {
+    let (_directory, mut child) = official_child(class);
     let mut stdin = child.stdin.take().unwrap();
     let writer = std::thread::spawn(move || stdin.write_all(&requests).unwrap());
     let output = child.wait_with_output().unwrap();
@@ -344,51 +350,47 @@ fn actual_kafka_jis_autodetect_oracle() {
     compare_official(&cases(Some("autodetect")));
 }
 
-fn compare_official(cases: &[(String, Vec<u8>)]) {
+fn compare_official(cases: &[Case]) {
     let names = cases
         .iter()
-        .map(|(name, _)| name.as_str())
+        .map(|(name, _)| *name)
         .collect::<std::collections::BTreeSet<_>>();
     let decoders = names
         .into_iter()
         .map(|name| (name, lookup(name).unwrap()))
         .collect::<std::collections::BTreeMap<_, _>>();
-    let mut requests = Vec::new();
-    for (name, bytes) in cases {
-        writeln!(
-            requests,
-            "StringDeserializer\t{name}\t{}\tvalue",
-            STANDARD.encode(bytes)
-        )
-        .unwrap();
-    }
-    let output = official_output(requests, "ConsoleDeserializerOracle");
-    assert_eq!(output.lines().count(), cases.len());
-    let mut differences = Vec::new();
-    let mut count = 0;
-    for ((name, bytes), expected) in cases.iter().zip(output.lines()) {
-        let actual = STANDARD.encode(decode(decoders[name.as_str()], bytes));
-        if actual != expected {
-            count += 1;
-            if differences.len() < 40 {
-                differences.push(format!(
-                    "{name}/{} native={actual} java={expected}",
+    let (_directory, mut child) = official_child("ConsoleDeserializerOracle");
+    let stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let (count, differences) = std::thread::scope(|scope| {
+        let writer = scope.spawn(move || {
+            let mut writer = BufWriter::new(stdin);
+            for (name, bytes) in cases {
+                writeln!(
+                    writer,
+                    "StringDeserializer\t{name}\t{}\tvalue",
                     STANDARD.encode(bytes)
-                ));
+                )
+                .unwrap();
             }
-        }
-    }
+            writer.flush().unwrap();
+        });
+        let result = compare_lines(cases, &decoders, stdout);
+        writer.join().unwrap();
+        result
+    });
+    let output = child.wait_with_output().unwrap();
     assert!(
-        count == 0,
-        "{} differences of {} cases:\n{}",
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
         count,
+        0,
+        "{count} differences of {} cases:\n{}",
         cases.len(),
-        differences
-            .iter()
-            .take(40)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("\n")
+        differences.join("\n")
     );
     eprintln!(
         "actual Kafka charset oracle passed {} cases across {} native canonical charsets",
@@ -401,9 +403,40 @@ fn compare_official(cases: &[(String, Vec<u8>)]) {
     );
 }
 
+fn compare_lines(
+    cases: &[Case],
+    decoders: &std::collections::BTreeMap<&str, super::Handle>,
+    stdout: std::process::ChildStdout,
+) -> (usize, Vec<String>) {
+    let mut lines = BufReader::new(stdout).lines();
+    let mut differences = Vec::new();
+    let mut count = 0;
+    for (name, bytes) in cases {
+        let expected = lines
+            .next()
+            .expect("official oracle omitted a response")
+            .unwrap();
+        let actual = STANDARD.encode(decode(decoders[*name], bytes));
+        if actual != expected {
+            count += 1;
+            if differences.len() < 40 {
+                differences.push(format!(
+                    "{name}/{} native={actual} java={expected}",
+                    STANDARD.encode(bytes)
+                ));
+            }
+        }
+    }
+    assert!(
+        lines.next().is_none(),
+        "official oracle produced extra responses"
+    );
+    (count, differences)
+}
+
 #[test]
 fn native_singlebyte_utf32_cesu8_regressions() {
-    assert_eq!(catalog().len(), 173);
+    assert_eq!(catalog().unwrap().len(), 173);
     assert_eq!(decode(lookup("Cp037").unwrap(), &[0xc1, 0xc2, 0xc3]), "ABC");
     assert_eq!(
         decode(
@@ -439,8 +472,9 @@ fn actual_charset_names_are_java_aliases_not_whatwg_labels() {
         "not-a-charset",
     ];
     let known = catalog()
+        .unwrap()
         .iter()
-        .filter(|charset| lookup(&charset.name).is_some())
+        .filter(|charset| lookup(&charset.name).is_ok())
         .flat_map(|charset| {
             std::iter::once(charset.name.as_str()).chain(charset.aliases.iter().map(String::as_str))
         });
@@ -557,8 +591,9 @@ fn autodetect_preserves_ascii_progress_ambiguity_and_record_reset() {
     assert_eq!(decode(encoding, b"ASCII\x0e\x0f"), "ASCII\x0e\x0f");
     assert_eq!(
         catalog()
+            .unwrap()
             .iter()
-            .filter(|charset| lookup(&charset.name).is_some())
+            .filter(|charset| lookup(&charset.name).is_ok())
             .count(),
         173
     );

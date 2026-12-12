@@ -8,58 +8,21 @@ mod charset;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextEncoding {
-    Jdk(usize),
+    Jdk(charset::Handle),
     Utf8,
-    Latin1,
-    Ascii,
     Utf16,
     Utf16Be,
     Utf16Le,
-    ShiftJis,
-    Gbk,
-    Other(&'static encoding_rs::Encoding),
 }
 
 impl TextEncoding {
     fn parse(name: &str) -> Result<Self> {
-        if let Some(index) = charset::lookup(name) {
-            return Ok(Self::Jdk(index));
-        }
-        let name = charset::canonical(name).ok_or_else(|| {
-            Error::Config(format!("unknown deserializer character encoding: {name}"))
-        })?;
-        let normalized = name.replace(['-', '_'], "").to_ascii_uppercase();
-        Ok(match normalized.as_str() {
-            "UTF8" => Self::Utf8,
-            "ISO88591" | "LATIN1" | "ISOIR100" => Self::Latin1,
-            "USASCII" | "ASCII" => Self::Ascii,
-            "UTF16" | "UNICODE" => Self::Utf16,
-            "UTF16BE" => Self::Utf16Be,
-            "UTF16LE" => Self::Utf16Le,
-            "SHIFTJIS" | "SJIS" => Self::ShiftJis,
-            "GBK" | "CP936" => Self::Gbk,
-            _ => Self::Other(
-                encoding_rs::Encoding::for_label(name.as_bytes()).ok_or_else(|| {
-                    Error::Config(format!("unknown deserializer character encoding: {name}"))
-                })?,
-            ),
-        })
+        charset::lookup(name).map(Self::Jdk)
     }
 
     fn decode(self, bytes: &[u8]) -> String {
         match self {
             Self::Jdk(index) => charset::decode(index, bytes),
-            Self::Latin1 => bytes.iter().map(|&byte| char::from(byte)).collect(),
-            Self::Ascii => bytes
-                .iter()
-                .map(|&byte| {
-                    if byte < 128 {
-                        char::from(byte)
-                    } else {
-                        '\u{fffd}'
-                    }
-                })
-                .collect(),
             Self::Utf16 | Self::Utf16Be | Self::Utf16Le => {
                 let (little, bytes) = match (self, bytes) {
                     (Self::Utf16, [0xff, 0xfe, rest @ ..]) => (true, rest),
@@ -100,59 +63,8 @@ impl TextEncoding {
                 text
             }
             Self::Utf8 => java_utf8(bytes),
-            Self::ShiftJis => decode_java_asian(bytes, false),
-            Self::Gbk => decode_java_asian(bytes, true),
-            Self::Other(encoding) if encoding == encoding_rs::WINDOWS_1252 => {
-                let mut text = String::new();
-                for &byte in bytes {
-                    if matches!(byte, 0x81 | 0x8d | 0x8f | 0x90 | 0x9d) {
-                        text.push('\u{fffd}');
-                    } else {
-                        text.push_str(&encoding.decode_without_bom_handling(&[byte]).0);
-                    }
-                }
-                text
-            }
-            Self::Other(encoding) => encoding.decode_without_bom_handling(bytes).0.into_owned(),
         }
     }
-}
-
-fn decode_java_asian(mut bytes: &[u8], gbk: bool) -> String {
-    let mut output = String::new();
-    let encoding = if gbk {
-        encoding_rs::GBK
-    } else {
-        encoding_rs::SHIFT_JIS
-    };
-    while let Some((&first, rest)) = bytes.split_first() {
-        if first < 128 {
-            output.push(char::from(first));
-            bytes = rest;
-            continue;
-        }
-        if !gbk && (0xa1..=0xdf).contains(&first) {
-            output.push(char::from_u32(0xff61 + u32::from(first - 0xa1)).unwrap_or('\u{fffd}'));
-            bytes = rest;
-            continue;
-        }
-        let lead = if gbk {
-            (0x81..=0xfe).contains(&first)
-        } else {
-            (0x81..=0x9f).contains(&first) || (0xe0..=0xea).contains(&first)
-        };
-        let trail = rest.first().is_some_and(|&byte| {
-            (0x40..=if gbk { 0xfe } else { 0xfc }).contains(&byte) && byte != 0x7f
-        });
-        if lead && trail {
-            output.push_str(&encoding.decode_without_bom_handling(&bytes[..2]).0);
-            bytes = &bytes[2..];
-        } else {
-            output.push('\u{fffd}');
-            bytes = rest;
-        }
-    }
-    output
 }
 
 pub fn java_utf8(mut bytes: &[u8]) -> String {
@@ -590,8 +502,14 @@ mod tests {
 
     #[test]
     fn java_charset_is_not_whatwg_latin1() {
-        assert_eq!(TextEncoding::Latin1.decode(&[0x80]), "\u{80}");
-        assert_eq!(TextEncoding::Ascii.decode(&[0xff]), "\u{fffd}");
+        assert_eq!(
+            TextEncoding::parse("ISO-8859-1").unwrap().decode(&[0x80]),
+            "\u{80}"
+        );
+        assert_eq!(
+            TextEncoding::parse("US-ASCII").unwrap().decode(&[0xff]),
+            "\u{fffd}"
+        );
         assert_eq!(TextEncoding::Utf16.decode(&[0xff, 0xfe, 0x2d, 0x4e]), "中");
         assert_eq!(TextEncoding::Utf8.decode(&[0xed, 0xa0, 0x80]), "\u{fffd}");
         assert_eq!(
@@ -599,10 +517,15 @@ mod tests {
             "\u{fffd}"
         );
         assert_eq!(
-            TextEncoding::ShiftJis.decode(&[0xed, 0xa0, 0x80]),
+            TextEncoding::parse("Shift_JIS")
+                .unwrap()
+                .decode(&[0xed, 0xa0, 0x80]),
             "\u{fffd}\u{fffd}\u{fffd}"
         );
-        assert_eq!(TextEncoding::Gbk.decode(&[0x80]), "\u{fffd}");
+        assert_eq!(
+            TextEncoding::parse("GBK").unwrap().decode(&[0x80]),
+            "\u{fffd}"
+        );
         assert_eq!(
             TextEncoding::parse("windows-1252").unwrap().decode(&[0x81]),
             "\u{fffd}"

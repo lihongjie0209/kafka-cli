@@ -1,116 +1,77 @@
-//! Frozen public JDK Charset facts and pure Rust decoders.
-use std::sync::OnceLock;
-
-use serde::Deserialize;
-
-#[path = "console_charset_multibyte.rs"]
-mod multibyte;
-
-#[path = "console_charset_iscii.rs"]
-mod iscii;
-
+//! Frozen public JDK Charset facts and validated native decoders.
 #[path = "console_charset_autodetect.rs"]
 mod autodetect;
-
+#[path = "console_charset_catalog.rs"]
+mod data_catalog;
+#[path = "console_charset_facts.rs"]
+mod facts;
+#[path = "console_charset_iscii.rs"]
+mod iscii;
+#[path = "console_charset_multibyte.rs"]
+mod multibyte;
+pub use data_catalog::Handle;
+pub(super) use data_catalog::lookup;
+#[cfg(test)]
+use data_catalog::{canonical, catalog};
 #[cfg(test)]
 #[path = "console_charset_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "console_charset_validation_tests.rs"]
+mod validation_tests;
 
-#[derive(Deserialize)]
-struct Catalog {
-    charsets: Vec<Charset>,
+#[derive(Clone, Copy)]
+enum Utf32Order {
+    AutoBig,
+    Big,
+    Little,
+}
+#[derive(Clone, Copy)]
+enum Utf16Order {
+    AutoBig,
+    Big,
+    Little,
+    AutoLittle,
+}
+enum Decoder {
+    SingleByte(&'static [char]),
+    Utf8,
+    Utf16(Utf16Order),
+    Utf32(Utf32Order),
+    Cesu8,
+    Tokens(&'static multibyte::Table),
+    Iscii(&'static iscii::Machine),
+    Autodetect(&'static autodetect::Tables),
 }
 
-#[derive(Deserialize)]
-struct Charset {
-    name: String,
-    aliases: Vec<String>,
-    kind: String,
-    single_byte: String,
-    #[serde(skip)]
-    mapping: Vec<char>,
-}
-
-fn catalog() -> &'static [Charset] {
-    static CATALOG: OnceLock<Vec<Charset>> = OnceLock::new();
-    CATALOG.get_or_init(|| {
-        let mut catalog: Catalog = serde_json::from_str(include_str!("jdk_charsets.json"))
-            .expect("checked-in JDK Charset catalog is valid JSON");
-        for charset in &mut catalog.charsets {
-            charset.mapping = charset
-                .single_byte
-                .as_bytes()
-                .chunks_exact(4)
-                .map(|hex| {
-                    let hex = std::str::from_utf8(hex).expect("generated hexadecimal mapping");
-                    let codepoint =
-                        u32::from_str_radix(hex, 16).expect("generated hexadecimal mapping");
-                    char::from_u32(codepoint).expect("single-byte Charset mapping is scalar")
-                })
-                .collect();
-        }
-        catalog.charsets
-    })
-}
-
-pub(super) fn lookup(name: &str) -> Option<usize> {
-    catalog().iter().position(|charset| {
-        (matches!(
-            charset.kind.as_str(),
-            "single_byte" | "utf32" | "cesu8" | "unicode" | "iscii" | "autodetect"
-        ) || multibyte::supports(&charset.name))
-            && (charset.name.eq_ignore_ascii_case(name)
-                || charset
-                    .aliases
-                    .iter()
-                    .any(|alias| alias.eq_ignore_ascii_case(name)))
-    })
-}
-
-pub(super) fn canonical(name: &str) -> Option<&'static str> {
-    catalog()
-        .iter()
-        .find(|charset| {
-            charset.name.eq_ignore_ascii_case(name)
-                || charset
-                    .aliases
-                    .iter()
-                    .any(|alias| alias.eq_ignore_ascii_case(name))
-        })
-        .map(|charset| charset.name.as_str())
-}
-
-pub(super) fn decode(index: usize, bytes: &[u8]) -> String {
-    let charset = &catalog()[index];
-    match charset.kind.as_str() {
-        "single_byte" => bytes
+pub(super) fn decode(handle: Handle, bytes: &[u8]) -> String {
+    match handle.decoder() {
+        Decoder::SingleByte(mapping) => bytes
             .iter()
-            .map(|&byte| charset.mapping[usize::from(byte)])
+            .map(|&byte| mapping[usize::from(byte)])
             .collect(),
-        "utf32" => decode_utf32(&charset.name, bytes),
-        "cesu8" => decode_cesu8(bytes),
-        "multibyte" | "stateful" => multibyte::decode(&charset.name, bytes),
-        "iscii" => iscii::decode(bytes),
-        "autodetect" => autodetect::decode(bytes),
-        "unicode" => match charset.name.as_str() {
-            "UTF-8" => super::java_utf8(bytes),
-            "UTF-16" => super::TextEncoding::Utf16.decode(bytes),
-            "UTF-16BE" => super::TextEncoding::Utf16Be.decode(bytes),
-            "UTF-16LE" => super::TextEncoding::Utf16Le.decode(bytes),
-            "x-UTF-16LE-BOM" => match bytes {
+        Decoder::Utf8 => super::java_utf8(bytes),
+        Decoder::Utf16(order) => match order {
+            Utf16Order::AutoBig => super::TextEncoding::Utf16.decode(bytes),
+            Utf16Order::Big => super::TextEncoding::Utf16Be.decode(bytes),
+            Utf16Order::Little => super::TextEncoding::Utf16Le.decode(bytes),
+            Utf16Order::AutoLittle => match bytes {
                 [0xfe, 0xff, rest @ ..] => super::TextEncoding::Utf16Be.decode(rest),
                 [0xff, 0xfe, rest @ ..] => super::TextEncoding::Utf16Le.decode(rest),
                 _ => super::TextEncoding::Utf16Le.decode(bytes),
             },
-            _ => unreachable!("frozen Unicode catalog"),
         },
-        _ => unreachable!("lookup returns only native decoder indices"),
+        Decoder::Utf32(order) => decode_utf32(*order, bytes),
+        Decoder::Cesu8 => decode_cesu8(bytes),
+        Decoder::Tokens(table) => multibyte::decode(table, bytes),
+        Decoder::Iscii(machine) => iscii::decode(machine, bytes),
+        Decoder::Autodetect(tables) => autodetect::decode(tables, bytes),
     }
 }
 
-fn decode_utf32(name: &str, mut bytes: &[u8]) -> String {
-    let little =
-        name.contains("LE") || (name == "UTF-32" && bytes.starts_with(&[0xff, 0xfe, 0, 0]));
+fn decode_utf32(order: Utf32Order, mut bytes: &[u8]) -> String {
+    let little = matches!(order, Utf32Order::Little)
+        || (matches!(order, Utf32Order::AutoBig) && bytes.starts_with(&[0xff, 0xfe, 0, 0]));
     let bom = if little {
         [0xff, 0xfe, 0, 0]
     } else {

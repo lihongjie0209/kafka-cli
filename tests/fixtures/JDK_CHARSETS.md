@@ -217,3 +217,40 @@ this section does not prematurely mark that work complete or claim remote CI.
 The native-only console-deserializer run passed all ten selected tests, with
 six Java-dependent oracles ignored; ambiguity, leading controls, incomplete
 input and independent record selection have non-ignored regressions.
+
+## Bounded validation and final finite catalog acceptance
+
+Catalog JSON, kind/name specifications and mapping dimensions now return
+checked errors before an executable decoder handle exists. Native rendering
+uses typed decoder variants rather than unchecked Unicode name dispatch.
+There is no encoding_rs label fallback: only the pinned JDK canonical/alias
+catalog determines accepted names. Unknown labels remain configuration errors.
+
+Token/ISCII loaders validate base64/gzip/CRC, an 8 MiB decompression limit,
+versions, bounded counts, exact termination, scalar/pool/node/state/effect
+references, nonzero error progress and acyclic four-byte token paths. GB18030
+markers must occur on valid lead/digit paths and use complete contiguous safe
+ranges. Invalid embedded artifacts return configuration errors; they cannot
+silently select another decoder. The catalog JSON is limited to 1 MiB.
+
+Six non-ignored corruption tests cover malformed JSON/kinds/names/mappings,
+duplicate aliases, CRC/trailing bytes/size limits, truncated tables, invalid
+references, cycles, zero progress, GB marker/range errors and ISCII transitions.
+Together with existing native regressions, all **16 native-only selected tests
+passed**, with six Java-dependent tests ignored in that run.
+
+After this refactor the parent's exact charset-module ignored-test filter was
+executed locally, serially: **five tests passed**. The complete catalog oracle
+compared **12,153,381 cases across all 173 canonical names**, with zero
+differences. The independent name oracle passed **973 name cases**, including
+official `+euro` aliases and invalid whitespace/WHATWG labels. Dedicated ISCII,
+autodetect and stateful oracles again passed 329,350 / 526,116 / 6,515,870 cases.
+The fixture streams requests/responses and borrows frozen names, retaining all
+assertions and exact response counts without buffering the full oracle output.
+All-targets bundled strict clippy and fmt passed. These are local results;
+the CI job is configured, and no remote CI success is asserted here.
+
+This completes the finite JDK 21 builtin decoder implementation and artifact
+validation. The evidence remains bounded to the recorded JDK/platform/corpus;
+Windows autodetect selection and arbitrary other JDK releases are unverified,
+and third-party JVM CharsetProvider execution remains outside the native model.

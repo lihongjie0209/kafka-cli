@@ -1,73 +1,64 @@
-//! Native ISCII context transitions generated through public JDK APIs.
-use std::{io::Read as _, sync::OnceLock};
+//! Validated native ISCII context transitions from public JDK observations.
+use super::facts::{self, Cursor, FactResult};
+use std::sync::OnceLock;
 
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-
-struct Machine {
+pub(super) struct Machine {
     pool: Vec<Vec<u16>>,
     finish: Vec<usize>,
     transitions: Vec<(usize, usize)>,
 }
 
-const fn integer(bytes: &mut &[u8]) -> usize {
-    let (first, rest) = bytes
-        .split_first_chunk::<4>()
-        .expect("frozen ISCII integer");
-    *bytes = rest;
-    u32::from_be_bytes(*first) as usize
-}
-
-fn load() -> Machine {
-    let compressed = STANDARD
-        .decode(include_str!("charset_data/x-ISCII91.b64").trim())
-        .expect("frozen ISCII base64");
-    let mut decoded = Vec::new();
-    flate2::read::GzDecoder::new(compressed.as_slice())
-        .take(8 * 1024 * 1024)
-        .read_to_end(&mut decoded)
-        .expect("frozen ISCII gzip");
-    let mut bytes = decoded.as_slice();
-    assert_eq!(integer(&mut bytes), 0x4a43_4653);
-    let states = integer(&mut bytes);
-    let strings = integer(&mut bytes);
-    assert!(states > 0 && states <= 512 && strings <= 4096);
+pub(super) fn parse(bytes: &[u8]) -> FactResult<Machine> {
+    let mut cursor = Cursor::new(bytes);
+    if cursor.integer()? != 0x4a43_4653 {
+        return Err("unknown embedded ISCII table version".into());
+    }
+    let states = cursor.count(512)?;
+    let strings = cursor.count(4096)?;
+    if states == 0 || strings == 0 {
+        return Err("empty embedded ISCII state/string table".into());
+    }
     let pool = (0..strings)
-        .map(|_| {
-            let length = integer(&mut bytes);
-            assert!(length <= 8);
-            (0..length)
-                .map(|_| {
-                    let (unit, rest) = bytes.split_first_chunk::<2>().expect("frozen ISCII output");
-                    bytes = rest;
-                    u16::from_be_bytes(*unit)
-                })
-                .collect()
-        })
-        .collect();
+        .map(|_| cursor.units(8))
+        .collect::<FactResult<_>>()?;
     let mut finish = Vec::new();
     let mut transitions = Vec::new();
     for _ in 0..states {
-        let end = integer(&mut bytes);
-        assert!(end < strings);
+        let end = cursor.count(4095)?;
+        if end >= strings {
+            return Err("invalid embedded ISCII final output".into());
+        }
         finish.push(end);
         for _ in 0..256 {
-            let next = integer(&mut bytes);
-            let output = integer(&mut bytes);
-            assert!(next < states && output < strings);
+            let next = cursor.count(511)?;
+            let output = cursor.count(4095)?;
+            if next >= states || output >= strings {
+                return Err("invalid embedded ISCII transition".into());
+            }
             transitions.push((next, output));
         }
     }
-    assert!(bytes.is_empty());
-    Machine {
+    cursor.finish()?;
+    Ok(Machine {
         pool,
         finish,
         transitions,
-    }
+    })
 }
 
-pub(super) fn decode(bytes: &[u8]) -> String {
-    static MACHINE: OnceLock<Machine> = OnceLock::new();
-    let machine = MACHINE.get_or_init(load);
+pub(super) fn get() -> FactResult<&'static Machine> {
+    static MACHINE: OnceLock<FactResult<Machine>> = OnceLock::new();
+    MACHINE
+        .get_or_init(|| {
+            parse(&facts::decompress(include_str!(
+                "charset_data/x-ISCII91.b64"
+            ))?)
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+pub(super) fn decode(machine: &Machine, bytes: &[u8]) -> String {
     let mut state = 0;
     let mut units = Vec::new();
     for &byte in bytes {

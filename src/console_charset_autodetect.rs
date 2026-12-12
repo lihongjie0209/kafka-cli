@@ -1,5 +1,48 @@
 //! Native selection among the JDK's built-in Japanese decoders.
-use super::multibyte::{self, Japanese};
+use super::{
+    facts::FactResult,
+    multibyte::{self, Table},
+};
+use std::sync::OnceLock;
+
+#[derive(Clone, Copy)]
+enum Japanese {
+    Iso2022,
+    Euc,
+    ShiftJis,
+}
+pub(super) struct Tables {
+    iso: &'static Table,
+    euc: &'static Table,
+    sjis: &'static Table,
+}
+impl Tables {
+    const fn table(&self, encoding: Japanese) -> &Table {
+        match encoding {
+            Japanese::Iso2022 => self.iso,
+            Japanese::Euc => self.euc,
+            Japanese::ShiftJis => self.sjis,
+        }
+    }
+}
+
+pub(super) fn get() -> FactResult<&'static Tables> {
+    static TABLES: OnceLock<FactResult<Tables>> = OnceLock::new();
+    TABLES
+        .get_or_init(|| {
+            Ok(Tables {
+                iso: multibyte::get("ISO-2022-JP")?,
+                euc: multibyte::get("EUC-JP")?,
+                sjis: multibyte::get(if cfg!(target_os = "windows") {
+                    "windows-31j"
+                } else {
+                    "Shift_JIS"
+                })?,
+            })
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
 
 fn looks_japanese(units: &[u16]) -> bool {
     let mut hiragana = 0;
@@ -11,15 +54,15 @@ fn looks_japanese(units: &[u16]) -> bool {
     hiragana > 1 || kana > 1
 }
 
-fn select(bytes: &[u8]) -> Option<Japanese> {
-    if !multibyte::japanese_probe(Japanese::Iso2022, bytes).failed {
+fn select(tables: &Tables, bytes: &[u8]) -> Option<Japanese> {
+    if !multibyte::probe(tables.table(Japanese::Iso2022), bytes).failed {
         return Some(Japanese::Iso2022);
     }
-    let euc = multibyte::japanese_probe(Japanese::Euc, bytes);
+    let euc = multibyte::probe(tables.table(Japanese::Euc), bytes);
     if euc.failed {
         return Some(Japanese::ShiftJis);
     }
-    let sjis = multibyte::japanese_probe(Japanese::ShiftJis, bytes);
+    let sjis = multibyte::probe(tables.table(Japanese::ShiftJis), bytes);
     if sjis.failed || euc.consumed > sjis.consumed {
         return Some(Japanese::Euc);
     }
@@ -36,7 +79,7 @@ fn select(bytes: &[u8]) -> Option<Japanese> {
     })
 }
 
-pub(super) fn decode(bytes: &[u8]) -> String {
+pub(super) fn decode(tables: &Tables, bytes: &[u8]) -> String {
     let plain = bytes
         .iter()
         .position(|&byte| byte >= 128 || byte == 27)
@@ -47,8 +90,8 @@ pub(super) fn decode(bytes: &[u8]) -> String {
         .collect::<String>();
     if plain != bytes.len() {
         let bytes = &bytes[plain..];
-        if let Some(encoding) = select(bytes) {
-            result.push_str(&multibyte::decode(encoding.name(), bytes));
+        if let Some(encoding) = select(tables, bytes) {
+            result.push_str(&multibyte::decode(tables.table(encoding), bytes));
         } else {
             result.push('\u{fffd}');
         }
