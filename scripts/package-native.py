@@ -17,6 +17,11 @@ if not __debug__:
 
 ROOT = Path(__file__).resolve().parent.parent
 REQUIRED = (
+    "vendor/rdkafka/Cargo.toml", "vendor/rdkafka/src/lib.rs", "vendor/rdkafka/LICENSE",
+    "vendor/rdkafka/KAFKA_CLI_PATCH.md", "vendor/rdkafka/config-security.patch",
+    "vendor/java-properties/Cargo.toml", "vendor/java-properties/src/lib.rs",
+    "vendor/java-properties/LICENSE", "vendor/java-properties/KAFKA_CLI_PATCH.md",
+    "vendor/java-properties/unicode-surrogates.patch", "vendor/krafka/tls-memory.patch",
     "Cargo.toml", "Cargo.lock", "LICENSE", "NOTICE", "src/offline_schemas.json",
     "tests/fixtures/NOTICE.offline", "tests/fixtures/APACHE-2.0.txt",
     "vendor/krafka/Cargo.toml", "vendor/krafka/src/lib.rs",

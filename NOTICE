@@ -7,6 +7,8 @@ This distribution includes or is built from third-party software:
   Local changes and upstream source attribution: vendor/krafka/KAFKA_CLI_PATCH.md.
   License texts: vendor/krafka/LICENSE-MIT and LICENSE-APACHE.
 * rust-rdkafka / rdkafka-sys, Copyright its upstream contributors, MIT.
+  rust-rdkafka configuration safety patch: vendor/rdkafka/KAFKA_CLI_PATCH.md.
+  License text: vendor/rdkafka/LICENSE.
   Local changes: vendor/rdkafka-sys/KAFKA_CLI_PATCH.md.
   License text: vendor/rdkafka-sys/LICENSE-MIT.
 * librdkafka and its included components, Copyright their upstream contributors.
@@ -14,6 +16,9 @@ This distribution includes or is built from third-party software:
   LICENSE.* files retained with that source tree.
 * Apache Kafka protocol and offline schemas, Apache-2.0.
   See tests/fixtures/NOTICE.offline and tests/fixtures/APACHE-2.0.txt.
+* java-properties, Copyright its upstream contributors, MIT.
+  Unicode surrogate compatibility patch: vendor/java-properties/KAFKA_CLI_PATCH.md.
+  License text: vendor/java-properties/LICENSE.
 
 Binary archives additionally contain THIRD_PARTY_LICENSES with the resolved
 Cargo dependency license inventory and the license/notice files supplied by
