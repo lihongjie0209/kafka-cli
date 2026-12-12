@@ -41,14 +41,56 @@ Static/file JWTs require a future integer `exp` and nonempty `sub`; the client
 only extracts metadata. It does not replace broker signature/issuer/audience
 verification. File contents are bounded to 1 MiB and read on refresh. HTTP JWT
 expiry is capped by an optional server `expires_in`; opaque access tokens require
-an explicit positive server expiry. Checked arithmetic rejects overflow.
+an explicit positive server expiry and a configured client ID for native
+principal metadata. This metadata is not authorization proof; the broker still
+validates the bearer. Checked arithmetic rejects overflow.
 Secret owned buffers are cleared when released. Explicit public SDK getters and
 caller-created copies remain caller-owned; arbitrary external provider panic
 hooks and logging are outside the SDK's diagnostic guarantee.
 
-This is a client-secret/static/file integration milestone. Assertion-file,
-local-signing/template and JWT-bearer selection are the next N04 increment;
-unknown OAuth settings currently fail explicitly rather than being ignored.
+## Native assertions and JWT bearer
+
+The finite built-in retriever names are accepted through
+`sasl.oauthbearer.jwt.retriever.class`: the full Kafka package names of
+`DefaultJwtRetriever`, `FileJwtRetriever`, `ClientCredentialsJwtRetriever` and
+`JwtBearerJwtRetriever`. They select native implementations, never Java class
+loading. Unknown classes and conflicting explicit grant/retriever selections
+return a safe configuration error.
+
+For HTTP client credentials, `sasl.oauthbearer.assertion.file` selects a reloaded
+pre-signed JWT. It takes precedence over local signing settings, matching the
+official 4.4 factory. Otherwise `sasl.oauthbearer.assertion.claim.iss` selects
+local signing. Configure exactly one `.assertion.private.key.file` or the native
+`.assertion.private.key.pem` input; `.assertion.private.key.passphrase` decrypts
+encrypted PEM without an interactive password callback or helper executable.
+Files and inline inputs are bounded to 1 MiB.
+
+`.assertion.algorithm` defaults to RS256. Kafka 4.4's built-in Java signer covers
+RS256/ES256. Native extensions use existing OpenSSL for RS384/512, PS256/384/512,
+ES384/512 and EdDSA with Ed25519/Ed448. RSA requires 2048..16384 bits, ECDSA uses
+the corresponding P-256/P-384/P-521 named curve, and restricted RSA-PSS keys keep
+their native restrictions. No cryptographic signing primitive is implemented
+locally. Algorithm/key mismatches return failure rather than falling back.
+
+Optional `.assertion.claim.aud`, `.iss` and `.sub` supply claims. Template JSON
+contains `header` and/or `payload` objects; `.assertion.template.file` and the
+native C spelling `.assertion.jwt.template.file` are equivalent path aliases.
+The order is configured claims, file template, then dynamic values:
+`alg`/`typ` and `iat`/`exp`/`nbf`, plus `jti` when enabled. Duration settings
+`.assertion.claim.exp.seconds` and `.nbf.seconds` default to 300/60 and are
+bounded to nonnegative Java integers; arithmetic is checked. Setting
+`.assertion.claim.jti.include=true` produces a fresh UUID. Files, keys and
+templates reload on each retrieval, allowing rotation without a process helper.
+
+`JwtBearerJwtRetriever` (or explicit native
+`sasl.oauthbearer.grant.type=urn:ietf:params:oauth:grant-type:jwt-bearer`) uses
+the RFC7523 assertion grant. The same assertion source supports both grant
+formats. Request-local configuration copies own assertions, body and key
+buffers until HTTP cleanup, including overlapping requests and errors.
+Cancellation checks bracket blocking file/crypto calls; those native calls are
+not claimed to be forcibly interruptible. Worker owners remain live until they
+return. Unknown OAuth settings fail explicitly instead of being silently passed
+as unrelated native properties.
 
 ## Evidence scope
 

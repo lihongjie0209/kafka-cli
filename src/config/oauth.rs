@@ -16,6 +16,8 @@ use std::{
 };
 use zeroize::Zeroizing;
 
+mod assertion;
+mod endpoint;
 mod http;
 
 const LIMIT: usize = 1024 * 1024;
@@ -23,7 +25,7 @@ const LIMIT: usize = 1024 * 1024;
 enum Source {
     Static(Zeroizing<String>),
     File(PathBuf),
-    Http(Arc<crate::oauth_http::HttpClient>, String),
+    Http(Arc<endpoint::Endpoint>, String),
 }
 
 pub(super) struct Provider {
@@ -222,6 +224,19 @@ pub(super) fn configured(values: &HashMap<String, String>) -> Result<Option<Arc<
             ));
         }
     };
+    let selected = retriever(values)?;
+    let compatible = match &source {
+        Source::Static(_) => selected == Retriever::Default && !jwt_bearer(values)?,
+        Source::File(_) => {
+            matches!(selected, Retriever::Default | Retriever::File) && !jwt_bearer(values)?
+        }
+        Source::Http(_, _) => selected != Retriever::File,
+    };
+    if !compatible {
+        return Err(Error::Config(
+            "OAuth retriever does not match the token source".into(),
+        ));
+    }
     Ok(Some(Arc::new(Provider { source })))
 }
 
@@ -278,6 +293,20 @@ fn validate_keys(values: &HashMap<String, String>, endpoint: bool) -> Result<()>
         "header.urlencode",
         "method",
         "grant.type",
+        "jwt.retriever.class",
+        "assertion.file",
+        "assertion.algorithm",
+        "assertion.private.key.file",
+        "assertion.private.key.pem",
+        "assertion.private.key.passphrase",
+        "assertion.template.file",
+        "assertion.jwt.template.file",
+        "assertion.claim.aud",
+        "assertion.claim.iss",
+        "assertion.claim.sub",
+        "assertion.claim.exp.seconds",
+        "assertion.claim.nbf.seconds",
+        "assertion.claim.jti.include",
     ];
     const TLS_KEYS: &[&str] = &[
         "ca.pem",
@@ -304,7 +333,12 @@ fn validate_keys(values: &HashMap<String, String>, endpoint: bool) -> Result<()>
             if !supported {
                 return Err(Error::Config("unsupported OAuth setting".into()));
             }
-            if !endpoint && !matches!(key, "token" | "token.file" | "method") {
+            if !endpoint
+                && !matches!(
+                    key,
+                    "token" | "token.file" | "method" | "jwt.retriever.class"
+                )
+            {
                 return Err(Error::Config(
                     "OAuth endpoint settings require a token endpoint".into(),
                 ));
@@ -317,13 +351,62 @@ fn validate_keys(values: &HashMap<String, String>, endpoint: bool) -> Result<()>
     {
         return Err(Error::Config("unsupported OAuth login method".into()));
     }
-    if values
-        .get("sasl.oauthbearer.grant.type")
-        .is_some_and(|value| value != "client_credentials")
-    {
-        return Err(Error::Config("unsupported OAuth grant type".into()));
-    }
+    jwt_bearer(values)?;
     Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Retriever {
+    Default,
+    File,
+    ClientCredentials,
+    JwtBearer,
+}
+
+fn retriever(values: &HashMap<String, String>) -> Result<Retriever> {
+    match values
+        .get("sasl.oauthbearer.jwt.retriever.class")
+        .map(String::as_str)
+    {
+        None | Some("org.apache.kafka.common.security.oauthbearer.DefaultJwtRetriever") => {
+            Ok(Retriever::Default)
+        }
+        Some("org.apache.kafka.common.security.oauthbearer.FileJwtRetriever") => {
+            Ok(Retriever::File)
+        }
+        Some("org.apache.kafka.common.security.oauthbearer.ClientCredentialsJwtRetriever") => {
+            Ok(Retriever::ClientCredentials)
+        }
+        Some("org.apache.kafka.common.security.oauthbearer.JwtBearerJwtRetriever") => {
+            Ok(Retriever::JwtBearer)
+        }
+        _ => Err(Error::Config(
+            "unsupported OAuth JWT retriever class".into(),
+        )),
+    }
+}
+
+fn jwt_bearer(values: &HashMap<String, String>) -> Result<bool> {
+    let retriever = retriever(values)?;
+    let grant = match values
+        .get("sasl.oauthbearer.grant.type")
+        .map(String::as_str)
+    {
+        None => None,
+        Some("client_credentials") => Some(false),
+        Some("urn:ietf:params:oauth:grant-type:jwt-bearer") => Some(true),
+        _ => return Err(Error::Config("unsupported OAuth grant type".into())),
+    };
+    if grant.is_some_and(|grant| match retriever {
+        Retriever::Default => false,
+        Retriever::JwtBearer => !grant,
+        Retriever::File | Retriever::ClientCredentials => grant,
+    }) {
+        return Err(Error::Config(
+            "conflicting OAuth retriever and grant type".into(),
+        ));
+    }
+    Ok(grant.unwrap_or(retriever == Retriever::JwtBearer))
 }
 
 fn expiry(seconds: u64) -> std::result::Result<i64, String> {
@@ -460,5 +543,32 @@ mod tests {
             native.get("sasl.oauthbearer.config"),
             Some("upstream-owned-setting")
         );
+    }
+
+    #[test]
+    fn finite_retriever_selection_rejects_conflicts_and_arbitrary_java_classes() {
+        let mut values = HashMap::from([(
+            "sasl.oauthbearer.jwt.retriever.class".into(),
+            "org.apache.kafka.common.security.oauthbearer.JwtBearerJwtRetriever".into(),
+        )]);
+        assert!(jwt_bearer(&values).unwrap());
+        values.insert(
+            "sasl.oauthbearer.grant.type".into(),
+            "client_credentials".into(),
+        );
+        assert!(jwt_bearer(&values).is_err());
+        values.remove("sasl.oauthbearer.jwt.retriever.class");
+        assert!(!jwt_bearer(&values).unwrap());
+        values.insert(
+            "sasl.oauthbearer.grant.type".into(),
+            "urn:ietf:params:oauth:grant-type:jwt-bearer".into(),
+        );
+        assert!(jwt_bearer(&values).unwrap());
+        values.insert(
+            "sasl.oauthbearer.jwt.retriever.class".into(),
+            "PRIVATE-UNSUPPORTED-CLASS".into(),
+        );
+        let error = jwt_bearer(&values).unwrap_err().to_string();
+        assert!(!error.contains("PRIVATE-UNSUPPORTED-CLASS"));
     }
 }

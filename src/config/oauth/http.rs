@@ -1,9 +1,13 @@
 //! Explicit issuer settings; no environment proxy or process-wide TLS state.
 use super::{Error, File, HashMap, LIMIT, Read, Result, Zeroizing};
-use crate::oauth_http::{AuthMethod, HttpClient, HttpConfig};
+use super::{assertion, endpoint::Endpoint};
+use crate::oauth_http::{AuthMethod, HttpConfig};
 use std::time::Duration;
 
-fn alias<'a>(values: &'a HashMap<String, String>, keys: &[&str]) -> Result<Option<&'a str>> {
+pub(super) fn alias<'a>(
+    values: &'a HashMap<String, String>,
+    keys: &[&str],
+) -> Result<Option<&'a str>> {
     let mut selected = None;
     for key in keys {
         if let Some(value) = values.get(*key) {
@@ -32,7 +36,9 @@ fn timeout(values: &HashMap<String, String>, key: &str, default: u64) -> Result<
 pub(super) fn configured(
     values: &HashMap<String, String>,
     endpoint: &str,
-) -> Result<(HttpClient, String)> {
+) -> Result<(Endpoint, String)> {
+    let jwt_bearer = super::jwt_bearer(values)?;
+    let assertion = assertion::configured(values, jwt_bearer)?;
     let client_id = alias(
         values,
         &[
@@ -40,7 +46,7 @@ pub(super) fn configured(
             "sasl.oauthbearer.client.id",
         ],
     )?
-    .ok_or_else(|| Error::Config("OAuth client ID is required".into()))?
+    .unwrap_or_default()
     .to_owned();
     let secret = Zeroizing::new(
         alias(
@@ -53,31 +59,9 @@ pub(super) fn configured(
         .unwrap_or_default()
         .to_owned(),
     );
-    let auth_method = match values
-        .get("sasl.oauthbearer.credentials.location")
-        .map(String::as_str)
-    {
-        None | Some("header") => match values
-            .get("sasl.oauthbearer.header.urlencode")
-            .map(String::as_str)
-        {
-            None | Some("false") => AuthMethod::Basic,
-            Some("true") => AuthMethod::BasicUrlEncoded,
-            _ => {
-                return Err(Error::Config(
-                    "OAuth header.urlencode must be true or false".into(),
-                ));
-            }
-        },
-        Some("post") => AuthMethod::Post,
-        _ => {
-            return Err(Error::Config(
-                "unsupported OAuth credentials location".into(),
-            ));
-        }
-    };
+    let auth_method = authentication(values)?;
     let tls = tls_material(values)?;
-    let client = HttpClient::new(HttpConfig {
+    let config = HttpConfig {
         endpoint: endpoint.to_owned(),
         client_id: client_id.clone(),
         client_secret: secret,
@@ -89,9 +73,38 @@ pub(super) fn configured(
         client_certificate_pem: tls.certificate,
         client_key_pem: tls.key,
         cipher_list: tls.cipher_list,
-    })
-    .map_err(|_| Error::Config("invalid OAuth HTTP settings".into()))?;
+    };
+    let client = Endpoint::new(config, assertion, jwt_bearer)?;
     Ok((client, client_id))
+}
+
+fn authentication(values: &HashMap<String, String>) -> Result<AuthMethod> {
+    let encoded = match values.get("sasl.oauthbearer.header.urlencode") {
+        None => false,
+        Some(value) if value.eq_ignore_ascii_case("false") => false,
+        Some(value) if value.eq_ignore_ascii_case("true") => true,
+        _ => {
+            return Err(Error::Config(
+                "OAuth header.urlencode must be true or false".into(),
+            ));
+        }
+    };
+    let location = values
+        .get("sasl.oauthbearer.credentials.location")
+        .map_or("header", String::as_str);
+    if location.eq_ignore_ascii_case("header") {
+        Ok(if encoded {
+            AuthMethod::BasicUrlEncoded
+        } else {
+            AuthMethod::Basic
+        })
+    } else if location.eq_ignore_ascii_case("post") {
+        Ok(AuthMethod::Post)
+    } else {
+        Err(Error::Config(
+            "unsupported OAuth credentials location".into(),
+        ))
+    }
 }
 
 struct IssuerTls {
@@ -198,5 +211,31 @@ mod tests {
             timeout(&values, "timeout", 1000).unwrap(),
             Duration::from_millis(1234)
         );
+    }
+
+    #[test]
+    fn java_boolean_case_and_raw_basic_default_are_deterministic() {
+        let mut values = HashMap::new();
+        assert!(matches!(
+            authentication(&values).unwrap(),
+            AuthMethod::Basic
+        ));
+        for value in ["TRUE", "true", "TrUe"] {
+            values.insert("sasl.oauthbearer.header.urlencode".into(), value.into());
+            assert!(matches!(
+                authentication(&values).unwrap(),
+                AuthMethod::BasicUrlEncoded
+            ));
+        }
+        values.insert("sasl.oauthbearer.header.urlencode".into(), "FALSE".into());
+        assert!(matches!(
+            authentication(&values).unwrap(),
+            AuthMethod::Basic
+        ));
+        values.insert(
+            "sasl.oauthbearer.credentials.location".into(),
+            "POST".into(),
+        );
+        assert!(matches!(authentication(&values).unwrap(), AuthMethod::Post));
     }
 }
