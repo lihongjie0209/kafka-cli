@@ -56,6 +56,8 @@ def main():
     parser.add_argument("--kafka-home", type=Path, required=True)
     parser.add_argument("--mit-prefix", type=Path, required=True)
     parser.add_argument("--java", default="java")
+    parser.add_argument("--credential-probe", type=Path, help="optional same-module test-only acquisition diagnostic")
+    parser.add_argument("--full-routes", action="store_true", help="also require native producer/consumer and krafka ApiVersions")
     parser.add_argument("--prepare-only", action="store_true", help="write assets only; NOT login acceptance")
     args = parser.parse_args()
     root = Path(tempfile.mkdtemp(prefix="kafka-native-gssapi-"))
@@ -79,12 +81,15 @@ def main():
  dns_lookup_kdc = false
  rdns = false
  dns_canonicalize_hostname = false
+ qualify_shortname = ""
  udp_preference_limit = 1
  default_ccache_name = MEMORY:fixture-unused-default
 [realms]
  {realm} = {{
   kdc = 127.0.0.1:{kdc_port}
  }}
+[logging]
+ kdc = FILE:{root / 'kdc-events.log'}
 """)
     write(root / "kdc.conf", f"""[kdcdefaults]
  kdc_listen = 127.0.0.1:{kdc_port}
@@ -142,7 +147,8 @@ sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required useKeyTab
     write(root / "wrong-service-native.properties", native.replace("service.name=kafka", "service.name=missing-service"))
     marker = root / "forbidden-kinit-executed"
     write(root / "forbidden-kinit-native.properties", native.replace("sasl.kerberos.kinit.cmd=", "sasl.kerberos.kinit.cmd=touch " + str(marker)))
-    summary = {"status": "prepared", "login_verified": False, "cases": [], "cleanup": []}
+    summary = {"status": "prepared", "login_verified": False, "cases": [], "cleanup": [], "failures": []}
+    summary["full_routes_requested"] = args.full_routes
     print("GSS fixture assets: " + str(root), flush=True)
     if args.prepare_only:
         write(root / "summary.json", json.dumps(summary, indent=2))
@@ -156,7 +162,7 @@ sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required useKeyTab
     processes = []
     password = secrets.token_urlsafe(32)
 
-    def run(label, command, expected=True, input_data=None, timeout=35, stdout_only=False):
+    def run(label, command, expected=True, input_data=None, timeout=35, stdout_only=False, defer=False):
         result = subprocess.run(list(map(str, command)), input=input_data, env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
         stdout = result.stdout.decode(errors="replace")
@@ -164,15 +170,19 @@ sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required useKeyTab
         if password in output:
             raise RuntimeError("private diagnostic blocked")
         write(root / (label + ".log"), output)
-        if (result.returncode == 0) != expected:
-            raise AssertionError(label + " unexpected exit; inspect private evidence")
         summary["cases"].append({"name": label, "exit": result.returncode,
-                                 "category": "success" if expected else category(output)})
+                                 "category": "success" if expected and result.returncode == 0 else category(output)})
+        if (result.returncode == 0) != expected:
+            summary["failures"].append(label)
+            if not defer:
+                raise AssertionError(label + " unexpected exit; inspect private evidence")
         return stdout if stdout_only else output
 
     def java(klass, *tail):
         return [args.java, "-Xms64m", "-Xmx384m", "-XX:ActiveProcessorCount=2",
                 "-Djava.security.krb5.conf=" + str(root / "krb5.conf"),
+                "-Dlog4j2.configurationFile=" + str(args.kafka_home.resolve() / "config" / "log4j2.yaml"),
+                "-Dkafka.logs.dir=" + str(root / "logs"),
                 "-cp", str(args.kafka_home.resolve() / "libs" / "*"), klass, *tail]
 
     def launch(label, command):
@@ -236,31 +246,69 @@ sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required useKeyTab
         run("acl-create", java("org.apache.kafka.tools.AclCommand", "--bootstrap-server", f"127.0.0.1:{plain}",
                               "--add", "--allow-principal", "User:alice", "--operation", "Describe",
                               "--operation", "DescribeConfigs", "--topic", "gss-owned-topic"))
+        if args.full_routes:
+            for resource in [("topic", "gss-owned-topic", ["Read", "Write"]),
+                             ("group", "gss-native-group", ["Read"]),
+                             ("cluster", None, ["Describe"])]:
+                kind, name, operations = resource
+                tail = ["--cluster"] if kind == "cluster" else ["--" + kind, name]
+                for operation in operations:
+                    tail.extend(["--operation", operation])
+                run("acl-full-" + kind, java("org.apache.kafka.tools.AclCommand", "--bootstrap-server", f"127.0.0.1:{plain}",
+                                            "--add", "--allow-principal", "User:alice", *tail))
         before = digest(root / "alice.keytab")
-        output = native_case("alice-native-success", "alice-native.properties")
-        if "gss-owned-topic" not in output:
-            raise AssertionError("native successful exit lacks actual topic readback")
         output = run("alice-java-success", java("org.apache.kafka.tools.TopicCommand", "--bootstrap-server", f"localhost:{sasl}",
                     "--command-config", str(root / "alice-java.properties"), "--describe", "--topic", "gss-owned-topic"))
         if "gss-owned-topic" not in output:
             raise AssertionError("Java successful exit lacks actual topic readback")
+        if args.credential_probe:
+            probe = run("alice-acquire-prewarm", [args.credential_probe.resolve(), root / "alice-native.properties"])
+            if probe.strip() != "GSS_ACQUIRE_PREWARM_OK":
+                raise AssertionError("credential probe missing explicit success")
+        native_case("alice-native-success", "alice-native.properties")
+        if args.full_routes:
+            base = [binary, "-b", f"localhost:{sasl}", "--timeout-ms", "8000", "--command-config", root / "alice-native.properties"]
+            run("alice-native-produce", [*base, "produce", "--topic", "gss-owned-topic", "--sync"], input_data=b"native-gss-owned-payload\n")
+            consumed = run("alice-native-consume", [*base, "consume", "--topic", "gss-owned-topic", "--group", "gss-native-group",
+                                                   "--from-beginning", "--max-messages", "1", "--timeout-ms", "8000"], stdout_only=True)
+            if consumed.strip() != "native-gss-owned-payload":
+                raise AssertionError("native consumer did not read the exact produced record")
+            run("alice-native-admin", [*base, "configs", "describe", "--topic", "gss-owned-topic", "--all"])
+            if args.credential_probe:
+                run("alice-direct-rfc4752-probe", [args.credential_probe.resolve(), root / "alice-native.properties", str(sasl)], defer=True)
+            api_text = run("alice-protocol-api-versions", [*base, "--output", "json", "api-versions"], stdout_only=True, defer=True)
+            if "alice-protocol-api-versions" not in summary["failures"]:
+                api = json.loads(api_text)
+                if api.get("errors") or not any(row.get("broker") == 1 and row.get("api_key") == 36 for row in api["data"]):
+                    raise AssertionError("protocol ApiVersions missing authenticated broker/API readback")
         for label, config in (("wrong-key", "wrong-key-native.properties"), ("wrong-service", "wrong-service-native.properties"),
                               ("forbidden-kinit", "forbidden-kinit-native.properties")):
             native_case(label, config, expected=False)
         if marker.exists():
             raise AssertionError("product executed forbidden external kinit command")
-        denied = native_case("bob-native-denied", "bob-native.properties", expected=False)
-        if category(denied) != "authorization":
-            raise AssertionError("bob native must authenticate then fail authorization")
-        denied = run("bob-java-denied", java("org.apache.kafka.tools.TopicCommand", "--bootstrap-server", f"localhost:{sasl}",
-                     "--command-config", str(root / "bob-java.properties"), "--describe", "--topic", "gss-owned-topic"), expected=False)
+        # ConfigCommand first lists visible topics. Give bob topic visibility,
+        # but NOT DescribeConfigs, so Java actually issues the same target API.
+        run("bob-topic-visibility", java("org.apache.kafka.tools.AclCommand", "--bootstrap-server", f"127.0.0.1:{plain}",
+                                       "--add", "--allow-principal", "User:bob", "--operation", "Describe", "--topic", "gss-owned-topic"))
+        denied = run("bob-java-denied", java("org.apache.kafka.tools.ConfigCommand", "--bootstrap-server", f"localhost:{sasl}",
+                     "--command-config", str(root / "bob-java.properties"), "--describe", "--entity-type", "topics", "--entity-name", "gss-owned-topic"), expected=False)
         if category(denied) != "authorization":
             raise AssertionError("bob Java must authenticate then fail authorization")
+        denied = run("bob-native-denied", [binary, "-b", f"localhost:{sasl}", "--timeout-ms", "8000",
+                     "--command-config", root / "bob-native.properties", "configs", "describe", "--topic", "gss-owned-topic"], expected=False, defer=True)
+        if category(denied) != "authorization":
+            summary["failures"].append("bob-native-denied-missing-authorization-category")
+        audits = list((root / "logs").glob("*authoriz*"))
+        if not any("Principal = User:bob is Denied operation = DESCRIBE_CONFIGS" in file.read_text(errors="replace") for file in audits):
+            raise AssertionError("server audit lacks authenticated bob DescribeConfigs denial")
         native_case("alice-native-recovery", "alice-native.properties")
         if digest(root / "alice.keytab") != before:
             raise AssertionError("client modified supplied keytab")
         run("admin-final-topic", java("org.apache.kafka.tools.TopicCommand", "--bootstrap-server", f"127.0.0.1:{plain}",
                                      "--describe", "--topic", "gss-owned-topic"))
+        if summary["failures"]:
+            summary["status"] = "failed"
+            raise AssertionError("required cases failed; inspect private summary")
         summary.update(status="passed", login_verified=True)
     finally:
         for label, process in reversed(processes):
