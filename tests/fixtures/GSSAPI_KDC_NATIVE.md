@@ -251,3 +251,34 @@ frozen actual-root test ELF, without treating the two artifacts as one source tr
 
 Next finite checks: slow KDC/cancellation budget and opt-in renewable-cache native
 implementation/real API acceptance. No Cartesian/version expansion.
+
+## Renewal runtime checkpoint: blocked; development stopped by request
+
+The final attempted renewal phase used actual-root driver source
+`6d25080e10cd0e939fc7e741a732925f34d29371`, SHA256
+`34536bb80693fcfce6bd3dffecd902d362bceaaf02b9d34c3e7fa18cbf5a65ac`,
+and CLI source `06b500f1cbda13a46b040ce5ad5fb1385a95bded`, SHA256
+`93dce0a4348462ea9ce8b38443dbc21c3bbeda99204b77b9dc191c75c11e1096`.
+Private evidence is `/tmp/kafka-native-gssapi-65nwn42y`.
+
+Actual source TGT metadata was now=1797094171, end=1797094191,
+renew_till=1797094291. The first renewed result was now=1797094172,
+end=1797094192 with the same renew_till: an observed one-second extension.
+Both subsequent native Cyrus and protocol API readbacks exited zero.
+The retained-generation case then failed its strict extension assertion;
+the exported before/after TGT ends were both 1797094192. This is NOT a
+passed retained-generation/old-lease acceptance case. The existing driver uses
+an OS-clock tick predicate; its relationship to MIT/KDC time remains unresolved.
+No proposed clock-predicate or diagnostic driver iteration was implemented.
+
+The source FILE was restored, no temporarily-unavailable file remained, and
+the failure path checked the protected source hash. Cleanup recorded broker
+exit143 and KDC exit0, both after TERM without forced kill. No fixture process
+remained at the stop checkpoint.
+
+The committed renewal phase assets preserve strict end advancement and source
+recovery/hash checking in finally, including subprocess timeout failures.
+KDC-denied renewal, nonrenewable and expired-cache branches were NOT reached
+and remain pending, as do slow-KDC/cancellation and runner acceptance. These
+assets are retained as incomplete tests, not successful delivery evidence.
+No further runtime round or product change was made after the stop request.

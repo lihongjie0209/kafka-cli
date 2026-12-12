@@ -16,6 +16,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import sys
 
 
 def port():
@@ -62,11 +63,12 @@ def main():
     parser.add_argument("--generation-isolation-only", action="store_true", help="finite real reacquisition/lease/identity scenarios")
     parser.add_argument("--sdk-probe", type=Path, help="precompiled native-gssapi test executable")
     parser.add_argument("--sdk-lifecycle-only", action="store_true", help="real same-process NativeClient identity lifecycle")
+    parser.add_argument("--renew-cache-only", action="store_true", help="finite opt-in renewable/KDC-denied/expired cache cases")
     parser.add_argument("--prepare-only", action="store_true", help="write assets only; NOT login acceptance")
     args = parser.parse_args()
-    if sum([args.file_cache_only, args.generation_isolation_only, args.sdk_lifecycle_only, args.full_routes]) > 1:
+    if sum([args.file_cache_only, args.generation_isolation_only, args.sdk_lifecycle_only, args.renew_cache_only, args.full_routes]) > 1:
         parser.error("select one fixture phase")
-    if (args.file_cache_only or args.generation_isolation_only) and not args.credential_probe:
+    if (args.file_cache_only or args.generation_isolation_only or args.renew_cache_only) and not args.credential_probe:
         parser.error("credential ownership phases require --credential-probe")
     if args.sdk_lifecycle_only and not args.sdk_probe:
         parser.error("--sdk-lifecycle-only requires --sdk-probe")
@@ -85,6 +87,7 @@ def main():
         env.pop(name, None)
     env["KRB5_CONFIG"] = str(root / "krb5.conf")
     env["KRB5_KDC_PROFILE"] = str(root / "kdc.conf")
+    credential_lifetimes = " ticket_lifetime = 20s\n renew_lifetime = 2m\n" if args.renew_cache_only else ""
     write(root / "krb5.conf", f"""[libdefaults]
  default_realm = {realm}
  dns_lookup_realm = false
@@ -94,6 +97,7 @@ def main():
  qualify_shortname = ""
  udp_preference_limit = 1
  default_ccache_name = MEMORY:fixture-unused-default
+{credential_lifetimes}\
 [realms]
  {realm} = {{
   kdc = 127.0.0.1:{kdc_port}
@@ -173,8 +177,14 @@ sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required useKeyTab
     password = secrets.token_urlsafe(32)
 
     def run(label, command, expected=True, input_data=None, timeout=35, stdout_only=False, defer=False, extra_env=None):
-        result = subprocess.run(list(map(str, command)), input=input_data, env=env | (extra_env or {}),
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+        try:
+            result = subprocess.run(list(map(str, command)), input=input_data, env=env | (extra_env or {}),
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            summary["failures"].append(label + "-timeout")
+            summary["status"] = "failed"
+            write(root / (label + ".log"), "bounded subprocess timeout; partial diagnostics withheld\n")
+            raise AssertionError(label + " subprocess deadline exceeded") from None
         stdout = result.stdout.decode(errors="replace")
         output = stdout + result.stderr.decode(errors="replace")
         if password in output:
@@ -256,6 +266,18 @@ sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required useKeyTab
         run("acl-create", java("org.apache.kafka.tools.AclCommand", "--bootstrap-server", f"127.0.0.1:{plain}",
                               "--add", "--allow-principal", "User:alice", "--operation", "Describe",
                               "--operation", "DescribeConfigs", "--topic", "gss-owned-topic"))
+        if args.renew_cache_only:
+            from gssapi_renew_phase import run_phase
+            run("acl-renew-cluster", java("org.apache.kafka.tools.AclCommand", "--bootstrap-server", f"127.0.0.1:{plain}",
+                                         "--add", "--allow-principal", "User:alice", "--operation", "Describe", "--cluster"))
+            def protocol_case(label, config):
+                value = json.loads(run(label, [binary, "--output", "json", "-b", f"localhost:{sasl}", "--timeout-ms", "8000",
+                                              "--command-config", root / config, "api-versions"], stdout_only=True))
+                if value.get("errors") or not any(row.get("broker") == 1 and row.get("api_key") == 36 for row in value["data"]):
+                    raise AssertionError("renewed protocol request lacks actual broker readback")
+            details = run_phase(root, realm, tools, args.credential_probe.resolve(), run, native_case, protocol_case)
+            summary.update(status="passed", login_verified=True, phase="renew-cache", renewal=details)
+            return
         if args.file_cache_only:
             run("acl-file-cluster", java("org.apache.kafka.tools.AclCommand", "--bootstrap-server", f"127.0.0.1:{plain}",
                                         "--add", "--allow-principal", "User:alice", "--operation", "Describe", "--cluster"))
@@ -383,6 +405,9 @@ sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required useKeyTab
             raise AssertionError("required cases failed; inspect private summary")
         summary.update(status="passed", login_verified=True)
     finally:
+        if sys.exc_info()[0] is not None:
+            summary["status"] = "failed"
+            summary["failure_exception"] = sys.exc_info()[0].__name__
         for label, process in reversed(processes):
             forced = False
             if process.poll() is None:
