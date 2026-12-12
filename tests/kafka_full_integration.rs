@@ -1235,8 +1235,19 @@ fn full_live_perf_and_verifiable_tools() {
 /// missing entrances fail in CI without a broker.
 #[test]
 fn full_suite_entrance_inventory_is_complete() {
-    // All 33 Kafka-compatible entrances must be covered by this file or offline suite.
-    let source = include_str!("kafka_full_integration.rs");
+    // Source-presence smoke check only, never runtime acceptance evidence.
+    // Exclude this test itself so its required-name array cannot satisfy it.
+    let (suite, _) = include_str!("kafka_full_integration.rs")
+        .split_once("fn full_suite_entrance_inventory_is_complete()")
+        .expect("inventory function boundary");
+    let source = [
+        suite,
+        include_str!("metadata_shell_cli.rs"),
+        include_str!("fixtures/verify_connect_internal_topics.py"),
+        include_str!("fixtures/verify_connect_plugin_path.py"),
+        include_str!("fixtures/verify_native_jmx.py"),
+    ]
+    .join("\n");
     let required = [
         "topics",
         "produce",
@@ -1271,6 +1282,10 @@ fn full_suite_entrance_inventory_is_complete() {
         "log-dirs",
         "api-versions",
         "cluster",
+        "metadata-shell",
+        "connect-internal-topics",
+        "connect-plugin-path",
+        "jmx",
     ];
     let mut missing = Vec::new();
     for cmd in required {
@@ -1284,5 +1299,5 @@ fn full_suite_entrance_inventory_is_complete() {
         missing.is_empty(),
         "kafka_full_integration.rs missing entrances: {missing:?}"
     );
-    assert_eq!(required.len(), 33, "Kafka-compatible entrance count");
+    assert_eq!(required.len(), 37, "Kafka-compatible entrance count");
 }
