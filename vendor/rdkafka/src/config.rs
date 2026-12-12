@@ -55,9 +55,16 @@ fn private_config(key: &str) -> bool {
     let key = normalized.as_str();
     key.ends_with(".password")
         || key.ends_with(".secret")
+        || key.ends_with(".passphrase")
         || matches!(
             key,
-            "ssl.key.pem" | "sasl.oauthbearer.config" | "sasl.jaas.config"
+            "ssl.key.pem"
+                | "sasl.oauthbearer.config"
+                | "sasl.oauthbearer.token"
+                | "sasl.oauthbearer.token.endpoint.url"
+                | "sasl.oauthbearer.assertion.private.key.pem"
+                | "sasl.oauthbearer.ssl.key.pem"
+                | "sasl.jaas.config"
         )
         || SENSITIVE_CONFIG_KEYS.contains(&key)
 }
@@ -108,6 +115,13 @@ mod sensitive_config_drop_tests {
         ] {
             config.set(key, "synthetic-private-value");
         }
+        for key in [
+            "SASL.OAUTHBEARER.TOKEN",
+            "SASL.OAUTHBEARER.SSL.KEY.PEM",
+            "SASL.OAUTHBEARER.ASSERTION.PRIVATE.KEY.PASSPHRASE",
+        ] {
+            config.set(key, "synthetic-private-value");
+        }
         config.set("ssl.certificate.pem", "public-certificate");
         let copy = config.clone();
         // Exercise exactly the safe cleanup routine used by Drop while this
@@ -119,6 +133,14 @@ mod sensitive_config_drop_tests {
             "ssl.keystore.password",
             "ssl.truststore.password",
             "ssl.key.password",
+        ] {
+            assert_eq!(config.get(key), Some(""));
+            assert_eq!(copy.get(key), Some("synthetic-private-value"));
+        }
+        for key in [
+            "SASL.OAUTHBEARER.TOKEN",
+            "SASL.OAUTHBEARER.SSL.KEY.PEM",
+            "SASL.OAUTHBEARER.ASSERTION.PRIVATE.KEY.PASSPHRASE",
         ] {
             assert_eq!(config.get(key), Some(""));
             assert_eq!(copy.get(key), Some("synthetic-private-value"));

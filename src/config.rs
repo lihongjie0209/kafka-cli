@@ -1,5 +1,6 @@
 //! Kafka client property loading and normalization.
 
+mod oauth;
 mod pem;
 
 use std::{
@@ -32,9 +33,16 @@ fn secret_property(key: &str) -> bool {
     let key = key.to_ascii_lowercase();
     key.ends_with(".password")
         || key.ends_with(".secret")
+        || key.ends_with(".passphrase")
         || matches!(
             key.as_str(),
-            "ssl.key.pem" | "sasl.oauthbearer.config" | "sasl.jaas.config"
+            "ssl.key.pem"
+                | "sasl.oauthbearer.config"
+                | "sasl.oauthbearer.token"
+                | "sasl.oauthbearer.token.endpoint.url"
+                | "sasl.oauthbearer.assertion.private.key.pem"
+                | "sasl.oauthbearer.ssl.key.pem"
+                | "sasl.jaas.config"
         )
 }
 impl AuthProperties {
@@ -104,6 +112,7 @@ pub(crate) fn client_config_with_defaults(
 fn build_client_config(values: &HashMap<String, String>) -> Result<ClientConfig> {
     token_auth(values)?;
     validate_auth_selection(values)?;
+    let oauth = oauth::configured(values)?;
     let material = store_material(values)?;
     // Validate the same inline/encrypted material used by the protocol path.
     // Keep native public configuration getters unchanged.
@@ -111,7 +120,7 @@ fn build_client_config(values: &HashMap<String, String>) -> Result<ClientConfig>
 
     let mut config = ClientConfig::new();
     for (key, value) in values {
-        if is_store_property(key, &material) {
+        if is_store_property(key, &material) || (oauth.is_some() && oauth::is_property(key)) {
             continue;
         }
         if matches!(key.as_str(), "ssl.truststore.type" | "ssl.keystore.type")
@@ -140,6 +149,9 @@ fn build_client_config(values: &HashMap<String, String>) -> Result<ClientConfig>
         config.set("ssl.certificate.pem", pem);
         config.set("ssl.key.pem", &*crate::jks::pem("PRIVATE KEY", &key));
     }
+    if let Some(provider) = oauth {
+        config.set_oauth_token_provider(provider.native());
+    }
     Ok(config)
 }
 
@@ -167,6 +179,7 @@ pub async fn protocol_admin(
 pub(crate) fn protocol_auth(values: &HashMap<String, String>) -> Result<Option<AuthConfig>> {
     let token_auth = token_auth(values)?;
     validate_auth_selection(values)?;
+    let oauth = oauth::configured(values)?;
     let material = store_material(values)?;
     let security = values
         .get("security.protocol")
@@ -190,6 +203,19 @@ pub(crate) fn protocol_auth(values: &HashMap<String, String>) -> Result<Option<A
         .map_or("PLAIN", String::as_str)
         .to_ascii_uppercase();
     let auth = match (security.as_str(), mechanism.as_str()) {
+        ("SASL_PLAINTEXT", "OAUTHBEARER") => Some(AuthConfig::sasl_oauthbearer_provider(
+            oauth
+                .as_ref()
+                .ok_or_else(|| Error::Config("OAuth provider is required".into()))?
+                .protocol(),
+        )),
+        ("SASL_SSL", "OAUTHBEARER") => Some(AuthConfig::sasl_oauthbearer_provider_ssl(
+            oauth
+                .as_ref()
+                .ok_or_else(|| Error::Config("OAuth provider is required".into()))?
+                .protocol(),
+            tls()?,
+        )),
         ("PLAINTEXT", _) => None,
         ("SSL", _) => Some(AuthConfig::ssl(tls()?)),
         ("SASL_PLAINTEXT", "PLAIN") => {
@@ -622,6 +648,11 @@ mod tests {
             "ssl.key.pem",
             "sasl.password",
             "sasl.oauthbearer.config",
+            "sasl.oauthbearer.token",
+            "sasl.oauthbearer.ssl.key.pem",
+            "sasl.oauthbearer.assertion.private.key.pem",
+            "sasl.oauthbearer.assertion.private.key.passphrase",
+            "sasl.oauthbearer.token.endpoint.url",
             "sasl.jaas.config",
             "SASL.JAAS.CONFIG",
             "SASL.PASSWORD",

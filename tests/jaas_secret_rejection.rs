@@ -66,6 +66,11 @@ fn sdk_secret_debug_and_setter_errors_are_case_safe_while_explicit_values_stay_i
         "SASL.OAUTHBEARER.CONFIG",
         "SSL.KEY.PASSWORD",
         "SASL.OAUTHBEARER.CLIENT.SECRET",
+        "SASL.OAUTHBEARER.TOKEN",
+        "SASL.OAUTHBEARER.TOKEN.ENDPOINT.URL",
+        "SASL.OAUTHBEARER.SSL.KEY.PEM",
+        "SASL.OAUTHBEARER.ASSERTION.PRIVATE.KEY.PEM",
+        "SASL.OAUTHBEARER.ASSERTION.PRIVATE.KEY.PASSPHRASE",
         "VENDOR.SECRET",
     ] {
         let sentinel = format!("sdk-jaas-private-{}", uuid::Uuid::new_v4());

@@ -149,6 +149,52 @@ fn native_duplicates_recover_owned_provider_and_have_independent_cancellation() 
 }
 
 #[test]
+fn separate_clients_keep_provider_credentials_and_failure_cancellation_isolated() {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let first_calls = calls.clone();
+    let first = configured(move |request: &OAuthTokenRequest| {
+        first_calls.lock().unwrap().push((1, request.clone()));
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis();
+        Ok(OAuthBearerToken::new(
+            "credential-for-first-client",
+            "first",
+            i64::try_from(now).unwrap() + 60000,
+        ))
+    });
+    let second_calls = calls.clone();
+    let second = configured(move |request: &OAuthTokenRequest| {
+        second_calls.lock().unwrap().push((2, request.clone()));
+        Err("PRIVATE-PROVIDER-FAILURE".into())
+    });
+    let first = client(&first, first.create_native_config().unwrap());
+    let second = client(&second, second.create_native_config().unwrap());
+    wait_for(|| {
+        let calls = calls.lock().unwrap();
+        calls.iter().any(|(id, _)| *id == 1) && calls.iter().any(|(id, _)| *id == 2)
+    });
+    drop(second);
+    let states = calls.lock().unwrap();
+    assert!(
+        states
+            .iter()
+            .filter(|(id, _)| *id == 2)
+            .all(|(_, request)| request.is_cancelled())
+    );
+    assert!(
+        states
+            .iter()
+            .filter(|(id, _)| *id == 1)
+            .all(|(_, request)| !request.is_cancelled())
+    );
+    drop(states);
+    context_unchanged(&first);
+    drop(first);
+}
+
+#[test]
 fn replacing_provider_and_failed_native_construction_release_owners() {
     let first_drop = Arc::new(AtomicUsize::new(0));
     let first_probe = DropProbe(first_drop.clone());

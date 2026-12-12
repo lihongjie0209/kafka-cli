@@ -74,6 +74,13 @@ parsing or echoing its value. Reapply this one-key classification when upgrading
 the SDK; `tests/jaas_secret_rejection.rs` checks real CLI and SDK diagnostics with
 new synthetic sentinels, including explicit-access compatibility.
 
+OAuth integration also classifies bearer-token strings, issuer private-key PEM,
+assertion private-key PEM/passphrases and token-endpoint URLs (which may contain
+credential query parameters). Classification is ASCII case-insensitive, public
+certificate PEM remains public, and explicit get/config_map values retain their
+previous semantics. Neither this SDK nor the CLI claims control of caller-made
+copies obtained through explicit accessors.
+
 # Configured OAuth refresh provider
 
 The additive `oauth` module supplies a provider independent of ClientContext.
