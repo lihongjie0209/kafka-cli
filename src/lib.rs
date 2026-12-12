@@ -3,6 +3,7 @@
 pub mod cli;
 pub mod commands;
 pub mod config;
+mod controller;
 pub mod dump_log;
 pub mod error;
 mod ffi;

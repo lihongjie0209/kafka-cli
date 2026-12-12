@@ -227,6 +227,16 @@ pub async fn execute(cli: Cli) -> Result<()> {
         _ => cli.command_config.as_ref(),
     }
     .cloned();
+    if bootstrap_controller.is_some() && !matches!(&cli.command, Command::MetadataQuorum(_)) {
+        return controller_commands::execute(
+            &cli.command,
+            bootstrap,
+            command_config.as_deref(),
+            cli.timeout(),
+            cli.output,
+        )
+        .await;
+    }
     let client_config = config::client_config(bootstrap, command_config.as_deref())?;
     let timeout = cli.timeout();
     let format = cli.output;
@@ -436,6 +446,7 @@ pub async fn execute(cli: Cli) -> Result<()> {
         Command::MetadataQuorum(args) => {
             Box::pin(metadata_quorum(
                 bootstrap,
+                bootstrap_controller.is_some(),
                 command_config.as_deref(),
                 timeout,
                 format,
@@ -11112,13 +11123,13 @@ fn decode_unsigned_varint(buffer: &mut impl Buf) -> Result<usize> {
     Err(Error::Config("unsigned varint is too long".into()))
 }
 
-fn decode_compact_len(buffer: &mut impl Buf) -> Result<usize> {
+pub(crate) fn decode_compact_len(buffer: &mut impl Buf) -> Result<usize> {
     decode_unsigned_varint(buffer)?
         .checked_sub(1)
         .ok_or_else(|| Error::Config("unexpected null compact value".into()))
 }
 
-fn decode_compact_string(buffer: &mut impl Buf) -> Result<String> {
+pub(crate) fn decode_compact_string(buffer: &mut impl Buf) -> Result<String> {
     let length = decode_compact_len(buffer)?;
     if buffer.remaining() < length {
         return Err(Error::Config("truncated compact string".into()));
@@ -11127,7 +11138,7 @@ fn decode_compact_string(buffer: &mut impl Buf) -> Result<String> {
         .map_err(|error| Error::Config(format!("invalid UTF-8: {error}")))
 }
 
-fn decode_nullable_compact_string(buffer: &mut impl Buf) -> Result<Option<String>> {
+pub(crate) fn decode_nullable_compact_string(buffer: &mut impl Buf) -> Result<Option<String>> {
     let encoded = decode_unsigned_varint(buffer)?;
     if encoded == 0 {
         return Ok(None);
@@ -11141,7 +11152,7 @@ fn decode_nullable_compact_string(buffer: &mut impl Buf) -> Result<Option<String
         .map_err(|error| Error::Config(format!("invalid UTF-8: {error}")))
 }
 
-fn skip_tagged_fields(buffer: &mut impl Buf) -> Result<()> {
+pub(crate) fn skip_tagged_fields(buffer: &mut impl Buf) -> Result<()> {
     let count = decode_unsigned_varint(buffer)?;
     for _ in 0..count {
         let _tag = decode_unsigned_varint(buffer)?;
@@ -11297,8 +11308,11 @@ fn decode_quorum_response(mut buffer: impl Buf, version: i16) -> Result<QuorumDe
     Ok(description)
 }
 
+#[path = "controller_commands.rs"]
+mod controller_commands;
+
 async fn describe_metadata_quorum(
-    client: &krafka::admin::AdminClient,
+    client: &crate::controller::Session,
 ) -> Result<QuorumDescription> {
     let connection = client.get_controller_connection().await?;
     let version = connection
@@ -11451,7 +11465,7 @@ fn controller_from_properties(path: &Path) -> Result<(i32, [u8; 16], Vec<Control
 }
 
 async fn alter_raft_voter(
-    client: &krafka::admin::AdminClient,
+    client: &crate::controller::Session,
     api_key: i16,
     timeout: Duration,
     encode: impl FnOnce(&mut BytesMut, i16),
@@ -11465,11 +11479,15 @@ async fn alter_raft_voter(
         .ok_or_else(|| Error::Unsupported(format!("controller does not support API {api_key}")))?;
     let mut bytes = connection
         .send_request_with_timeout(key, version, timeout, |buffer| {
+            // krafka treats unknown API keys as non-flexible. Raft voter APIs
+            // are flexible at every version, including their request header.
+            buffer.put_u8(0);
             encode(buffer, version);
             Ok(())
         })
         .await?;
     drop(connection);
+    skip_tagged_fields(&mut bytes)?; // flexible response header
     if bytes.remaining() < 6 {
         return Err(Error::Config("truncated raft voter response".into()));
     }
@@ -11546,12 +11564,14 @@ fn quorum_member_json(description: &QuorumDescription, members: &[QuorumReplica]
 )]
 async fn metadata_quorum(
     bootstrap: &str,
+    controller: bool,
     command_config: Option<&Path>,
     timeout: Duration,
     format: OutputFormat,
     action: &MetadataQuorumAction,
 ) -> Result<()> {
-    let client = config::protocol_admin(bootstrap, timeout, command_config).await?;
+    let client =
+        crate::controller::Session::connect(bootstrap, controller, timeout, command_config).await?;
     match action {
         MetadataQuorumAction::Describe {
             status,
@@ -11560,7 +11580,7 @@ async fn metadata_quorum(
         } => {
             let description = describe_metadata_quorum(&client).await?;
             if *status {
-                let cluster_id = client.describe_cluster().await?.cluster_id;
+                let cluster_id = client.cluster_id().await?;
                 let leader = description
                     .voters
                     .iter()
@@ -11694,7 +11714,7 @@ async fn metadata_quorum(
                 Error::Usage("--command-config is required for add-controller".into())
             })?;
             let (controller_id, directory_id, endpoints) = controller_from_properties(path)?;
-            let cluster_id = client.describe_cluster().await?.cluster_id;
+            let cluster_id = client.cluster_id().await?;
             if !dry_run {
                 alter_raft_voter(&client, 80, timeout, |buffer, version| {
                     encode_nullable_compact_string(Some(&cluster_id), buffer);
@@ -11762,7 +11782,7 @@ async fn metadata_quorum(
             }
             let directory_id =
                 parse_kafka_uuid(controller_directory_id, "--controller-directory-id")?;
-            let cluster_id = client.describe_cluster().await?.cluster_id;
+            let cluster_id = client.cluster_id().await?;
             if !dry_run {
                 alter_raft_voter(&client, 81, timeout, |buffer, _| {
                     encode_nullable_compact_string(Some(&cluster_id), buffer);

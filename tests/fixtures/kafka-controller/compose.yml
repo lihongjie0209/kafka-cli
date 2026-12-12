@@ -1,0 +1,54 @@
+x-controller: &controller
+  image: apache/kafka:4.3.1
+  network_mode: host
+  entrypoint: ["/bin/bash", "/fixture/start.sh"]
+  volumes: ["./start.sh:/fixture/start.sh:ro"]
+  environment: &environment
+    KAFKA_HEAP_OPTS: -Xms128m -Xmx256m
+services:
+  controller1:
+    <<: *controller
+    environment:
+      <<: *environment
+      NODE_ID: 1
+      PORT: 19193
+  controller2:
+    <<: *controller
+    environment:
+      <<: *environment
+      NODE_ID: 2
+      PORT: 19293
+  controller3:
+    <<: *controller
+    environment:
+      <<: *environment
+      NODE_ID: 3
+      PORT: 19393
+  controller4:
+    <<: *controller
+    environment:
+      <<: *environment
+      NODE_ID: 4
+      PORT: 19493
+  broker5:
+    <<: *controller
+    profiles: [auth]
+    entrypoint: ["/bin/bash", "/fixture/broker.sh"]
+    volumes:
+      - ./broker.sh:/fixture/broker.sh:ro
+    environment:
+      <<: *environment
+      NODE_ID: 5
+      SASL_PORT: 19592
+      INTERNAL_PORT: 19593
+  broker6:
+    <<: *controller
+    profiles: [auth]
+    entrypoint: ["/bin/bash", "/fixture/broker.sh"]
+    volumes:
+      - ./broker.sh:/fixture/broker.sh:ro
+    environment:
+      <<: *environment
+      NODE_ID: 6
+      SASL_PORT: 19692
+      INTERNAL_PORT: 19693

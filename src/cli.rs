@@ -1889,7 +1889,7 @@ pub struct ConfigsArgs {
     pub action: ConfigAction,
 }
 
-#[derive(Debug, Args, Default)]
+#[derive(Debug, Clone, Args, Default)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "Kafka ConfigCommand exposes four independent default-entity selector flags"
