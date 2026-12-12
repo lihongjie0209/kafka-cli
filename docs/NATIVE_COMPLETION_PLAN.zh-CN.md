@@ -15,7 +15,7 @@ Java、Python、keytool 仅用于独立测试 oracle，不得由产品调用代�
 | N01 | JKS 多私钥与显式 alias | Java 生成多身份库；选定身份真实 mTLS、无 alias 歧义拒绝、错误 alias 无秘密泄漏 | 已交付：`e22c2f5`，RSA/EC 四路径与28负向；格式化测试修复`bbd18e0` |
 | N02 | PKCS12/JCEKS | 官方生成、正确/错误密码、信任/身份四路径互操作；格式/长度检查及秘密清理 | 已交付：`64458b7`/`5209f47`，双构建6/80及offline14/11；无共享crypto/legacy模块的hermetic运行通过 |
 | N03 | inline/encrypted PEM 全路径 | librdkafka 与 Rust 协议同配置真实 TLS/mTLS；不写明文私钥临时文件 | 已交付：双构建PEM4/32与store6/80、离线14/11通过；JMX共享transport及None配置policy已接且真TLS/算法query通过 |
-| N04 | OAuth/Kerberos 统一原生鉴权 | 明确认证/凭据续期接口，真实服务正负路径；不得运行 Java 或外部命令替代产品 | 实现中：curl0.4.50/MSRV1.88依赖验证通过；双SDK刷新及凭据生命周期尚待真实验收 |
+| N04 | OAuth/Kerberos 统一原生鉴权 | static/file token、client credentials、assertion文件/原生签名模板/JWT-bearer、HTTP(S)/mTLS及GSS keytab/ccache续期；双SDK真实正负与取消；不得运行Java/外部kinit | 实现中：curl/MSRV1.88、SDK原生生命周期各构建4项及80重复通过，HTTP core已编译；尚不能宣称真实OAuth/GSS broker登录完成 |
 | N05 | console 内置反序列化器 | 官方标量、UUID、字节/集合类型逐项；key/value/headers、配置覆盖、非法长度、null 差分 | 已实现：515实际Java差分与真实broker key/value/header当前树复跑通过；N16补齐file/CLI/property代际优先级真消费；编码扩展单列N06 |
 | N06 | 非 UTF-8 编码 | Java Charset 基线逐项比对，BOM/畸形/替换语义及配置优先级；不冒称 WHATWG=Java | 172 canonical已交付：基础115/多字节41/ISCII/状态15，真实差分112104/4782045/329350/6515870及906名称通过；Auto/有界Result收口未完成 |
 | N07 | Java 正则语义 | 盘点各执行引擎，补原生兼容层；反向引用、断言、flags、错误诊断与官方差分 | 已交付：`930c06b`/`b6177aa`/`8a4b206`；9677实际Java/Kafka reader差分、vendor110单测5doc通过；真实动态订阅及deadline已验收 |
@@ -29,7 +29,7 @@ Java、Python、keytool 仅用于独立测试 oracle，不得由产品调用代�
 | N15 | 更多内置TLS私钥算法/属性 | 不以先前RSA/EC白名单代替SDK实际能力；EdDSA/DSA/RSA-PSS及PKCS8属性逐项读入/握手或明确服务端安全策略 | 已交付：`f70d538`/`2509577`；双构建client21/20、Ed448及DSA server各4/8及普通鉴权回归通过；JMX另有双JDK实际query证据 |
 | N16 | Kafka 内置 console formatter | NoOp/Logging、coordinator、MirrorMaker及remote metadata formatter 原生实现；官方输出/过滤/墓碑/错误策略及实际消费验证。任意第三方 JVM formatter 不包含在此有限集合 | 已交付`3526edd`：现代1120/旧版726/Mirror380/remote2598官方差分，真实CLI消费/提交/Share ack不重放71.89s通过；检查点459库+20 offline通过、8ignored，alltargets strict通过 |
 | N17 | 原生server-stop | Linux进程准确匹配、node/role筛选、SIGNAL、预览/执行、PID复用防护；仅对owned实际broker测试 | 已交付`a18712c`：4unit/alltargets strict、实际native/alias/official三次owned broker停止21.05s通过，无force；旧内核kill竞态明确披露 |
-| N18 | Trogdor REST客户端 | client/agent-client各官方动作、JSON/表格、真实Agent/Coordinator读回及错误；不运行Java helper | 原版源码确认REST可实现；父Agent继续。agent/coordinator工作进程及任意Java TaskSpec执行仍为运行时边界 |
+| N18 | Trogdor REST客户端 | client/agent-client各官方动作、JSON/表格、真实Agent/Coordinator读回及错误；不运行Java helper | 已交付`4338798`证据：正式wrapper21.31s、全部8/6动作、11 unit/1.88/strict及空PATH/alias通过。agent/coordinator工作进程及任意Java TaskSpec执行仍为运行时边界 |
 
 每项交付必须包含：产品执行路径、正常/错误单元测试、独立互操作或真实集成证据、
 兼容矩阵更新。解析成功、空列表、dry-run、退出码0或 CI 文件存在均不构成完整验收。
