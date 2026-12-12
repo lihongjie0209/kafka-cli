@@ -17,7 +17,7 @@ Java、Python、keytool 仅用于独立测试 oracle，不得由产品调用代�
 | N03 | inline/encrypted PEM 全路径 | librdkafka 与 Rust 协议同配置真实 TLS/mTLS；不写明文私钥临时文件 | 已交付：双构建PEM4/32与store6/80、离线14/11通过；JMX共享transport及None配置policy已接且真TLS/算法query通过 |
 | N04 | OAuth/Kerberos 统一原生鉴权 | 明确认证/凭据续期接口，真实服务正负路径；不得运行 Java 或外部命令替代产品 | 实现中：curl0.4.50/MSRV1.88依赖验证通过；双SDK刷新及凭据生命周期尚待真实验收 |
 | N05 | console 内置反序列化器 | 官方标量、UUID、字节/集合类型逐项；key/value/headers、配置覆盖、非法长度、null 差分 | 已实现：515实际Java差分与真实broker key/value/header当前树复跑通过；N16补齐file/CLI/property代际优先级真消费；编码扩展单列N06 |
-| N06 | 非 UTF-8 编码 | Java Charset 基线逐项比对，BOM/畸形/替换语义及配置优先级；不冒称 WHATWG=Java | 115基础编码/41多字节/ISCII已交付，真实差分112104/4782045/329350及906名称通过；15状态编码首轮发现6项状态副作用差异，修复复验中，Auto/有界Result收口未完成 |
+| N06 | 非 UTF-8 编码 | Java Charset 基线逐项比对，BOM/畸形/替换语义及配置优先级；不冒称 WHATWG=Java | 172 canonical已交付：基础115/多字节41/ISCII/状态15，真实差分112104/4782045/329350/6515870及906名称通过；Auto/有界Result收口未完成 |
 | N07 | Java 正则语义 | 盘点各执行引擎，补原生兼容层；反向引用、断言、flags、错误诊断与官方差分 | 已交付：`930c06b`/`b6177aa`/`8a4b206`；9677实际Java/Kafka reader差分、vendor110单测5doc通过；真实动态订阅及deadline已验收 |
 | N08 | locale/完整日期历法 | 显式 locale、周规则、历史历法/时区与 Java oracle；不得静默按 US 输出 | 已交付`3dbfc87`/`43016fa`：24,712 locale/历法差分+33,280 US/DST、2离线CLI、实际classic/Share perf选定locale输出通过；固定JDK21数据版本 |
 | N09 | storage 4.4 | 生产 metadata31..33/feature defaults/deps、reader、真启动、controller 初始化；实验34单列 | 生产已交付：`5ac45e3`；实验34官方明确支持unstable配置opt-in，原生实现/启动验收待续，默认生产guard保留 |

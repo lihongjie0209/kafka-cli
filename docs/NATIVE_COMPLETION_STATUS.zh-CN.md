@@ -10,9 +10,9 @@
 | 队列 | 当前进度 | 结束条件 |
 | --- | --- | --- |
 | N04 OAuth/GSSAPI | 双SDK原生刷新/凭据接口开发中；curl0.4.50实际MSRV1.88检查通过 | 真服务登录、刷新、错误、双client隔离/释放，禁止外部kinit或Java运行时替代 |
-| N06 全JDK charset | 基础115、多字节41、ISCII已交；15状态编码最新6515870差分通过待冻结；Auto与有界Result收口未完成 | 有效/畸形/别名与状态转换实际差分、无静默fallback，资产校验失败返回错误 |
+| N06 全JDK charset | 基础115、多字节41、ISCII及15状态编码已交，172 canonical；`ebc28cc`状态编码6515870差分通过；Auto与有界Result收口未完成 | 有效/畸形/别名与状态转换实际差分、无静默fallback，资产校验失败返回错误 |
 | N09 实验版本opt-in | 4.4生产31..33已完成；官方实际支持配置启用metadata34（4.5-IV0） | 原生显式opt-in、默认仍拒绝、官方reader/真启动，不把实验版本宣称生产稳定 |
-| N14 有限故障/授权 | A/B混合group/topic权限、C coordinator故障、D KIP848 rebalance已确认实施 | 官方实际差分、逐项状态/副作用、同预算重新发现、真实epoch和分配/commit收敛 |
+| N14 有限故障/授权 | A/B混合group/topic权限已实测合入`b145f74`；C coordinator故障、D KIP848 rebalance继续 | 官方实际差分、逐项状态/副作用、同预算重新发现、真实epoch和分配/commit收敛 |
 | 安全回归 | N14拦截JAAS配置错误回显秘密，交鉴权Agent最小修复 | CLI和SDK拒绝路径不泄漏唯一秘密哨兵；保留公开getter显式取值语义 |
 
 ## 已新增且有指定场景证据
