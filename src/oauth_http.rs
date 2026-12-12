@@ -168,7 +168,7 @@ impl HttpClient {
 
     /// Fetch one bearer credential with a shared cancellation flag and no automatic retry.
     /// Multi polling is at most 25ms; callbacks check cancellation as well.
-    pub fn fetch_token(&mut self, cancelled: Arc<AtomicBool>) -> Result<HttpToken, HttpError> {
+    pub fn fetch_token(&self, cancelled: Arc<AtomicBool>) -> Result<HttpToken, HttpError> {
         let started = Instant::now();
         let bytes = transport::perform(&self.config, Arc::clone(&cancelled), started)?;
         let token = parse_response(&bytes)?;
