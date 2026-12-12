@@ -666,6 +666,11 @@ async fn topics(
             })
         }
         TopicAction::Describe(args) => {
+            if args.partition_size_limit_per_response.is_some() {
+                return Err(Error::Unsupported(
+                    "--partition-size-limit-per-response requires DescribeTopicPartitions pagination; the current native describe path cannot apply this limit".into(),
+                ));
+            }
             let selector = TopicSelector::from(&args);
             validate_topic_id(selector.topic_id.as_deref())?;
             let consumer = base_consumer(config)?;
