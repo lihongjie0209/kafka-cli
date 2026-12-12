@@ -274,45 +274,6 @@ fn field_value(
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn malformed_lengths_and_versions_are_bounded_and_rejected() {
-        for bytes in [
-            vec![0xff; 16],
-            vec![1, 12, 0, 0xff, 0xff, 0xff, 0xff, 15],
-            vec![1, 12, 99],
-            vec![0, 12, 0],
-            vec![1, 127, 0],
-        ] {
-            assert!(decode("cluster", None, Some(&bytes)).is_err());
-        }
-        let huge = [0x7f, 0xff, 0xff, 0xff];
-        let mut reader = Reader {
-            data: &huge,
-            position: 0,
-        };
-        assert!(reader.length(false, false).is_err());
-    }
-
-    #[test]
-    fn truncated_records_never_panic() {
-        let valid = [
-            1, 12, 0, 17, b'm', b'e', b't', b'a', b'd', b'a', b't', b'a', b'.', b'v', b'e', b'r',
-            b's', b'i', b'o', b'n', 0, 25, 0,
-        ];
-        for end in 0..valid.len() {
-            assert!(decode("cluster", None, Some(&valid[..end])).is_err());
-        }
-        assert_eq!(
-            decode("cluster", None, Some(&valid)).unwrap()["data"]["featureLevel"],
-            25
-        );
-    }
-}
-
 fn decode_body(reader: &mut Reader<'_>, schema: &Value, version: i16) -> Result<Value> {
     if !matches_version(schema["validVersions"].as_str().unwrap_or("none"), version) {
         return Err(invalid(format!(
@@ -429,4 +390,43 @@ pub(super) fn validate_control(key: Option<&[u8]>, value: Option<&[u8]>) -> Resu
         position: 0,
     };
     decode_body(&mut reader, schema, 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn malformed_lengths_and_versions_are_bounded_and_rejected() {
+        for bytes in [
+            vec![0xff; 16],
+            vec![1, 12, 0, 0xff, 0xff, 0xff, 0xff, 15],
+            vec![1, 12, 99],
+            vec![0, 12, 0],
+            vec![1, 127, 0],
+        ] {
+            assert!(decode("cluster", None, Some(&bytes)).is_err());
+        }
+        let huge = [0x7f, 0xff, 0xff, 0xff];
+        let mut reader = Reader {
+            data: &huge,
+            position: 0,
+        };
+        assert!(reader.length(false, false).is_err());
+    }
+
+    #[test]
+    fn truncated_records_never_panic() {
+        let valid = [
+            1, 12, 0, 17, b'm', b'e', b't', b'a', b'd', b'a', b't', b'a', b'.', b'v', b'e', b'r',
+            b's', b'i', b'o', b'n', 0, 25, 0,
+        ];
+        for end in 0..valid.len() {
+            assert!(decode("cluster", None, Some(&valid[..end])).is_err());
+        }
+        assert_eq!(
+            decode("cluster", None, Some(&valid)).unwrap()["data"]["featureLevel"],
+            25
+        );
+    }
 }
