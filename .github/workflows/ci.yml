@@ -176,9 +176,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          features=()
+          features=(--features native-gssapi)
           if [[ '${{ matrix.features }}' == bundled ]]; then
-            features=(--features bundled)
+            features=(--features bundled,native-gssapi)
           fi
           cargo test --locked "${features[@]}" \
             --test oauth_provider_sdk --test oauth_refresh_sdk --test gssapi_provider_sdk \
@@ -187,54 +187,54 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          features=()
+          features=(--features native-gssapi)
           if [[ '${{ matrix.features }}' == bundled ]]; then
-            features=(--features bundled)
+            features=(--features bundled,native-gssapi)
           fi
           cargo test --locked "${features[@]}" --test kafka_auth_integration -- --ignored --nocapture
       - name: Run mutual TLS certificate matrix
         shell: bash
         run: |
           set -euo pipefail
-          features=()
+          features=(--features native-gssapi)
           if [[ '${{ matrix.features }}' == bundled ]]; then
-            features=(--features bundled)
+            features=(--features bundled,native-gssapi)
           fi
           cargo test --locked "${features[@]}" --test kafka_mtls_integration -- --ignored --nocapture
       - name: Run delegation token SASL login matrix
         shell: bash
         run: |
           set -euo pipefail
-          features=()
+          features=(--features native-gssapi)
           if [[ '${{ matrix.features }}' == bundled ]]; then
-            features=(--features bundled)
+            features=(--features bundled,native-gssapi)
           fi
           cargo test --locked "${features[@]}" --test kafka_token_auth_integration -- --ignored --nocapture
       - name: Verify delegation tokens with mandatory mutual TLS
         shell: bash
         run: |
           set -euo pipefail
-          features=()
+          features=(--features native-gssapi)
           if [[ '${{ matrix.features }}' == bundled ]]; then
-            features=(--features bundled)
+            features=(--features bundled,native-gssapi)
           fi
           cargo test --locked "${features[@]}" --test kafka_token_mtls_integration -- --ignored --nocapture
       - name: Verify token login on dedicated controllers
         shell: bash
         run: |
           set -euo pipefail
-          features=()
+          features=(--features native-gssapi)
           if [[ '${{ matrix.features }}' == bundled ]]; then
-            features=(--features bundled)
+            features=(--features bundled,native-gssapi)
           fi
           cargo test --locked "${features[@]}" --test kafka_controller_token_integration -- --ignored --nocapture
       - name: Verify native JKS trust and mutual TLS stores
         shell: bash
         run: |
           set -euo pipefail
-          features=()
+          features=(--features native-gssapi)
           if [[ '${{ matrix.features }}' == bundled ]]; then
-            features=(--features bundled)
+            features=(--features bundled,native-gssapi)
           fi
           cargo test --locked "${features[@]}" --test kafka_jks_integration -- --ignored --nocapture
 
@@ -245,6 +245,100 @@ jobs:
           for mode in --alias-only --formats-only --pem-only; do
             bash scripts/test-jks.sh target/debug/kafka "$mode"
           done
+
+  native-gssapi-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [native, bundled]
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+      KAFKA_OPERATIONS_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.4.0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.96
+        with:
+          components: clippy
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: Swatinem/rust-cache@v2.9.1
+        with:
+          key: gss-${{ matrix.mode }}
+      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake libssl-dev zlib1g-dev libcurl4-openssl-dev pkg-config bison flex gnupg
+      - name: Build the actual CLI and root-library acceptance driver
+        shell: bash
+        run: |
+          set -euo pipefail
+          features=native-gssapi
+          if [[ '${{ matrix.mode }}' == bundled ]]; then
+            features=bundled,native-gssapi
+          fi
+          echo "GSS_FEATURES=$features" >> "$GITHUB_ENV"
+          cargo build --locked --features "$features" --target x86_64-unknown-linux-gnu \
+            --bin kafka --example gssapi_acceptance_probe --message-format=json | tee gss-build.jsonl
+          python3 scripts/verify-gss-cargo-build.py --messages gss-build.jsonl \
+            --target x86_64-unknown-linux-gnu --profile debug \
+            --binary target/x86_64-unknown-linux-gnu/debug/kafka --proof target/gss-native-proof/proof.json
+      - name: Compile actual SDK lifecycle tests and verify strict feature-enabled code
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --features "$GSS_FEATURES" --target x86_64-unknown-linux-gnu \
+            --test gssapi_client_lifecycle --no-run --message-format=json | tee gss-sdk-build.jsonl
+          sdk_probe="$(jq --raw-output 'select(.reason == "compiler-artifact" and .target.name == "gssapi_client_lifecycle") | .executable // empty' gss-sdk-build.jsonl)"
+          test -x "$sdk_probe"
+          echo "GSS_SDK_PROBE=$sdk_probe" >> "$GITHUB_ENV"
+          cargo test --locked --features "$GSS_FEATURES" --target x86_64-unknown-linux-gnu --lib gssapi:: -- --nocapture --test-threads=1
+          cargo clippy --locked --features "$GSS_FEATURES" --target x86_64-unknown-linux-gnu --all-targets -- -D warnings
+      - name: Verify signed MIT source and official Kafka oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 https://kerberos.org/dist/krb5/1.22/krb5-1.22.3.tar.gz --output "$RUNNER_TEMP/krb5-source.tar.gz"
+          python3 scripts/verify-gss-source.py "$RUNNER_TEMP/krb5-source.tar.gz"
+          mkdir -p .kafka
+          curl --fail --location --retry 3 https://archive.apache.org/dist/kafka/4.4.0/kafka_2.13-4.4.0.tgz --output "$RUNNER_TEMP/kafka44.tgz"
+          curl --fail --location --retry 3 https://archive.apache.org/dist/kafka/4.4.0/kafka_2.13-4.4.0.tgz.sha512 --output "$RUNNER_TEMP/kafka44.sha512"
+          python3 scripts/verify-apache-sha512.py "$RUNNER_TEMP/kafka44.tgz" "$RUNNER_TEMP/kafka44.sha512"
+          tar -xzf "$RUNNER_TEMP/kafka44.tgz" -C .kafka
+      - name: Build test-only KDC tools without changing production MIT archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          mit_build="$(jq --raw-output .mit_build_root target/gss-native-proof/proof.json)"
+          python3 scripts/build-gss-test-tools.py --build-root "$mit_build" \
+            --prefix "$PWD/target/evidence/gss-test-tools" --source-archive "$RUNNER_TEMP/krb5-source.tar.gz"
+      - name: Verify real KDC and Kafka authentication credential ownership and native clients
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture=(python3 tests/fixtures/verify_gssapi_native.py \
+            --binary "$PWD/target/x86_64-unknown-linux-gnu/debug/kafka" \
+            --kafka-home "$KAFKA_OPERATIONS_TEST_HOME" \
+            --mit-prefix "$PWD/target/evidence/gss-test-tools")
+          probe="$PWD/target/x86_64-unknown-linux-gnu/debug/examples/gssapi_acceptance_probe"
+          "${fixture[@]}" --credential-probe "$probe" --full-routes
+          "${fixture[@]}" --credential-probe "$probe" --file-cache-only
+          "${fixture[@]}" --credential-probe "$probe" --generation-isolation-only
+          "${fixture[@]}" --sdk-probe "$GSS_SDK_PROBE" --sdk-lifecycle-only
+      - name: Keep only non-credential GSS diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-gss-proof-${{ matrix.mode }}
+          path: |
+            target/gss-native-proof/
+            target/evidence/gss-test-tools/provenance.json
+            /tmp/kafka-native-gssapi-*/summary.json
+            gss-build.jsonl
+            gss-sdk-build.jsonl
+          if-no-files-found: warn
 
   native-calendar-oracle:
     runs-on: ubuntu-24.04

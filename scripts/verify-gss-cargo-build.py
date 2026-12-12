@@ -25,6 +25,7 @@ def selected_outputs(messages, binary, build_root):
     """Use build-script-executed records, not newest cache directory guesses."""
     selected = {"krb5-src": set(), "sasl2-sys": set()}
     artifact = None
+    finished = False
     total = 0
     with Path(messages).open() as stream:
         for line in stream:
@@ -34,6 +35,13 @@ def selected_outputs(messages, binary, build_root):
             if not line.strip():
                 continue
             event = json.loads(line)
+            if finished:
+                raise ValueError("Cargo records continue after build-finished")
+            if event.get("reason") == "build-finished":
+                if event.get("success") is not True:
+                    raise ValueError("Cargo build did not finish successfully")
+                finished = True
+                continue
             name = package_name(event.get("package_id", ""))
             if event.get("reason") == "build-script-executed" and name in selected:
                 directory = Path(event["out_dir"]).resolve()
@@ -41,9 +49,13 @@ def selected_outputs(messages, binary, build_root):
                     selected[name].add(directory)
             if event.get("reason") == "compiler-artifact" and event.get("executable"):
                 if Path(event["executable"]).resolve() == binary:
+                    if event.get("target", {}).get("name") != "kafka" or event["target"].get("kind") != ["bin"]:
+                        raise ValueError("selected executable is not the Kafka CLI binary")
                     if "native-gssapi" not in event.get("features", []):
                         raise ValueError("binary was not built with native-gssapi")
                     artifact = event
+    if not finished:
+        raise ValueError("Cargo records lack a successful build-finished marker")
     if artifact is None or any(len(paths) != 1 for paths in selected.values()):
         raise ValueError("Cargo records do not identify one binary and one target MIT/Cyrus build")
     return {name: next(iter(paths)) for name, paths in selected.items()}, artifact
@@ -70,20 +82,34 @@ def sha(path):
     return digest.hexdigest()
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--messages", required=True, type=Path)
     parser.add_argument("--target", required=True)
     parser.add_argument("--target-dir", type=Path, default=Path(os.environ.get("CARGO_TARGET_DIR", "target")))
     parser.add_argument("--profile", default="release")
+    parser.add_argument("--host-build", action="store_true", help="Cargo omitted --target; ELF machine validation still applies")
     parser.add_argument("--binary", required=True, type=Path)
     parser.add_argument("--proof", required=True, type=Path)
     parser.add_argument("--static", action="store_true")
     parser.add_argument("--require-bundled", action="store_true")
     parser.add_argument("--runner", nargs=argparse.REMAINDER, default=[])
-    args = parser.parse_args()
+    tokens = list(sys.argv[1:] if argv is None else argv)
+    if "--runner" in tokens:
+        index = tokens.index("--runner")
+        if index + 1 == len(tokens):
+            parser.error("--runner requires an executable argv prefix")
+        args = parser.parse_args(tokens[:index])
+        args.runner = tokens[index + 1:]
+        return args
+    return parser.parse_args(tokens)
+
+
+def main():
+    args = parse_args()
     binary = args.binary.resolve(strict=True)
-    build_root = (args.target_dir / args.target / args.profile / "build").resolve()
+    target_root = args.target_dir if args.host_build else args.target_dir / args.target
+    build_root = (target_root / args.profile / "build").resolve()
     outputs, artifact = selected_outputs(args.messages, binary, build_root)
     if args.require_bundled and "bundled" not in artifact.get("features", []):
         raise ValueError("binary was not built with bundled")
