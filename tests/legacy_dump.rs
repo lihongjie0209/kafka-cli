@@ -91,7 +91,7 @@ fn legacy_dump_matches_official_fields_and_rejects_corruption() {
         assert!(!String::from_utf8_lossy(&output.stderr).contains("panicked at"));
         // A valid checksum must not let an unknown legacy version through.
         let mut damaged = bytes;
-        let size = i32::from_be_bytes(damaged[8..12].try_into().unwrap()) as usize;
+        let size = usize::try_from(i32::from_be_bytes(damaged[8..12].try_into().unwrap())).unwrap();
         damaged[16] = 9;
         let crc = crc32fast::hash(&damaged[16..12 + size]);
         damaged[12..16].copy_from_slice(&crc.to_be_bytes());
