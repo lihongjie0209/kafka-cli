@@ -87,6 +87,6 @@ anonymous volumes, certificates and token files on exit.
 - Expiry tests create new connections. Existing long-lived sessions depend on
   the broker's reauthentication policy; immediate disconnection is not claimed.
 - Token+mTLS is independently covered by [TOKEN_MTLS.md](TOKEN_MTLS.md).
-- Dedicated-controller token bootstrap and Kafka versions
-  other than 4.3.1 are not verified by this matrix. These are verification gaps,
-  not assertions that Kafka cannot support those combinations.
+- Dedicated-controller token login/API scope has separate verification in
+  [CONTROLLER_TOKEN.md](CONTROLLER_TOKEN.md). Kafka versions other than 4.3.1
+  remain unverified, without implying a server limitation.
