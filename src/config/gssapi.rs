@@ -1,0 +1,226 @@
+//! Explicit credential selection; never invoke an external ticket command.
+use std::collections::HashMap;
+
+use crate::error::{Error, Result};
+
+pub(super) fn selected(values: &HashMap<String, String>) -> bool {
+    values
+        .get("sasl.mechanism")
+        .or_else(|| values.get("sasl.mechanisms"))
+        .is_none_or(|value| value.eq_ignore_ascii_case("GSSAPI"))
+        && values.get("security.protocol").is_some_and(|value| {
+            value.eq_ignore_ascii_case("SASL_PLAINTEXT") || value.eq_ignore_ascii_case("SASL_SSL")
+        })
+}
+
+pub(super) fn is_property(key: &str) -> bool {
+    matches!(
+        key,
+        "sasl.kerberos.principal"
+            | "sasl.kerberos.keytab"
+            | "sasl.kerberos.ccache"
+            | "sasl.kerberos.acquire.timeout.ms"
+            | "sasl.kerberos.kinit.cmd"
+    )
+}
+
+pub(super) fn configure(
+    values: &HashMap<String, String>,
+    config: &mut rdkafka::ClientConfig,
+) -> Result<bool> {
+    if !selected(values) {
+        return Ok(false);
+    }
+    if values
+        .get("sasl.kerberos.kinit.cmd")
+        .is_some_and(|value| !value.is_empty())
+    {
+        return Err(Error::Config("external sasl.kerberos.kinit.cmd is not supported; use an explicit keytab or credential cache".into()));
+    }
+    let principal = values
+        .get("sasl.kerberos.principal")
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| Error::Config("sasl.kerberos.principal is required".into()))?;
+    let keytab = values.get("sasl.kerberos.keytab");
+    let cache = values.get("sasl.kerberos.ccache");
+    if keytab.is_some() == cache.is_some() || keytab.or(cache).is_some_and(String::is_empty) {
+        return Err(Error::Config(
+            "exactly one nonempty sasl.kerberos.keytab or sasl.kerberos.ccache is required".into(),
+        ));
+    }
+    #[cfg(not(feature = "native-gssapi"))]
+    {
+        let _ = (principal, config);
+        Err(Error::Unsupported(
+            "GSSAPI requires a binary built with native-gssapi".into(),
+        ))
+    }
+    #[cfg(feature = "native-gssapi")]
+    {
+        enabled::configure(values, config, principal, keytab, cache)?;
+        Ok(true)
+    }
+}
+
+#[cfg(feature = "native-gssapi")]
+mod enabled {
+    use super::*;
+    use crate::gssapi::{AcquireRequest, Acquirer, Session, Source};
+    use rdkafka::gssapi::{
+        GssapiCredentialFactory, GssapiCredentialLease, GssapiCredentialProvider,
+        GssapiCredentialRequest,
+    };
+    use std::{
+        sync::{Arc, OnceLock},
+        time::Duration,
+    };
+
+    struct Factory {
+        template: AcquireRequest,
+        pool: Arc<Acquirer>,
+    }
+    struct Provider(Session);
+
+    impl GssapiCredentialFactory for Factory {
+        fn create_client(&self) -> std::result::Result<Arc<dyn GssapiCredentialProvider>, String> {
+            Ok(Arc::new(Provider(Session::new(
+                self.template.clone(),
+                self.pool.clone(),
+            ))))
+        }
+    }
+    impl GssapiCredentialProvider for Provider {
+        fn acquire(
+            &self,
+            request: GssapiCredentialRequest<'_>,
+        ) -> std::result::Result<GssapiCredentialLease, String> {
+            let lease = self
+                .0
+                .acquire(
+                    request.service_name(),
+                    request.hostname(),
+                    request.deadline(),
+                    request.cancellation_flag(),
+                )
+                .map_err(|_| "native GSS credential acquisition failed".to_owned())?;
+            let owner = Arc::new(lease);
+            // SAFETY: the root lease pins its thread-safe MIT generation; both
+            // Cyrus and this owner use the one statically linked MIT instance.
+            #[expect(
+                unsafe_code,
+                reason = "Transfer a same-library MIT credential borrow pinned by its generation lease"
+            )]
+            unsafe { GssapiCredentialLease::from_owned(owner.as_raw(), owner) }
+                .map_err(str::to_owned)
+        }
+    }
+
+    pub(super) fn configure(
+        values: &HashMap<String, String>,
+        config: &mut rdkafka::ClientConfig,
+        principal: &str,
+        keytab: Option<&String>,
+        cache: Option<&String>,
+    ) -> Result<()> {
+        let source = match (keytab, cache) {
+            (Some(path), None) => Source::Keytab(path.clone()),
+            (None, Some(path)) => Source::Cache(path.clone()),
+            _ => {
+                return Err(Error::Config(
+                    "invalid GSS credential source selection".into(),
+                ));
+            }
+        };
+        let template = AcquireRequest::new(principal, source)
+            .map_err(|_| Error::Config("invalid GSS principal or credential source".into()))?;
+        let timeout = values
+            .get("sasl.kerberos.acquire.timeout.ms")
+            .map_or(Ok(10_000), |value| value.parse::<u64>())
+            .map_err(|_| Error::Config("invalid GSS acquisition timeout".into()))?;
+        if timeout == 0 || timeout > 300_000 {
+            return Err(Error::Config(
+                "GSS acquisition timeout must be within 1..=300000 milliseconds".into(),
+            ));
+        }
+        static POOL: OnceLock<std::result::Result<Arc<Acquirer>, crate::gssapi::Error>> =
+            OnceLock::new();
+        let pool = POOL
+            .get_or_init(|| Acquirer::new(2, 16).map(Arc::new))
+            .as_ref()
+            .map_err(|_| Error::Config("GSS acquisition executor unavailable".into()))?
+            .clone();
+        config.set_gssapi_credential_provider(
+            Arc::new(Factory { template, pool }),
+            Duration::from_millis(timeout),
+        );
+        config.set("sasl.kerberos.kinit.cmd", "");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn properties() -> HashMap<String, String> {
+        HashMap::from([
+            ("security.protocol".into(), "SASL_PLAINTEXT".into()),
+            ("sasl.mechanism".into(), "GSSAPI".into()),
+            (
+                "sasl.kerberos.principal".into(),
+                "alice@EXAMPLE.TEST".into(),
+            ),
+            (
+                "sasl.kerberos.keytab".into(),
+                "/not-read-during-configuration".into(),
+            ),
+        ])
+    }
+
+    #[test]
+    fn external_ticket_command_is_rejected_without_echoing_its_value() {
+        let mut values = properties();
+        values.insert(
+            "sasl.kerberos.kinit.cmd".into(),
+            "sensitive-command-sentinel".into(),
+        );
+        let error = configure(&values, &mut rdkafka::ClientConfig::new()).unwrap_err();
+        assert!(!error.to_string().contains("sensitive-command-sentinel"));
+        assert!(error.to_string().contains("external"));
+    }
+
+    #[test]
+    fn credential_sources_are_explicit_and_mutually_exclusive() {
+        let mut values = properties();
+        values.insert("sasl.kerberos.ccache".into(), "FILE:/not-read".into());
+        assert!(configure(&values, &mut rdkafka::ClientConfig::new()).is_err());
+        values.remove("sasl.kerberos.keytab");
+        values.remove("sasl.kerberos.ccache");
+        assert!(configure(&values, &mut rdkafka::ClientConfig::new()).is_err());
+    }
+
+    #[test]
+    fn non_gss_mechanisms_do_not_construct_a_credential_session() {
+        let mut values = properties();
+        values.insert("sasl.mechanism".into(), "PLAIN".into());
+        assert!(!configure(&values, &mut rdkafka::ClientConfig::new()).unwrap());
+    }
+
+    #[test]
+    fn implicit_native_gss_default_cannot_reach_external_ticket_selection() {
+        let mut values = properties();
+        values.remove("sasl.mechanism");
+        values.remove("sasl.kerberos.principal");
+        assert!(selected(&values));
+        assert!(configure(&values, &mut rdkafka::ClientConfig::new()).is_err());
+    }
+
+    #[test]
+    #[cfg(not(feature = "native-gssapi"))]
+    fn feature_disabled_binary_rejects_explicit_gss_before_native_creation() {
+        assert!(matches!(
+            configure(&properties(), &mut rdkafka::ClientConfig::new()),
+            Err(Error::Unsupported(_))
+        ));
+    }
+}

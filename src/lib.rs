@@ -12,6 +12,8 @@ mod controller_retry;
 pub mod dump_log;
 pub mod error;
 mod ffi;
+#[cfg(feature = "native-gssapi")]
+pub mod gssapi;
 mod java_pattern;
 mod java_subscription;
 mod jks;

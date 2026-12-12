@@ -1,5 +1,6 @@
 //! Kafka client property loading and normalization.
 
+mod gssapi;
 mod oauth;
 mod pem;
 
@@ -119,8 +120,12 @@ fn build_client_config(values: &HashMap<String, String>) -> Result<ClientConfig>
     let _ = pem::material(values)?;
 
     let mut config = ClientConfig::new();
+    let gssapi = gssapi::configure(values, &mut config)?;
     for (key, value) in values {
-        if is_store_property(key, &material) || (oauth.is_some() && oauth::is_property(key)) {
+        if is_store_property(key, &material)
+            || (oauth.is_some() && oauth::is_property(key))
+            || (gssapi && gssapi::is_property(key))
+        {
             continue;
         }
         if matches!(key.as_str(), "ssl.truststore.type" | "ssl.keystore.type")

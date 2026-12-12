@@ -5,6 +5,7 @@
 //! build. Blocking MIT calls have NO generic interruption guarantee; deadlines
 //! only bound caller waiting and discard late results. Workers remain occupied
 //! until C returns, and retain every input/owner for that entire interval.
+#![expect(unsafe_code, reason = "Audited same-instance MIT FFI ownership boundary; callers use safe generation leases")]
 #[path = "gssapi/ffi.rs"]
 mod ffi;
 
