@@ -2013,6 +2013,9 @@ pub enum OffsetTime {
 
 #[derive(Debug, Args)]
 pub struct AclsArgs {
+    /// Connect directly to a `KRaft` controller listener.
+    #[arg(long, global = true, conflicts_with = "bootstrap_server")]
+    pub bootstrap_controller: Option<String>,
     #[command(subcommand)]
     pub action: AclAction,
 }
@@ -2036,6 +2039,9 @@ pub struct AclFilterArgs {
     pub transactional_id: Vec<String>,
     #[arg(long)]
     pub delegation_token: Vec<String>,
+    /// User principal resource (requires ACL API v3).
+    #[arg(long)]
+    pub user_principal: Vec<String>,
     #[arg(long)]
     pub principal: Vec<String>,
     #[arg(long, value_enum, default_value_t)]

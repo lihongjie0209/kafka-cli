@@ -91,12 +91,71 @@ impl Session {
         min: i16,
         encode: &(impl Fn(&mut bytes::BytesMut, i16) -> krafka::error::Result<()> + Sync),
     ) -> Result<(i16, Bytes)> {
-        let connection = self.get_controller_connection().await?;
+        let connection = if let Self::Controller {
+            pool, bootstrap, ..
+        } = self
+            && key == ApiKey::DescribeAcls
+        {
+            // DescribeAcls is served on every controller and requires DESCRIBE.
+            // DescribeCluster requires ALTER on controllers; do not escalate a
+            // read-only ACL query's required privilege merely for discovery.
+            let mut attempts = bootstrap
+                .iter()
+                .map(|address| pool.get_connection(address))
+                .collect::<FuturesUnordered<_>>();
+            let mut last = None;
+            let mut found = None;
+            while let Some(result) = attempts.next().await {
+                match result {
+                    Ok(connection) => {
+                        found = Some(connection);
+                        break;
+                    }
+                    Err(
+                        error @ (krafka::KrafkaError::Auth { .. }
+                        | krafka::KrafkaError::Config { .. }),
+                    ) => return Err(error.into()),
+                    Err(error) => last = Some(error),
+                }
+            }
+            found.ok_or_else(|| {
+                Error::Krafka(last.unwrap_or_else(|| {
+                    krafka::KrafkaError::config("no controller bootstrap endpoints")
+                }))
+            })?
+        } else if let Self::Broker(client) = self
+            && matches!(
+                key,
+                ApiKey::DescribeAcls | ApiKey::CreateAcls | ApiKey::DeleteAcls
+            )
+        {
+            let cluster = client.describe_cluster().await?;
+            let broker = cluster
+                .brokers
+                .first()
+                .ok_or_else(|| Error::Config("no broker available for ACL forwarding".into()))?;
+            let address = if broker.host.contains(':') {
+                format!("[{}]:{}", broker.host, broker.port)
+            } else {
+                format!("{}:{}", broker.host, broker.port)
+            };
+            client
+                .pool()
+                .get_connection_by_id(broker.broker_id, &address)
+                .await?
+        } else {
+            self.get_controller_connection().await?
+        };
         let version = connection
             .negotiate_api_version(key, max, min)
             .await
             .ok_or_else(|| {
-                Error::Unsupported(format!("controller does not advertise {key:?} v{min}+"))
+                let endpoint = if matches!(self, Self::Broker(_)) {
+                    "broker"
+                } else {
+                    "controller"
+                };
+                Error::Unsupported(format!("{endpoint} does not advertise {key:?} v{min}+"))
             })?;
         let raft_voter = matches!(key, ApiKey::Unknown(80 | 81));
         let mut bytes = connection

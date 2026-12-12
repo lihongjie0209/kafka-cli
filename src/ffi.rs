@@ -115,6 +115,8 @@ pub enum AclResourceType {
     Group,
     Cluster,
     TransactionalId,
+    DelegationToken,
+    User,
 }
 
 /// ACL resource pattern types supported by librdkafka.
@@ -141,6 +143,9 @@ pub enum AclOperation {
     DescribeConfigs,
     AlterConfigs,
     IdempotentWrite,
+    CreateTokens,
+    DescribeTokens,
+    TwoPhaseCommit,
 }
 
 /// Kafka ACL permission types.
@@ -1388,6 +1393,17 @@ fn native_acl(
     permission_type: AclPermissionType,
     filter: bool,
 ) -> Result<NativeAcl> {
+    if matches!(
+        resource_type,
+        AclResourceType::DelegationToken | AclResourceType::User
+    ) || matches!(
+        operation,
+        AclOperation::CreateTokens | AclOperation::DescribeTokens | AclOperation::TwoPhaseCommit
+    ) {
+        return Err(Error::Unsupported(
+            "ACL binding requires the public Kafka protocol transport".into(),
+        ));
+    }
     let resource_name = optional_c_string(resource_name, "ACL resource name")?;
     let principal = optional_c_string(principal, "ACL principal")?;
     let host = optional_c_string(host, "ACL host")?;
@@ -1490,6 +1506,9 @@ unsafe fn acl_binding_from_native(
 
 const fn native_acl_resource(value: AclResourceType) -> sys::rd_kafka_ResourceType_t {
     match value {
+        AclResourceType::DelegationToken | AclResourceType::User => {
+            sys::rd_kafka_ResourceType_t::RD_KAFKA_RESOURCE_UNKNOWN
+        }
         AclResourceType::Any => sys::rd_kafka_ResourceType_t::RD_KAFKA_RESOURCE_ANY,
         AclResourceType::Topic => sys::rd_kafka_ResourceType_t::RD_KAFKA_RESOURCE_TOPIC,
         AclResourceType::Group => sys::rd_kafka_ResourceType_t::RD_KAFKA_RESOURCE_GROUP,
@@ -1517,6 +1536,11 @@ const fn native_acl_pattern(value: AclPatternType) -> sys::rd_kafka_ResourcePatt
 
 const fn native_acl_operation(value: AclOperation) -> sys::rd_kafka_AclOperation_t {
     match value {
+        AclOperation::CreateTokens
+        | AclOperation::DescribeTokens
+        | AclOperation::TwoPhaseCommit => {
+            sys::rd_kafka_AclOperation_t::RD_KAFKA_ACL_OPERATION_UNKNOWN
+        }
         AclOperation::Any => sys::rd_kafka_AclOperation_t::RD_KAFKA_ACL_OPERATION_ANY,
         AclOperation::All => sys::rd_kafka_AclOperation_t::RD_KAFKA_ACL_OPERATION_ALL,
         AclOperation::Read => sys::rd_kafka_AclOperation_t::RD_KAFKA_ACL_OPERATION_READ,

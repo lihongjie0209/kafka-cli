@@ -203,6 +203,7 @@ pub async fn execute(cli: Cli) -> Result<()> {
                 | Command::Configs(_)
                 | Command::Cluster(_)
                 | Command::Reassign(_)
+                | Command::Acls(_)
         );
     let bootstrap = cli
         .bootstrap_server
@@ -464,7 +465,31 @@ pub async fn execute(cli: Cli) -> Result<()> {
             ))
             .await
         }
-        Command::Acls(args) => acls(&client_config, timeout, format, &args.action),
+        Command::Acls(args) => {
+            if acl_protocol::requires_protocol(&args.action) {
+                let session = crate::controller::Session::connect(
+                    bootstrap,
+                    false,
+                    timeout,
+                    command_config.as_deref(),
+                )
+                .await?;
+                return acl_protocol::execute(&session, format, &args.action).await;
+            }
+            match acls(&client_config, timeout, format, &args.action) {
+                Err(Error::Unsupported(_)) => {
+                    let session = crate::controller::Session::connect(
+                        bootstrap,
+                        false,
+                        timeout,
+                        command_config.as_deref(),
+                    )
+                    .await?;
+                    acl_protocol::execute(&session, format, &args.action).await
+                }
+                result => result,
+            }
+        }
         Command::Reassign(args) => {
             Box::pin(reassign(
                 &client_config,
@@ -519,6 +544,7 @@ fn command_bootstrap_controller(command: &Command) -> Option<&str> {
         Command::Configs(args) => args.bootstrap_controller.as_deref(),
         Command::Cluster(args) => args.bootstrap_controller.as_deref(),
         Command::Reassign(args) => args.bootstrap_controller.as_deref(),
+        Command::Acls(args) => args.bootstrap_controller.as_deref(),
         _ => None,
     }
 }
@@ -14387,6 +14413,9 @@ async fn unregister_broker(client: &krafka::admin::AdminClient, broker_id: i32) 
     }
 }
 
+#[path = "acl_protocol.rs"]
+mod acl_protocol;
+
 fn acls(
     config: &rdkafka::ClientConfig,
     timeout: Duration,
@@ -14398,6 +14427,14 @@ fn acls(
     match action {
         AclAction::List(filter) => {
             let rows = acl_list_rows(client.inner().native_ptr(), filter, timeout_ms)?;
+            // librdkafka 2.12 drops DescribeAcls' top-level error when its
+            // resource array is empty. Validate empty results through the
+            // public protocol before calling them successful/authorized.
+            if rows.is_empty() {
+                return Err(Error::Unsupported(
+                    "empty native ACL result requires protocol error validation".into(),
+                ));
+            }
             output::write_value(format, "acls.list", &rows, |rows| acl_table(rows))
         }
         AclAction::Add(mutation) => {
@@ -14446,16 +14483,23 @@ fn acls(
         AclAction::Remove(mutation) => {
             let operations = acl_operations(&mutation.operation)?;
             let filters = acl_removal_filters(mutation, &operations)?;
-            if !mutation.execute {
-                let mut rows = Vec::new();
-                for filter in filters {
-                    rows.extend(
-                        ffi::describe_acls(client.inner().native_ptr(), &filter, timeout_ms)?
-                            .into_iter()
-                            .map(acl_row),
-                    );
+            // Discover unsupported returned enum values before any deletion;
+            // a protocol fallback must never repeat a partially applied delete.
+            let mut preview_rows = Vec::new();
+            for filter in &filters {
+                let bindings = ffi::describe_acls(client.inner().native_ptr(), filter, timeout_ms)?;
+                if bindings.is_empty() {
+                    return Err(Error::Unsupported(
+                        "empty native ACL deletion preflight requires protocol error validation"
+                            .into(),
+                    ));
                 }
-                return output::write_value(format, "acls.remove.preview", &rows, |rows| {
+                if !mutation.execute {
+                    preview_rows.extend(bindings.into_iter().map(acl_row));
+                }
+            }
+            if !mutation.execute {
+                return output::write_value(format, "acls.remove.preview", &preview_rows, |rows| {
                     acl_table(rows)
                 });
             }
@@ -14613,10 +14657,12 @@ fn acl_operations(values: &[String]) -> Result<Vec<AclOperation>> {
             "describe-configs" => AclOperation::DescribeConfigs,
             "alter-configs" => AclOperation::AlterConfigs,
             "idempotent-write" => AclOperation::IdempotentWrite,
-            "two-phase-commit" | "create-tokens" | "describe-tokens" => {
-                return Err(Error::Unsupported(format!(
-                    "librdkafka 2.12 does not support ACL operation: {value}"
-                )));
+            "two-phase-commit" | "twophasecommit" | "two_phase_commit" => {
+                AclOperation::TwoPhaseCommit
+            }
+            "create-tokens" | "createtokens" | "create_tokens" => AclOperation::CreateTokens,
+            "describe-tokens" | "describetokens" | "describe_tokens" => {
+                AclOperation::DescribeTokens
             }
             _ => return Err(Error::Usage(format!("unknown ACL operation: {value}"))),
         };
@@ -14655,10 +14701,11 @@ fn acl_resources(filter: &crate::cli::AclFilterArgs) -> Result<Vec<(AclResourceT
     for transactional_id in normalized_acl_values(&filter.transactional_id, "transactional ID")? {
         resources.push((AclResourceType::TransactionalId, transactional_id));
     }
-    if !filter.delegation_token.is_empty() {
-        return Err(Error::Unsupported(
-            "librdkafka does not support delegation-token ACL resources".into(),
-        ));
+    for token in normalized_acl_values(&filter.delegation_token, "delegation token")? {
+        resources.push((AclResourceType::DelegationToken, token));
+    }
+    for user in normalized_acl_values(&filter.user_principal, "user principal")? {
+        resources.push((AclResourceType::User, user));
     }
     Ok(resources)
 }
@@ -14912,8 +14959,16 @@ const fn acl_operation_supported(resource_type: AclResourceType, operation: AclO
                 | AclOperation::IdempotentWrite
         ),
         AclResourceType::TransactionalId => {
-            matches!(operation, AclOperation::Write | AclOperation::Describe)
+            matches!(
+                operation,
+                AclOperation::Write | AclOperation::Describe | AclOperation::TwoPhaseCommit
+            )
         }
+        AclResourceType::DelegationToken => matches!(operation, AclOperation::Describe),
+        AclResourceType::User => matches!(
+            operation,
+            AclOperation::CreateTokens | AclOperation::DescribeTokens
+        ),
     }
 }
 
@@ -18440,10 +18495,20 @@ mod tests {
     }
 
     #[test]
-    fn acl_operations_should_report_librdkafka_new_operation_boundary() {
-        let error = acl_operations(&["two-phase-commit".into()])
-            .expect_err("unsupported librdkafka operation");
-        assert!(error.to_string().contains("librdkafka 2.12"));
+    fn acl_operations_should_preserve_protocol_only_operations() {
+        assert_eq!(
+            acl_operations(&[
+                "two-phase-commit".into(),
+                "CreateTokens".into(),
+                "DescribeTokens".into()
+            ])
+            .expect("public protocol operations"),
+            [
+                AclOperation::TwoPhaseCommit,
+                AclOperation::CreateTokens,
+                AclOperation::DescribeTokens
+            ]
+        );
     }
 
     #[test]

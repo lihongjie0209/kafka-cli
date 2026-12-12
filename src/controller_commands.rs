@@ -15,6 +15,7 @@ pub(super) async fn execute(
         Command::Cluster(args) => cluster(&session, format, &args.action).await,
         Command::Configs(args) => configs(&session, format, &args.action).await,
         Command::Reassign(args) => reassign(&session, timeout, format, &args.action).await,
+        Command::Acls(args) => acl_protocol::execute(&session, format, &args.action).await,
         _ => Err(Error::Usage(
             "command does not accept controller bootstrap".into(),
         )),

@@ -48,6 +48,7 @@ pub fn controller_moved(key: ApiKey, version: i16, mut bytes: Bytes) -> Result<b
         }
         ApiKey::DescribeQuorum => crate::commands::quorum_controller_moved(bytes, version)?,
         ApiKey::UnregisterBroker
+        | ApiKey::DescribeAcls
         | ApiKey::ListPartitionReassignments
         | ApiKey::Unknown(80 | 81) => {
             if bytes.remaining() < 6 {
@@ -55,6 +56,23 @@ pub fn controller_moved(key: ApiKey, version: i16, mut bytes: Bytes) -> Result<b
             }
             bytes.advance(4);
             moved(krafka::error::ErrorCode::from_i16(bytes.get_i16()))
+        }
+        ApiKey::CreateAcls | ApiKey::DeleteAcls => {
+            if bytes.remaining() < 4 {
+                return Ok(false);
+            }
+            bytes.advance(4);
+            let count = if version >= 2 {
+                crate::commands::decode_compact_len(&mut bytes)?
+            } else {
+                if bytes.remaining() < 4 {
+                    return Ok(false);
+                }
+                usize::try_from(bytes.get_i32()).unwrap_or_default()
+            };
+            count > 0
+                && bytes.remaining() >= 2
+                && moved(krafka::error::ErrorCode::from_i16(bytes.get_i16()))
         }
         _ => false,
     })
