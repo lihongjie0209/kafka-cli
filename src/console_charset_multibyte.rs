@@ -146,6 +146,38 @@ fn gb18030(table: &Table, bytes: &[u8]) -> (usize, u32) {
 }
 
 pub(super) fn decode(name: &str, bytes: &[u8]) -> String {
+    java_regex::java_utf8_from_utf16(&scan(name, bytes, true).units)
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Japanese {
+    Iso2022,
+    Euc,
+    ShiftJis,
+}
+
+impl Japanese {
+    pub(super) const fn name(self) -> &'static str {
+        match self {
+            Self::Iso2022 => "ISO-2022-JP",
+            Self::Euc => "EUC-JP",
+            Self::ShiftJis if cfg!(target_os = "windows") => "windows-31j",
+            Self::ShiftJis => "Shift_JIS",
+        }
+    }
+}
+
+pub(super) struct Probe {
+    pub(super) units: Vec<u16>,
+    pub(super) consumed: usize,
+    pub(super) failed: bool,
+}
+
+pub(super) fn japanese_probe(encoding: Japanese, bytes: &[u8]) -> Probe {
+    scan(encoding.name(), bytes, false)
+}
+
+fn scan(name: &str, bytes: &[u8], replace: bool) -> Probe {
     let asset = assets::TABLES
         .iter()
         .find(|table| table.name == name)
@@ -159,6 +191,13 @@ pub(super) fn decode(name: &str, bytes: &[u8]) -> String {
         let mut depth = 0;
         loop {
             let Some(&byte) = bytes.get(position + depth) else {
+                if !replace {
+                    return Probe {
+                        units,
+                        consumed: position,
+                        failed: false,
+                    };
+                }
                 units.push(0xfffd);
                 position = bytes.len();
                 break;
@@ -178,6 +217,13 @@ pub(super) fn decode(name: &str, bytes: &[u8]) -> String {
                     node = (entry & 0x0fff_ffff) as usize;
                 }
                 8 => {
+                    if !replace {
+                        return Probe {
+                            units,
+                            consumed: position,
+                            failed: true,
+                        };
+                    }
                     units.push(0xfffd);
                     position += (entry as usize & 15).min(bytes.len() - position);
                     break;
@@ -202,5 +248,9 @@ pub(super) fn decode(name: &str, bytes: &[u8]) -> String {
             }
         }
     }
-    java_regex::java_utf8_from_utf16(&units)
+    Probe {
+        units,
+        consumed: position,
+        failed: false,
+    }
 }

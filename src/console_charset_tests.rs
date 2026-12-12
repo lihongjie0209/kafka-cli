@@ -131,6 +131,57 @@ fn stateful_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
     }
 }
 
+fn autodetect_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
+    multibyte_cases(name, cases);
+    for middle in [27, 14, 15, 0x8e, 0x8f, 0xa4, 0xff] {
+        for first in 0..=255 {
+            for last in 0..=255 {
+                cases.push((name.into(), vec![first, middle, last]));
+            }
+        }
+    }
+    for prefix in [
+        &b"ASCII"[..],
+        &[14, 15][..],
+        &b"\x1b$B"[..],
+        &b"\x1b(B"[..],
+        &b"\x1b(J"[..],
+        &b"\x1b(I"[..],
+    ] {
+        for payload in [
+            &[0xa4, 0xa2][..],
+            &[0xa4, 0xa2, 0xa4, 0xa4][..],
+            &[0x8e, 0xa6, 0x8e, 0xa8][..],
+            &[0x82, 0xa0, 0x82, 0xa2][..],
+            &[0x8f, 0xa2, 0xaf][..],
+            &[0xff, 27, 0x8f, 0x80][..],
+        ] {
+            for width in 0..=payload.len() {
+                let mut bytes = prefix.to_vec();
+                bytes.extend_from_slice(&payload[..width]);
+                cases.push((name.into(), bytes));
+            }
+        }
+    }
+}
+
+fn random_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
+    let mut seed = 0x15ab_cafe_1234_5678_u64;
+    for width in 0..=12 {
+        for _ in 0..128 {
+            let bytes = (0..width)
+                .map(|_| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 7;
+                    seed ^= seed << 17;
+                    seed.to_le_bytes()[0]
+                })
+                .collect();
+            cases.push((name.into(), bytes));
+        }
+    }
+}
+
 fn cases(filter: Option<&str>) -> Vec<(String, Vec<u8>)> {
     let mut cases = Vec::new();
     for charset in catalog() {
@@ -143,6 +194,7 @@ fn cases(filter: Option<&str>) -> Vec<(String, Vec<u8>)> {
             cases.push((name.clone(), vec![0, 65, 0x80, 0xff]));
         }
         match charset.kind.as_str() {
+            "autodetect" => autodetect_cases(&charset.name, &mut cases),
             "stateful" => stateful_cases(&charset.name, &mut cases),
             "iscii" => iscii_cases(&charset.name, &mut cases),
             "multibyte" => multibyte_cases(&charset.name, &mut cases),
@@ -215,20 +267,7 @@ fn cases(filter: Option<&str>) -> Vec<(String, Vec<u8>)> {
             _ => unreachable!(),
         }
         if charset.kind != "single_byte" {
-            let mut seed = 0x15ab_cafe_1234_5678_u64;
-            for width in 0..=12 {
-                for _ in 0..128 {
-                    let bytes = (0..width)
-                        .map(|_| {
-                            seed ^= seed << 13;
-                            seed ^= seed >> 7;
-                            seed ^= seed << 17;
-                            seed.to_le_bytes()[0]
-                        })
-                        .collect();
-                    cases.push((charset.name.clone(), bytes));
-                }
-            }
+            random_cases(&charset.name, &mut cases);
         }
     }
     cases
@@ -297,6 +336,12 @@ fn actual_kafka_iscii_context_oracle() {
 #[ignore = "requires official Kafka jars and Java/javac"]
 fn actual_kafka_stateful_charset_oracle() {
     compare_official(&cases(Some("stateful")));
+}
+
+#[test]
+#[ignore = "requires official Kafka jars and Java/javac"]
+fn actual_kafka_jis_autodetect_oracle() {
+    compare_official(&cases(Some("autodetect")));
 }
 
 fn compare_official(cases: &[(String, Vec<u8>)]) {
@@ -496,5 +541,25 @@ fn stateful_output_error_and_shift_effects() {
             &[0xc1, 14, 0x42, 0x41, 15, 0xc2]
         ),
         "A\u{fffd}B"
+    );
+}
+
+#[test]
+fn autodetect_preserves_ascii_progress_ambiguity_and_record_reset() {
+    let encoding = lookup("x-JISAutoDetect").unwrap();
+    assert_eq!(
+        decode(encoding, &[0xa4, 0xa2, 0xa4, 0xa4]),
+        "\u{3042}\u{3044}"
+    );
+    assert_eq!(decode(encoding, &[0xa4, 0xa2]), "\u{ff64}\u{ff62}");
+    assert_eq!(decode(encoding, b"\x0e\x1b$B$\x22"), "\x0e\u{3042}");
+    assert_eq!(decode(encoding, &[0x8f]), "\u{fffd}");
+    assert_eq!(decode(encoding, b"ASCII\x0e\x0f"), "ASCII\x0e\x0f");
+    assert_eq!(
+        catalog()
+            .iter()
+            .filter(|charset| lookup(&charset.name).is_some())
+            .count(),
+        173
     );
 }

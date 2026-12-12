@@ -190,3 +190,30 @@ auth, commands or CI implementation is changed by this charset increment.
 All nine non-ignored console-deserializer tests passed, including regressions
 for the six CN failures, valid SS2 continuation, JP SI restoration and KR/EBCDIC
 shift behavior; five oracle tests remained ignored in that native-only run.
+
+## JISAutoDetect increment
+
+`x-JISAutoDetect` now selects among native ISO-2022-JP, EUC-JP and Shift_JIS
+using REPORT probes, complete-byte progress and the JDK's ambiguity heuristic.
+Leading plain ASCII is preserved before detection; an undetermined truncated
+prefix is replaced without inventing an encoding choice. Selection is fresh
+for each record. Windows selects the built-in windows-31j table for the SJIS
+candidate, matching the platform-dependent JDK choice; that Windows branch
+has not been runtime-tested here. Executed acceptance uses Linux JDK 21.0.11.
+OpenJDK's JISAutoDetect.java is a behavioral reference; no implementation source
+is copied into the Rust runtime and no JVM is invoked by detection.
+
+Actual Kafka StringDeserializer acceptance: **526,116 cases, zero differences**,
+including all two-byte inputs, seven complete byte-pair/middle-byte matrices,
+EUC/SJIS ambiguous Japanese text, ISO-2022 prefixes, leading ASCII controls,
+truncation and deterministic malformed/random input. The ignored oracle stays
+under `console_deserializer::charset::tests::actual_kafka_jis_autodetect_oracle`.
+The native catalog now routes all **173** canonical JDK names, with their frozen
+aliases. Arbitrary external JVM CharsetProvider implementations are not loaded.
+
+Auto-increment all-targets bundled strict clippy and fmt both exited 0.
+Catalog/table bounded Result validation remains the final N06 hardening step;
+this section does not prematurely mark that work complete or claim remote CI.
+The native-only console-deserializer run passed all ten selected tests, with
+six Java-dependent oracles ignored; ambiguity, leading controls, incomplete
+input and independent record selection have non-ignored regressions.
