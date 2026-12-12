@@ -107,7 +107,7 @@ fn write_mutation_rows(format: OutputFormat, command: &str, rows: &[MutationRow]
 )]
 pub async fn execute(cli: Cli) -> Result<()> {
     if let Command::Jmx(args) = &cli.command {
-        return crate::jmx::execute(args, cli.output);
+        return crate::jmx::execute_with_signals(args, cli.output).await;
     }
     if let Command::MetadataShell(args) = &cli.command {
         return crate::metadata_shell::execute(args);
