@@ -57,10 +57,10 @@ fn tcp(host: &str, port: u16, timeout: Duration) -> Result<TcpStream> {
 }
 
 fn tls_config(path: Option<&Path>) -> Result<krafka::auth::TlsConfig> {
-    let Some(path) = path else {
-        return Ok(krafka::auth::TlsConfig::new().with_native_roots());
-    };
-    let mut properties = config::load_properties(path)?;
+    let mut properties = path
+        .map(config::load_properties)
+        .transpose()?
+        .unwrap_or_default();
     // JMX credentials are handled by newClient, not by Kafka SASL.
     properties.insert("security.protocol".into(), "SSL".into());
     let result = config::protocol_auth(&properties);
