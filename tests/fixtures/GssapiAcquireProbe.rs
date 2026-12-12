@@ -10,6 +10,8 @@ use zeroize::Zeroizing;
 mod credential_ffi;
 #[path = "gssapi_probe_lifecycle.rs"]
 mod lifecycle;
+#[path = "gssapi_probe_renew.rs"]
+mod renew_probe;
 
 enum ProbeError {
     Wire,
@@ -216,6 +218,10 @@ pub fn main() {
                         principal: get("sasl.kerberos.principal").into(),
                         service: get("sasl.kerberos.service.name").into(),
                         deadline,
+                        source_file: values
+                            .get("sasl.kerberos.ccache")
+                            .and_then(|v| v.strip_prefix("FILE:"))
+                            .map(std::path::PathBuf::from),
                     };
                     match lifecycle::execute(&port, &lease, client) {
                         Ok(marker) => {

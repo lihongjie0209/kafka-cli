@@ -73,7 +73,14 @@ unsafe extern "C" {
     ) -> u32;
 }
 
-pub fn print_file_times(path: &Path, principal: &str) -> Result<(), Error> {
+pub struct TgtTimes {
+    pub now: u32,
+    pub end: u32,
+    pub renew_till: u32,
+    pub renewable: i32,
+}
+
+pub fn read_file_times(path: &Path, principal: &str) -> Result<TgtTimes, Error> {
     let mut value = b"FILE:".to_vec();
     value.extend_from_slice(path.as_os_str().as_encoded_bytes());
     let value = CString::new(value).map_err(|_| Error::InvalidInput)?;
@@ -112,8 +119,22 @@ pub fn print_file_times(path: &Path, principal: &str) -> Result<(), Error> {
             code,
         });
     }
+    Ok(TgtTimes {
+        now,
+        end,
+        renew_till: until,
+        renewable,
+    })
+}
+pub fn print_file_times(path: &Path, principal: &str) -> Result<(), Error> {
+    let TgtTimes {
+        now,
+        end,
+        renew_till,
+        renewable,
+    } = read_file_times(path, principal)?;
     println!(
-        "GSS_TGT_TIMES {{\"now\":{now},\"end\":{end},\"renew_till\":{until},\"renewable\":{renewable}}}"
+        "GSS_TGT_TIMES {{\"now\":{now},\"end\":{end},\"renew_till\":{renew_till},\"renewable\":{renewable}}}"
     );
     Ok(())
 }

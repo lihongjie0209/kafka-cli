@@ -12,9 +12,14 @@ pub struct Client {
     pub principal: String,
     pub service: String,
     pub deadline: Instant,
+    pub source_file: Option<std::path::PathBuf>,
 }
 pub fn execute(action: &str, lease: &Lease, client: Client) -> Result<&'static str, ProbeError> {
     match action {
+        "--renew-generation" => {
+            super::renew_probe::generation(client, lease)?;
+            Ok("GSS_RENEW_OLD_LEASE_SOURCE_UNAVAILABLE_OK")
+        }
         "--export-file" => {
             let path = std::env::args_os().nth(3).ok_or(ProbeError::Wire)?;
             credential_ffi::export_file(lease, std::path::Path::new(&path))?;
