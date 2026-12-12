@@ -66,3 +66,24 @@ fails. `--export-corpus PATH` exports deterministic official bytes and expected
 fields for ordinary Rust regression tests.
 The checked-in result is `legacy_official_corpus.json`; `tests/legacy_dump.rs`
 checks all 12 variants and their damaged forms without requiring Java.
+
+Storage mappings and dependencies
+--------------------------------
+
+`verify_storage_mapping.py` compares the Rust implementation with Kafka 4.3.1
+`kafka.tools.StorageTool`: all known metadata releases, selected release aliases,
+the latest production default, and every supported production feature level.
+It also verifies invalid inputs, reads real Rust bootstrap files with the
+official reader, and compares explicit early feature activation with the
+official formatter. `streams.version` defaults to 1 at 4.2-IV1, while ELR level 1
+depends on metadata.version 23; an activation default is not an explicit feature
+dependency. The native mapping and format paths share the same default table.
+
+Run `python3 tests/fixtures/verify_storage_mapping.py --kafka-home KAFKA_4_3_1
+--binary NATIVE_BINARY --keep --export-corpus PATH`. The exported corpus backs
+`tests/storage_mapping.rs`; its runtime commands have an empty PATH to prove
+Java/Python are not runtime dependencies. Mapping queries can inspect Kafka
+4.3.1's known experimental 4.4-IV0 / level 31, but do not treat the unknown `4.4`
+alias or later versions as production releases. Format currently accepts
+production releases through 4.3-IV0; experimental formatting is explicitly
+rejected. Its previously documented conservative default release is unchanged.

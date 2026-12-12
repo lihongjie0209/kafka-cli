@@ -78,27 +78,11 @@ pub fn storage(action: StorageAction) -> Result<()> {
             &add_scram,
         ),
         StorageAction::VersionMapping { release_version } => {
-            // Defer to the existing offline features mapping command message if full tables
-            // live there; provide a clear pointer rather than a silent empty response.
-            let version = release_version.as_deref().unwrap_or("latest production");
-            println!(
-                "version-mapping for {version}: use `kafka features version-mapping` for the offline feature table; storage version-mapping is an alias of that offline map."
-            );
-            if let Some(release) = release_version {
-                println!("requested release-version: {release}");
-            }
+            print!("{}", version_mapping(release_version.as_deref())?);
             Ok(())
         }
         StorageAction::FeatureDependencies { feature } => {
-            if feature.is_empty() {
-                return Err(Error::Usage(
-                    "--feature is required for feature-dependencies".into(),
-                ));
-            }
-            println!(
-                "feature-dependencies: use `kafka features feature-dependencies` for the offline dependency table; requested features: {}",
-                feature.join(", ")
-            );
+            print!("{}", feature_dependencies(&feature)?);
             Ok(())
         }
     }
@@ -571,6 +555,7 @@ fn metadata_level(release: &str) -> Result<i16> {
         "4.2-IV0" => 28,
         "4.2" | "4.2-IV1" => 29,
         "4.3" | "4.3-IV0" => 30,
+        "4.4-IV0" => 31,
         _ => {
             return Err(Error::Usage(format!(
                 "unsupported release-version {release}"
@@ -599,8 +584,104 @@ fn effective_metadata_level(release: Option<&str>, features: &[String]) -> Resul
         }
         Ok(level)
     } else {
-        metadata_level(release.unwrap_or("3.6-IV2"))
+        let level = metadata_level(release.unwrap_or("3.6-IV2"))?;
+        if level > 30 {
+            return Err(Error::Unsupported(
+                "bootstrap format requires a production release (through 4.3-IV0)".into(),
+            ));
+        }
+        Ok(level)
     }
+}
+
+fn metadata_release(level: i16) -> Result<&'static str> {
+    const RELEASES: [&str; 25] = [
+        "3.3-IV3", "3.4-IV0", "3.5-IV0", "3.5-IV1", "3.5-IV2", "3.6-IV0", "3.6-IV1", "3.6-IV2",
+        "3.7-IV0", "3.7-IV1", "3.7-IV2", "3.7-IV3", "3.7-IV4", "3.8-IV0", "3.9-IV0", "4.0-IV0",
+        "4.0-IV1", "4.0-IV2", "4.0-IV3", "4.1-IV0", "4.1-IV1", "4.2-IV0", "4.2-IV1", "4.3-IV0",
+        "4.4-IV0",
+    ];
+    level
+        .checked_sub(7)
+        .and_then(|level| usize::try_from(level).ok())
+        .and_then(|i| RELEASES.get(i))
+        .copied()
+        .ok_or_else(|| Error::Usage(format!("unsupported metadata.version level {level}")))
+}
+
+// Kafka 4.3.1 production Feature defaults: the bootstrap version selects a
+// default; it is not itself a dependency for an explicit feature override.
+fn production_defaults(level: i16) -> [(&'static str, i16); 6] {
+    [
+        ("kraft.version", i16::from(level >= 21)),
+        ("transaction.version", if level >= 24 { 2 } else { 0 }),
+        ("group.version", i16::from(level >= 22)),
+        ("eligible.leader.replicas.version", i16::from(level >= 26)),
+        ("share.version", i16::from(level >= 28)),
+        ("streams.version", i16::from(level >= 29)),
+    ]
+}
+
+fn validate_feature_level(name: &str, level: i16) -> Result<()> {
+    let maximum = match name {
+        "transaction.version" => 2,
+        "kraft.version"
+        | "group.version"
+        | "eligible.leader.replicas.version"
+        | "share.version"
+        | "streams.version" => 1,
+        _ => return Err(Error::Usage(format!("unknown feature {name}"))),
+    };
+    if !(0..=maximum).contains(&level) {
+        return Err(Error::Usage(format!("unsupported {name} level {level}")));
+    }
+    Ok(())
+}
+
+fn version_mapping(release: Option<&str>) -> Result<String> {
+    use std::fmt::Write as _;
+    let release = release.unwrap_or("4.3-IV0");
+    let level = metadata_level(release)?;
+    let mut output = format!("metadata.version={level} ({release})\n");
+    for (name, value) in production_defaults(level) {
+        writeln!(output, "{name}={value}").map_err(|e| Error::Config(e.to_string()))?;
+    }
+    Ok(output)
+}
+
+fn feature_dependencies(features: &[String]) -> Result<String> {
+    use std::fmt::Write as _;
+    if features.is_empty() {
+        return Err(Error::Usage(
+            "--feature is required for feature-dependencies".into(),
+        ));
+    }
+    let mut output = String::new();
+    for feature in features {
+        let (name, value) = feature
+            .split_once('=')
+            .ok_or_else(|| Error::Usage("feature must be NAME=LEVEL".into()))?;
+        let level = value
+            .parse::<i16>()
+            .map_err(|_| Error::Usage("invalid feature level".into()))?;
+        if name == "metadata.version" {
+            writeln!(
+                output,
+                "{name}={level} ({}) has no dependencies.",
+                metadata_release(level)?
+            )
+            .map_err(|e| Error::Config(e.to_string()))?;
+        } else {
+            validate_feature_level(name, level)?;
+            if name == "eligible.leader.replicas.version" && level == 1 {
+                output.push_str("eligible.leader.replicas.version=1 requires:\n    metadata.version=23 (4.0-IV1)\n");
+            } else {
+                writeln!(output, "{name}={level} has no dependencies.")
+                    .map_err(|e| Error::Config(e.to_string()))?;
+            }
+        }
+    }
+    Ok(output)
 }
 
 fn append_batch(
@@ -646,12 +727,10 @@ fn bootstrap_checkpoint(
         ));
     }
     let mut records = vec![feature_record("metadata.version", level)?];
-    let mut feature_levels = std::collections::BTreeMap::from([
-        ("group.version", i16::from(level >= 22)),
-        ("transaction.version", if level >= 24 { 2 } else { 0 }),
-        ("eligible.leader.replicas.version", i16::from(level >= 26)),
-        ("share.version", i16::from(level >= 28)),
-    ]);
+    let mut feature_levels = production_defaults(level)
+        .into_iter()
+        .filter(|(name, _)| *name != "kraft.version")
+        .collect::<std::collections::BTreeMap<_, _>>();
     let mut seen = std::collections::HashSet::new();
     for feature in features {
         let (name, value) = feature
@@ -668,20 +747,12 @@ fn bootstrap_checkpoint(
         let value = value
             .parse::<i16>()
             .map_err(|_| Error::Usage("invalid feature level".into()))?;
-        let supported = match name {
-            "kraft.version" => (0..=1).contains(&value) && (value == 0 || level >= 21),
-            "group.version" => (0..=1).contains(&value) && (value == 0 || level >= 22),
-            "transaction.version" => (0..=2).contains(&value) && (value == 0 || level >= 24),
-            "eligible.leader.replicas.version" => {
-                (0..=1).contains(&value) && (value == 0 || level >= 23)
-            }
-            "share.version" => (0..=1).contains(&value) && (value == 0 || level >= 28),
-            _ => false,
-        };
-        if !supported {
-            return Err(Error::Unsupported(format!(
-                "unsupported bootstrap feature {name}={value}"
-            )));
+        validate_feature_level(name, value)?;
+        if name == "eligible.leader.replicas.version" && value == 1 && level < 23 {
+            return Err(Error::Usage(
+                "eligible.leader.replicas.version=1 requires metadata.version >= 23 (4.0-IV1)"
+                    .into(),
+            ));
         }
         if name != "kraft.version" {
             feature_levels.insert(name, value);
@@ -1275,6 +1346,55 @@ mod tests {
         let err = storage(StorageAction::FeatureDependencies { feature: vec![] })
             .expect_err("feature required");
         assert!(err.to_string().contains("feature"), "{err}");
+    }
+
+    #[test]
+    fn mapping_and_bootstrap_use_the_same_streams_release_boundary() {
+        assert!(
+            version_mapping(Some("4.2-IV0"))
+                .unwrap()
+                .contains("streams.version=0\n")
+        );
+        assert!(
+            version_mapping(Some("4.2-IV1"))
+                .unwrap()
+                .contains("streams.version=1\n")
+        );
+        assert!(
+            version_mapping(None)
+                .unwrap()
+                .starts_with("metadata.version=30 (4.3-IV0)\n")
+        );
+        assert!(
+            feature_dependencies(&["eligible.leader.replicas.version=1".into()])
+                .unwrap()
+                .contains("metadata.version=23 (4.0-IV1)")
+        );
+        assert_eq!(
+            feature_dependencies(&["streams.version=1".into()]).unwrap(),
+            "streams.version=1 has no dependencies.\n"
+        );
+        // A feature's default activation release is not an explicit dependency.
+        assert!(
+            bootstrap_checkpoint(
+                Some("3.9-IV0"),
+                &["streams.version=1".into(), "group.version=1".into()],
+                &[]
+            )
+            .is_ok()
+        );
+        assert!(
+            bootstrap_checkpoint(
+                Some("4.0-IV0"),
+                &["eligible.leader.replicas.version=1".into()],
+                &[]
+            )
+            .is_err()
+        );
+        assert!(metadata_release(i16::MIN).is_err());
+        assert!(feature_dependencies(&["metadata.version=-32768".into()]).is_err());
+        assert!(feature_dependencies(&["streams.version=2".into()]).is_err());
+        assert!(version_mapping(Some("not-a-release")).is_err());
     }
 
     #[test]
