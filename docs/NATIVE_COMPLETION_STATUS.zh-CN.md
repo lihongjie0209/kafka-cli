@@ -14,7 +14,7 @@
 | N09 实验版本opt-in | 4.4生产31..33已完成；官方实际支持配置启用metadata34（4.5-IV0） | 原生显式opt-in、默认仍拒绝、官方reader/真启动，不把实验版本宣称生产稳定 |
 | N14 有限故障/授权 | A–D已交付：`b145f74`/`490cf24`/`d98f66c`，真实混合权限、coordinator切换、KIP848 epoch与68记录提交 | 指定4.4有限场景通过，不外推任意版本/权限组合；普通mutation timeout结果可能unknown |
 | N17 server-stop | `a18712c`已交付，最终owned真实broker三次停止21.05s通过，4unit/alltargets strict通过 | 预览/筛选/信号/空PATH、PID身份防护与旧内核边界；绝不对其他fixture发信号 |
-| N18 Trogdor客户端 | 原版client/agent-client REST动作可原生实现，独立模块开发中 | 真Agent/Coordinator NoOp任务生命周期/错误/清理；工作进程及任意Java workload执行不伪称原生 |
+| N18 Trogdor客户端 | 模块`f660327`及CLI接线`0951bd1`已合，待编译/真实验收；不以接线算通过 | 真Agent/Coordinator NoOp任务生命周期/错误/清理；工作进程及任意Java workload执行不伪称原生 |
 | 安全回归 | `0509309`已修JAAS及大小写敏感属性错误泄漏；独立CLI/SDK和清理测试通过 | 根树后续门禁继续；公开getter显式取值语义保留，不解析任意Java LoginModule |
 
 ## 已新增且有指定场景证据
@@ -44,5 +44,5 @@ CI接线与远程实际通过分别记录；未本地构建musl，未证明真�
 plugin-path静态候选不冒充运行时loadability/version；Java仅用于独立测试oracle。
 服务端不支持的API/endpoint、权限拒绝、实验开关和客户端缺口必须分别说明。
 
-兼容入口已增加metadata-shell、JMX、Connect两辅助工具和server-stop，当前为38/44固定源码入口；
+兼容入口已验收增加metadata-shell、JMX、Connect两辅助工具和server-stop；第39个Trogdor入口已接线待验。
 入口数不是功能完成率。原报告§11历史记录保留，不将过去的范围决策当成当前永久边界。
