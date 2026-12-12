@@ -272,6 +272,10 @@ jobs:
         env:
           KAFKA_OPERATIONS_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.3.1
         run: cargo test --locked --features bundled --test kafka_share_offsets_integration -- --ignored --nocapture
+      - name: Verify finalized feature upgrades downgrades and refusal state
+        env:
+          KAFKA_FEATURES_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.3.1
+        run: cargo test --locked --features bundled --test kafka_features_integration -- --ignored --nocapture
 
   kafka-44-native-integration:
     runs-on: ubuntu-latest
@@ -297,6 +301,12 @@ jobs:
           curl --fail --location --retry 3 https://archive.apache.org/dist/kafka/4.4.0/kafka_2.13-4.4.0.tgz.sha512 --output "$RUNNER_TEMP/kafka44.sha512"
           python3 scripts/verify-apache-sha512.py "$RUNNER_TEMP/kafka44.tgz" "$RUNNER_TEMP/kafka44.sha512"
           tar -xzf "$RUNNER_TEMP/kafka44.tgz" -C .kafka
+          curl --fail --location --retry 3 https://archive.apache.org/dist/kafka/4.3.1/kafka_2.13-4.3.1.tgz --output "$RUNNER_TEMP/kafka43.tgz"
+          curl --fail --location --retry 3 https://archive.apache.org/dist/kafka/4.3.1/kafka_2.13-4.3.1.tgz.sha512 --output "$RUNNER_TEMP/kafka43.sha512"
+          python3 scripts/verify-apache-sha512.py "$RUNNER_TEMP/kafka43.tgz" "$RUNNER_TEMP/kafka43.sha512"
+          tar -xzf "$RUNNER_TEMP/kafka43.tgz" -C .kafka
+      - name: Compare independent features catalogs with both official releases
+        run: python3 tests/fixtures/verify_features_catalog.py --binary target/debug/kafka --kafka43-home .kafka/kafka_2.13-4.3.1 --kafka44-home .kafka/kafka_2.13-4.4.0
       - name: Verify complete Streams topology graph and resumed processing
         run: cargo test --locked --features bundled --test kafka_streams_topology_v1_integration -- --ignored --nocapture
       - name: Verify extended Share reset export and absent-group initialization
