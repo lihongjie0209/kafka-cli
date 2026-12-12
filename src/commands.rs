@@ -15348,7 +15348,7 @@ async fn reassign(
             let client = config::protocol_admin(bootstrap, timeout, command_config).await?;
             let running =
                 Box::pin(reassignment_transport::list(&client, controller, timeout)).await?;
-            let log_dirs_ongoing =
+            let pending_log_dirs =
                 Box::pin(reassignment_log_dirs_ongoing(&client, &plan, controller)).await?;
             let metadata = Box::pin(reassignment_transport::metadata(&client, controller)).await?;
             let current = if controller.is_some() {
@@ -15363,13 +15363,13 @@ async fn reassign(
                 .collect::<BTreeSet<_>>();
             drop(client);
             let mut statuses = reassignment_statuses(&plan, &running, &current);
-            if log_dirs_ongoing {
-                for status in &mut statuses {
+            for status in &mut statuses {
+                if pending_log_dirs.contains(&(status.topic.clone(), status.partition)) {
                     status.complete = false;
                 }
             }
             if reassignment_count(&running) == 0
-                && !log_dirs_ongoing
+                && pending_log_dirs.is_empty()
                 && statuses.iter().all(|s| s.complete)
                 && !preserve_throttles
             {
@@ -15623,7 +15623,7 @@ async fn reassignment_log_dirs_ongoing(
     client: &krafka::admin::AdminClient,
     plan: &ReassignmentFile,
     controller: Option<&crate::controller::Session>,
-) -> Result<bool> {
+) -> Result<BTreeSet<(String, i32)>> {
     let targets = plan
         .partitions
         .iter()
@@ -15642,7 +15642,7 @@ async fn reassignment_log_dirs_ongoing(
         })
         .collect::<BTreeMap<_, _>>();
     if targets.is_empty() {
-        return Ok(false);
+        return Ok(BTreeSet::new());
     }
     if let Some(controller) = controller {
         return Box::pin(reassignment_transport::log_dirs_pending(
@@ -15659,7 +15659,7 @@ async fn reassignment_log_dirs_ongoing(
         .collect();
     let directories = client.describe_log_dirs(Some(topics)).await?;
     let mut achieved = BTreeSet::new();
-    let mut ongoing = false;
+    let mut ongoing = BTreeSet::new();
     for directory in &directories {
         for topic in &directory.topics {
             for partition in &topic.partitions {
@@ -15670,7 +15670,7 @@ async fn reassignment_log_dirs_ongoing(
                 );
                 if let Some(expected) = targets.get(&key) {
                     if partition.is_future_key {
-                        ongoing = true;
+                        ongoing.insert(key);
                     } else if directory.error.is_none() && directory.log_dir == *expected {
                         achieved.insert(key);
                     }
@@ -15678,7 +15678,11 @@ async fn reassignment_log_dirs_ongoing(
             }
         }
     }
-    Ok(ongoing || achieved.len() != targets.len())
+    Ok(targets
+        .keys()
+        .filter(|key| !achieved.contains(key) || ongoing.contains(key))
+        .map(|key| (key.0.to_owned(), key.1))
+        .collect())
 }
 
 fn clear_reassignment_throttles(

@@ -253,10 +253,10 @@ pub(super) async fn log_dirs_pending(
     client: &krafka::admin::AdminClient,
     controller: &Session,
     targets: &std::collections::BTreeMap<(&str, i32, i32), &str>,
-) -> Result<bool> {
+) -> Result<BTreeSet<(String, i32)>> {
     let metadata = Box::pin(metadata(client, Some(controller))).await?;
     let mut achieved = BTreeSet::new();
-    let mut future = false;
+    let mut future = BTreeSet::new();
     let broker_ids = targets
         .keys()
         .map(|(_, _, broker)| *broker)
@@ -290,7 +290,13 @@ pub(super) async fn log_dirs_pending(
                 for partition in &topic.partitions {
                     let key = (topic.name.as_str(), partition.partition_index, broker_id);
                     if let Some(expected) = targets.get(&key) {
-                        future |= partition.is_future_key;
+                        if partition.is_future_key {
+                            future.insert((
+                                topic.name.clone(),
+                                partition.partition_index,
+                                broker_id,
+                            ));
+                        }
                         if target_log_dir_complete(expected, &directory, partition) {
                             achieved.insert((
                                 topic.name.clone(),
@@ -303,7 +309,14 @@ pub(super) async fn log_dirs_pending(
             }
         }
     }
-    Ok(future || achieved.len() != targets.len())
+    Ok(targets
+        .keys()
+        .filter_map(|(topic, partition, broker)| {
+            let key = ((*topic).to_owned(), *partition, *broker);
+            (!achieved.contains(&key) || future.contains(&key))
+                .then(|| ((*topic).to_owned(), *partition))
+        })
+        .collect())
 }
 
 fn target_log_dir_complete(

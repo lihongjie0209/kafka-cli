@@ -187,6 +187,41 @@ PY
         hybrid verify --reassignment-json-file "$fixture_dir/logdir.json" | jq -e 'all(.data[]; .complete)'
         broker_cli configs describe --entity-type brokers --entity-name 6 | jq -e 'all(.data[]; .name != "replica.alter.log.dirs.io.max.bytes.per.second")'
         echo "Supplemental broker log-dir move $current_dir -> $target_dir and throttle cleanup passed."
+        broker_cli topics create --topic logdir-partial --replica-assignment '6,6' >/dev/null
+        partial_current=$(broker_cli log-dirs --broker-list 6 --topic-list logdir-partial | jq -r '.data[] | select(.partition == 0 and .is_future == false) | .log_dir')
+        partial_target=/tmp/broker-extra
+        [[ "$partial_current" != /tmp/broker-extra ]] || partial_target=/tmp/broker-data
+        printf '{"version":1,"partitions":[{"topic":"logdir-partial","partition":0,"replicas":[6],"log_dirs":["%s"]},{"topic":"logdir-partial","partition":1,"replicas":[6],"log_dirs":["/not-a-kafka-log-dir"]}]}\n' "$partial_target" > "$fixture_dir/partial.json"
+        status=0
+        hybrid execute --reassignment-json-file "$fixture_dir/partial.json" --replica-alter-log-dirs-throttle 104857600 --execute > "$fixture_dir/partial.out" 2> "$fixture_dir/partial.err" || status=$?
+        ((status != 0))
+        jq -e 'any(.data[]; .resource == "broker:6:logdir-partial:0" and .error == null) and any(.data[]; .resource == "broker:6:logdir-partial:1" and (.error | contains("57")))' "$fixture_dir/partial.out"
+        partial_done=false
+        for ((attempt=0; attempt<60; attempt++)); do
+            if hybrid verify --reassignment-json-file "$fixture_dir/partial.json" > "$fixture_dir/partial-verify.json" && jq -e 'any(.data[]; .partition == 0 and .complete) and any(.data[]; .partition == 1 and .complete == false)' "$fixture_dir/partial-verify.json" >/dev/null; then partial_done=true; break; fi
+            sleep 1
+        done
+        [[ "$partial_done" == true ]]
+        broker_cli configs describe --entity-type brokers --entity-name 6 | jq -e 'any(.data[]; .name == "replica.alter.log.dirs.io.max.bytes.per.second" and .value == "104857600")'
+        "${compose[@]}" restart broker6
+        restarted=false
+        for ((attempt=0; attempt<60; attempt++)); do
+            if broker_cli configs describe --entity-type brokers --entity-name 6 >/dev/null 2>&1; then restarted=true; break; fi
+            sleep 1
+        done
+        [[ "$restarted" == true ]]
+        hybrid verify --reassignment-json-file "$fixture_dir/partial.json" | jq -e 'any(.data[]; .partition == 0 and .complete) and any(.data[]; .partition == 1 and .complete == false)'
+        "${compose[@]}" exec -T broker6 test -d "$partial_target/logdir-partial-0"
+        sed 's|/not-a-kafka-log-dir|/tmp/broker-data|' "$fixture_dir/partial.json" > "$fixture_dir/partial-fixed.json"
+        hybrid execute --reassignment-json-file "$fixture_dir/partial-fixed.json" --additional --execute >/dev/null
+        repaired=false
+        for ((attempt=0; attempt<60; attempt++)); do
+            if hybrid verify --reassignment-json-file "$fixture_dir/partial-fixed.json" | jq -e 'all(.data[]; .complete)' >/dev/null; then repaired=true; break; fi
+            sleep 1
+        done
+        [[ "$repaired" == true ]]
+        broker_cli configs describe --entity-type brokers --entity-name 6 | jq -e 'all(.data[]; .name != "replica.alter.log.dirs.io.max.bytes.per.second")'
+        echo 'Mixed logdir success/failure stayed accurate across broker restart; repair completed before throttle cleanup.'
         read -r WRONG_BROKER_PORT WRONG_CONTROLLER_PORT < <(python3 - <<'PY'
 import socket
 sockets = [socket.socket() for _ in range(2)]

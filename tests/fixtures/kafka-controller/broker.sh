@@ -20,5 +20,5 @@ fi
 if [[ "${CONTROLLER_SECURITY:-PLAINTEXT}" == SASL* ]]; then
     printf '%s\n' 'sasl.mechanism.controller.protocol=PLAIN' 'listener.name.controller.plain.sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required username="internal" password="controller-internal-password";' >> /tmp/broker.properties
 fi
-/opt/kafka/bin/kafka-storage.sh format -t MkU3OEVBNTcwNTJENDM2Qk -c /tmp/broker.properties --no-initial-controllers
+/opt/kafka/bin/kafka-storage.sh format -t MkU3OEVBNTcwNTJENDM2Qk -c /tmp/broker.properties --no-initial-controllers --ignore-formatted
 exec /opt/kafka/bin/kafka-server-start.sh /tmp/broker.properties

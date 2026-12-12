@@ -128,3 +128,26 @@ the tested secrets appears in failure output.
 The full existing SSL, SASL_PLAINTEXT and SASL_SSL matrix, all PLAIN/SCRAM
 variants and wrong-password/wrong-CA cases passed again on 2026-12-12.
 Evidence: `/tmp/controller-isolation.log`. All fixture containers were removed.
+
+## Mixed directory results and reconnect follow-up
+
+Verification now tracks unfinished explicit directories by topic/partition.
+A failed directory for partition 1 leaves it incomplete without obscuring a
+healthy completed partition 0. Cleanup still requires every requested partition
+and directory to finish; an individual success cannot clear shared throttles.
+
+The real 4.3.1 fixture sends one valid different-directory target and one invalid
+target in the same operation. Execute exits nonzero and reports both the success
+and error 57. Verify reports partition 0 complete and partition 1 incomplete,
+retaining the logdir throttle. It restarts broker6 with persisted log files,
+reconnects and validates the same per-partition results and actual target path,
+then repairs partition 1. Only the fully completed repair clears the throttle.
+The fixture broker formatter uses `--ignore-formatted` to permit an actual
+process restart without replacing stored state.
+
+The extended full controller fixture exited 0; evidence:
+`/tmp/controller-partial-fixture.log`. Existing single-mutation controller
+failover, both-cluster mismatch state preservation, real future directory and
+offline broker cleanup cases also passed again. `cargo test --locked
+--all-features --lib` passed 374 tests and strict all-target/all-feature clippy
+passed (`/tmp/controller-audit-unit.log`, `/tmp/controller-audit-clippy2.log`).
