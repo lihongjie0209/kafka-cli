@@ -24,26 +24,41 @@ public class NativeJmxFixture {
         int getConnectionCount();
         int[] getValues();
         boolean isEnabled();
+        long getUnavailable();
     }
     public static class Sample implements SampleMBean {
-        public long getValue() { return 42L; }
+        private final long value;
+        public Sample() { this(42L); }
+        public Sample(long value) { this.value = value; }
+        public long getValue() { return value; }
         public String getName() { return "native-jmx-fixture"; }
         public int getConnectionCount() { return running.getConnectionIds().length; }
         public int[] getValues() { return new int[]{1, 2, 3}; }
         public boolean isEnabled() { return true; }
+        public long getUnavailable() { throw new IllegalStateException("fixture unavailable"); }
     }
     public static void main(String[] args) throws Exception {
         var flags = Arrays.asList(args);
         boolean auth = flags.contains("auth");
         boolean tls = flags.contains("tls") || flags.contains("remote-tls");
         boolean registryTls = flags.contains("tls");
-        if (args[0].equals("query")) {
+        if (args[0].equals("query") || args[0].equals("query-names") || args[0].equals("query-batch")) {
             var environment = new HashMap<String, Object>();
             if (auth) environment.put(javax.management.remote.JMXConnector.CREDENTIALS,
                 new String[]{"fixture", "jmx-fixture-secret"});
             if (registryTls) environment.put("com.sun.jndi.rmi.factory.socket", new SslRMIClientSocketFactory());
             try (var client = JMXConnectorFactory.connect(new JMXServiceURL(args[1]), environment)) {
                 var connection = client.getMBeanServerConnection();
+                if (args[0].equals("query-names")) {
+                    for (var name : connection.queryNames(args[2].equals("null") ? null : new ObjectName(args[2]), null)
+                            .stream().map(ObjectName::getCanonicalName).sorted().toList()) System.out.println(name);
+                    return;
+                }
+                if (args[0].equals("query-batch")) {
+                    var attributes = connection.getAttributes(new ObjectName(args[2]), args[3].split(","));
+                    for (var attribute : attributes.asList()) System.out.println(attribute.getName() + "=" + attribute.getValue());
+                    return;
+                }
                 var object = new ObjectName("fixture:type=Sample");
                 System.out.println(connection.getAttribute(object, "Value"));
                 System.out.println(connection.getAttribute(object, "Name"));
@@ -59,6 +74,8 @@ public class NativeJmxFixture {
             : LocateRegistry.createRegistry(port);
         MBeanServer server = ManagementFactory.getPlatformMBeanServer();
         server.registerMBean(new Sample(), new ObjectName("fixture:type=Sample"));
+        server.registerMBean(new Sample(), new ObjectName("fixture:type=Sample,name=second"));
+        server.registerMBean(new Sample(-7), new ObjectName("fixture:type=Other"));
         var url = new JMXServiceURL("service:jmx:rmi:///jndi/rmi://127.0.0.1:" + port + "/jmxrmi");
         var environment = new HashMap<String, Object>();
         if (auth) {
@@ -88,6 +105,12 @@ public class NativeJmxFixture {
             for (String line; (line = input.readLine()) != null;) {
                 if (line.equals("count")) {
                     System.out.println("COUNT " + running.getConnectionIds().length);
+                    System.out.flush();
+                } else if (line.equals("ids")) {
+                    var ids = Arrays.stream(running.getConnectionIds()).sorted()
+                        .map(id -> java.util.Base64.getEncoder().encodeToString(id.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                        .toList();
+                    System.out.println("IDS " + String.join(" ", ids));
                     System.out.flush();
                 }
             }

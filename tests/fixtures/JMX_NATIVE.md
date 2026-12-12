@@ -116,3 +116,57 @@ These are RSA baseline routing checks, not completion of N15 algorithm-policy
 regression. Server-only Ed448 and DSA actual JMX query evidence remain a separate
 authorized follow-up after auth freezes N15. No rustls algorithm restriction is
 presented as physical impossibility.
+
+## Name discovery and batch omission
+
+e316702 adds standard queryNames/getAttributes, exact or wildcard selections,
+overlapping-pattern deduplication and absent-object-name discovery. Server-side
+ObjectName matching remains authoritative; quoted wildcard escape detection is
+used only for the original tool's empty-result behavior. Standard collection
+element counts are checked: a valid empty batch is distinct from malformed or
+truncated list/set data. Long strings and String[] use standard serialization.
+
+The initial core's per-field getAttribute error behavior is superseded by the
+official batch contract: failed or missing getters are omitted from the actual
+returned AttributeList, without per-field retries or invented null successes.
+Exact missing-only selections consequently return exit zero and empty data;
+no matching objects and actual RPC/auth/TLS errors remain nonzero. Existing
+core fixture assertions were updated only after the same owned endpoint's
+official Kafka 4.4 JmxTool and standard Java batch oracle confirmed this behavior.
+
+The real fixture `verify_native_jmx_discovery.py` compares native values to the
+official tool and independent queryNames for wildcard, ?, overlapping inputs,
+discovery, failed getter/missing getter and mixed subset. It also runs the old
+frozen binary on the same server to record its missing discovery and old
+getAttribute behavior. Session cleanup is checked before/after EVERY native
+invocation by connection ID sets; no new native session may survive. Older
+official CLI sessions may expire without masking a native leak.
+
+One genuine original renderer quirk is recorded: no object-name means a null
+query that the original does not classify as a pattern. When unrelated beans
+lack the requested attribute, its expected-column gate suppresses stdout while
+exit remains zero. Native JSON returns the actual retrieved subset. The fixture
+records original no-filter suppression, and compares values with original
+explicit `*:*` (the same backend selection) and Java queryNames(null). This is
+not claimed as byte-equivalent legacy rendering or as backend API failure.
+
+All four live groups plus plain/auth core regression passed in
+`/tmp/controller-jmx-discovery-live.log` and
+`/tmp/controller-jmx-discovery-core.log`; dedicated directories
+`/tmp/kafka-native-jmx-discovery-82yklhuk` and
+`/tmp/kafka-native-jmx-xqa3vp4m` record successful unforced server exits.
+Eight actual exported unit tests and Rust1.88 library check passed in
+`/tmp/controller-jmx-discovery-unit.log` and
+`/tmp/controller-jmx-discovery-check188.log`. Strict lib/wrapper Clippy passed
+after the mechanical selection-borrow correction. Whole-tree Clippy initially
+reported separately owned old-snapshot java_pattern tests; parent has since
+fixed those. No other agent's source was edited to resolve them.
+
+The final debug/bundled artifact `/tmp/kafka-native-jmx-discovery-bin` binds to
+e316702 (including the mechanical borrow correction), SHA256
+`ed6814d6319e95c7b6b37a4daaf6f89ccdfdae412de8051d62c52183d3cd1127`.
+Its final same-endpoint replay is `/tmp/controller-jmx-discovery-final-live.log`.
+All four groups passed there; directory
+`/tmp/kafka-native-jmx-discovery-sjzb1lzv` records exit zero without forced cleanup.
+Allattrs and continuous/DGC remain the next implementation steps; discovery
+does not constitute completion of the full JMX queue.

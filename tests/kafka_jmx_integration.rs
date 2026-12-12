@@ -32,3 +32,22 @@ fn standard_ssl_rmi_factory_has_verified_identity_and_no_downgrade() {
         .expect("run standard TLS RMI fixture and identity oracle");
     assert!(status.success(), "native TLS JMX fixture: {status}");
 }
+
+#[test]
+#[ignore = "requires JDK and Kafka 4.4; set KAFKA_OPERATIONS_TEST_HOME"]
+fn real_name_discovery_and_batch_omission_match_official_tool() {
+    let home = std::env::var_os("KAFKA_OPERATIONS_TEST_HOME").expect("Kafka 4.4 distribution");
+    let status = Command::new("python3")
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/verify_native_jmx_discovery.py"
+        ))
+        .arg("--binary")
+        .arg(env!("CARGO_BIN_EXE_kafka"))
+        .arg("--kafka-home")
+        .arg(home)
+        .status()
+        .expect("run real JMX discovery with official batch oracle");
+    assert!(status.success(), "JMX discovery fixture: {status}");
+}

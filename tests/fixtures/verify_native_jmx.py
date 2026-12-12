@@ -75,20 +75,24 @@ def main():
             assert {row["attribute"]: row["value"] for row in document["data"]} == {
                 "Value": 42, "Name": "native-jmx-fixture", "Values": [1, 2, 3], "Enabled": True}, document
             oracle(label + "-oracle", url, auth)
-            for suffix, name, attribute, expected in [
-                ("missing-attribute", "fixture:type=Sample", "Missing", "AttributeNotFoundException"),
-                ("missing-object", "fixture:type=Missing", "Value", "InstanceNotFoundException")]:
+            for suffix, name, attribute in [
+                ("missing-attribute", "fixture:type=Sample", "Missing"),
+                ("missing-object", "fixture:type=Missing", "Value")]:
                 result = native(label + "-" + suffix, url, attribute, credentials, name, success=False)
                 document = json.loads(result.stdout)
-                assert result.returncode != 0 and document["errors"] and expected in document["data"][0]["error"], document
+                if suffix == "missing-attribute":
+                    # Standard getAttributes omits failed/absent attributes.
+                    assert result.returncode == 0 and not document["errors"] and document["data"] == [], document
+                else:
+                    assert result.returncode != 0 and document["errors"] and "No matched objects" in document["errors"][0], document
                 # Only the oracle's own connection may remain active. Native
-                # query errors must still close the newly-created JMX session.
+                # empty/error results must still close the newly-created JMX session.
                 oracle(label + "-" + suffix + "-closed", url, auth)
             if auth:
                 result = native("bad-credentials", url, "Value", "fixture=wrong", success=False)
                 assert result.returncode != 0 and "authentication or authorization failed" in result.stderr, result.stderr
                 oracle("bad-credentials-no-session", url, auth)
-            print("PASS", label, "native long/string/int-array/boolean, Java oracle, real remote errors and closed sessions", flush=True)
+            print("PASS", label, "native long/string/int-array/boolean, batch omission/missing object and closed sessions", flush=True)
         passed = True
     finally:
         cleanup = []
