@@ -1,0 +1,20 @@
+# v0.2.0
+
+Native Rust Kafka CLI with 33 compatible tool entry points. This release adds
+controller-only administration and broker-input isolation, native TLS/mTLS,
+SCRAM/delegation-token login and bounded JKS support; genuine offline storage
+checkpoints and log decoders; asynchronous Share acknowledgements and partial
+results; topic pagination, group/Streams/transaction recovery coverage, and
+native performance dates/statistics.
+
+Runtime requires no Java or Python. Java/Python and broker plugins are used only
+by development fixtures. Arbitrary JVM plugins/sensors and version/endpoint
+limitations remain documented in `KAFKA_COMPATIBILITY_REPORT.zh-CN.md`.
+
+Distribution targets: x86_64 GNU/Linux, static x86_64 musl and aarch64 musl,
+plus complete source with patched dependencies, licenses and SHA256 sidecars.
+Use x86_64 musl for CentOS 7; GNU binaries are not an old-glibc compatibility
+claim. ARM emulator smoke checks are not full ARM hardware acceptance.
+
+Publication is gated on CI quality, all platform archives, extracted aliases,
+license/hash checks and a Rust1.88 build of the extracted source archive.

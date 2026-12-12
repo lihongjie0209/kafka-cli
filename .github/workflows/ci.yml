@@ -14,10 +14,10 @@ env:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.96
         with:
           components: clippy,rustfmt
       - uses: Swatinem/rust-cache@v2.9.1
@@ -27,7 +27,7 @@ jobs:
       - run: cargo test --locked
 
   bundled-release:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.88
@@ -36,7 +36,7 @@ jobs:
       - run: cargo build --release --locked --features bundled
 
   musl-release:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -103,10 +103,10 @@ jobs:
           if-no-files-found: error
 
   kafka-4-integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.96
       - uses: Swatinem/rust-cache@v2.9.1
       - run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev pkg-config
       - run: cargo test --locked --features bundled --test kafka_4_integration -- --ignored --nocapture
@@ -120,7 +120,7 @@ jobs:
         run: cargo test --locked --features bundled --test kafka_share_partial_integration -- --ignored --nocapture
 
   kafka-auth-integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -128,7 +128,7 @@ jobs:
         features: [native, bundled]
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.96
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -193,11 +193,11 @@ jobs:
           cargo test --locked "${features[@]}" --test kafka_jks_integration -- --ignored --nocapture
 
   kafka-offline-official:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.96
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -278,13 +278,13 @@ jobs:
         run: cargo test --locked --features bundled --test kafka_features_integration -- --ignored --nocapture
 
   kafka-44-native-integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       KAFKA_OPERATIONS_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.4.0
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.96
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -313,13 +313,13 @@ jobs:
         run: cargo test --locked --features bundled --test kafka_share_extended_integration -- --ignored --nocapture
 
   kafka-controller-integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.96
       - uses: Swatinem/rust-cache@v2.9.1
-      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev pkg-config jq openssl
+      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev pkg-config jq openssl ripgrep
       - run: cargo build --locked --features bundled
       - run: bash scripts/test-controller.sh target/debug/kafka
       - name: Verify controller TLS and SASL security matrix
@@ -328,23 +328,23 @@ jobs:
         run: bash scripts/test-acl.sh target/debug/kafka
 
   kafka-multi-integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.96
       - uses: Swatinem/rust-cache@v2.9.1
       - run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev pkg-config jq
       - run: cargo build --locked --features bundled
       - run: bash scripts/test-multi-broker.sh target/debug/kafka
 
   kafka-3-integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       KAFKA_36_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-3.6.2
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.96
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
