@@ -45,8 +45,8 @@ OpenSSL3 legacy ciphers are fetched in a **private** LibCtx. No process/global
 provider or environment setting is changed, and no TLS cipher/security policy is
 relaxed. Default/native uses the installed OpenSSL backend. The bundled feature
 unifies `openssl-src/legacy` into the existing vendored `no-module` build, so the
-legacy store provider must be linked statically. That bundled runtime property
-still requires actual acceptance, recorded separately below.
+legacy store provider is linked statically. The isolated-filesystem acceptance
+below verifies this without a shared libcrypto or provider module.
 
 ## Oracle boundaries
 
@@ -65,7 +65,7 @@ file and records its actual limitation for the native Unicode file.
 | Build | Real TLS/mTLS four-path matrix | Offline corpus smoke | Status |
 | --- | --- | --- | --- |
 | Default/native | 6 positive combinations / 80 negative checks | 14 initialization cases / 11 strict refusals | Passed |
-| Bundled with static legacy | Pending | Pending | Build/acceptance in progress; not claimed complete |
+| Bundled with static legacy | 6 positive combinations / 80 negative checks | 14 initialization cases / 11 strict refusals | Passed |
 
 Each real positive checks admin create/describe, acknowledged produce, exact
 consume and Rust protocol logger configs. Negative cases include wrong store/key
@@ -76,8 +76,30 @@ it does not re-count earlier frozen JKS matrices as newly executed.
 Default proof logs: `/tmp/kafka-native-store-native-build.log`,
 `/tmp/kafka-native-store-native-matrix.log`,
 `/tmp/kafka-native-store-native-unit.log` (11 focused checks), and
-`/tmp/kafka-native-store-offline-native.log`. Final all-targets/full-tree and
-bundled evidence will be appended after actual verification. No local musl
+`/tmp/kafka-native-store-offline-native.log`. Bundled evidence:
+`/tmp/kafka-native-store-bundled-matrix.log`,
+`/tmp/kafka-native-store-offline-bundled.log`,
+`/tmp/kafka-native-store-hermetic.log`, and
+`/tmp/kafka-native-store-static-provider.log`. The last two prove offline
+conversion in a chroot without libcrypto.so, libssl.so, legacy.so, Java or the
+OpenSSL executable, and defined static default/legacy provider symbols.
+
+Both frozen binaries contain product commit
+`c93a1871daf89f49fb40937b23663652a719ab69`. Their SHA256 values are:
+
+* Native: `5c0257735935408f1f991617287af71721accd7768c18e2af9fbeb603af87c63`.
+* Bundled: `9aaa47e738089969b74b400a3a41a0ef0de0a8d09d6b7823dc26948a9e9587a5`.
+
+Latest-tree checks use merged revision `d79d9fc1deeff8521b77a1791e1506d487105f42`
+plus the mechanical PKCS12 test lint fix in this evidence commit. The bundled
+all-targets Clippy log is `/tmp/kafka-native-store-bundled-clippy-final.log`;
+it is blocked by two independently owned `java_pattern` oracle test lints
+(`too_many_lines`, `option_if_let_else`), not reported as passing. The earlier
+metadata-shell lint was resolved by merging master. These checks are distinct
+from the frozen-binary TLS matrices. Further key algorithms and PEM conversion
+remain the next implementation queue, rather than permanent exclusions.
+
+No local musl
 build, release publication, global CI or overall compatibility report was changed.
 
 ## No-tool offline smoke for CI
@@ -85,6 +107,7 @@ build, release publication, global CI or overall compatibility report was change
 ```sh
 bash scripts/test-keystore-offline.sh /path/to/kafka
 bash scripts/test-keystore-offline.sh /path/to/arm-kafka qemu-aarch64 -L /sysroot
+bash scripts/test-keystore-hermetic.sh /path/to/bundled-kafka
 bash scripts/test-jks.sh /path/to/kafka --formats-only
 ```
 

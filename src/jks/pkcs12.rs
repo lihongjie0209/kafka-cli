@@ -479,9 +479,8 @@ mod tests {
         // excessive costs before attempting native password derivation.
         let expensive = sealed(&der(0x30, &[]), &[0x0f, 0x42, 0x41]);
         let started = std::time::Instant::now();
-        let error = match parse(&expensive, "password") {
-            Ok(_) => panic!("excessive KDF cost accepted"),
-            Err(error) => error,
+        let Err(error) = parse(&expensive, "password") else {
+            panic!("excessive KDF cost accepted");
         };
         assert!(error.to_string().contains("limit"));
         assert!(started.elapsed() < std::time::Duration::from_secs(1));
