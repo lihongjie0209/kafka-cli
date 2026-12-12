@@ -305,7 +305,19 @@ fn load_private_key(path: &str) -> Result<PrivateKeyDer<'static>> {
 fn load_root_store(config: &TlsConfig) -> Result<RootCertStore> {
     let mut root_store = RootCertStore::empty();
 
-    if let Some(ca_path) = &config.ca_cert_path {
+    if let Some(certs) = config.memory.as_ref().and_then(|m| m.ca.as_ref()) {
+        if certs.is_empty() {
+            return Err(KrafkaError::config("Empty in-memory CA store"));
+        }
+        if config.use_native_roots {
+            load_default_roots(&mut root_store, config)?;
+        }
+        for cert in certs {
+            root_store
+                .add(CertificateDer::from(cert.clone()))
+                .map_err(|_| KrafkaError::config("Invalid in-memory CA certificate"))?;
+        }
+    } else if let Some(ca_path) = &config.ca_cert_path {
         // When native roots are also requested, load them first so the
         // explicit CA certs are added on top (additive mode).
         if config.use_native_roots {
@@ -367,6 +379,15 @@ fn load_default_roots(root_store: &mut RootCertStore, config: &TlsConfig) -> Res
 fn load_client_auth(
     config: &TlsConfig,
 ) -> Result<Option<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)>> {
+    if let Some((chain, key)) = config.memory.as_ref().and_then(|m| m.identity.as_ref()) {
+        if chain.is_empty() || key.is_empty() {
+            return Err(KrafkaError::config("Empty in-memory TLS identity"));
+        }
+        return Ok(Some((
+            chain.iter().cloned().map(CertificateDer::from).collect(),
+            PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(key.to_vec())),
+        )));
+    }
     if let (Some(cert_path), Some(key_path)) = (&config.client_cert_path, &config.client_key_path) {
         let certs = load_certs(cert_path)?;
         let key = load_private_key(key_path)?;

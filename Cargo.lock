@@ -1259,8 +1259,6 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 [[package]]
 name = "java-properties"
 version = "2.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "37bf6f484471c451f2b51eabd9e66b3fa7274550c5ec4b6c3d6070840945117f"
 dependencies = [
  "encoding_rs",
  "lazy_static",
@@ -1318,6 +1316,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "snap",
+ "subtle",
  "tempfile",
  "testcontainers",
  "testcontainers-modules",
@@ -1325,6 +1324,7 @@ dependencies = [
  "tokio",
  "twox-hash",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -1881,8 +1881,6 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 [[package]]
 name = "rdkafka"
 version = "0.39.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d7956f9ac12b5712e50372d9749a3102f4810a8d42481c5eae3748d36d585bcf"
 dependencies = [
  "futures-channel",
  "futures-util",
@@ -1894,6 +1892,7 @@ dependencies = [
  "serde_json",
  "slab",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]

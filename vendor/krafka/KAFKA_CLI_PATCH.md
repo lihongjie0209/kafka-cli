@@ -14,6 +14,18 @@ The CLI uses it for SCRAM-SHA-256/512 over TLS rather than process environment
 mutation. Kafka lacks SCRAM-PLUS, so the CLI explicitly disables the upstream
 SCRAM channel-binding extension while retaining TLS certificate verification.
 
+JKS TLS material delta: additive TlsConfig::with_ca_cert_der and
+with_client_cert_der accept owned in-memory certificate DER and PKCS#8 key DER.
+Existing file builders keep their signatures and clear the corresponding memory
+override; the last setter wins. An Arc stores optional memory material without
+inflating authentication futures. Private-key buffers use upstream zeroize and
+are excluded from TlsConfig Debug. TLS root/client loaders consume memory without
+opening files; certificate verification and client key matching remain rustls.
+An explicit memory CA uses pinning unless native roots were explicitly selected.
+Upgrade by comparing these two auth source files with the baseline; drop this
+delta if upstream gains an equivalent memory API, retaining PEM/JKS TLS/mTLS
+tests and Debug redaction checks.
+
 Delegation-token delta: AuthConfig::with_scram_token_auth and
 ScramClient::with_token_auth append tokenauth=true to client-first-message-bare.
 The existing SCRAM proof calculation signs the full message including this

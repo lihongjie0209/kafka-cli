@@ -49,11 +49,13 @@ ring = "0.17"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.10"
+subtle = "2.6"
 snap = "1.1"
 twox-hash = { version = "2.1", default-features = false, features = ["xxhash32"] }
 thiserror = "2.0"
 tokio = { version = "1.47", features = ["macros", "rt-multi-thread", "signal", "time"] }
 uuid = { version = "1.18", features = ["v4"] }
+zeroize = "1.8"
 
 [dev-dependencies]
 assert_cmd = "2.0"
@@ -80,3 +82,5 @@ missing_panics_doc = { level = "allow", priority = 20 }
 [patch.crates-io]
 krafka = { path = "vendor/krafka" }
 rdkafka-sys = { path = "vendor/rdkafka-sys" }
+rdkafka = { path = "vendor/rdkafka" }
+java-properties = { path = "vendor/java-properties" }

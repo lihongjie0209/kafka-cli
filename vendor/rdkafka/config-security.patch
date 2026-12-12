@@ -1,0 +1,125 @@
+--- a/src/config.rs
++++ b/src/config.rs
+@@ -34,7 +34,7 @@
+ 
+ use crate::client::ClientContext;
+ use crate::error::{IsError, KafkaError, KafkaResult};
+-use crate::log::{log_enabled, DEBUG, INFO, WARN};
++use crate::log::{DEBUG, INFO, WARN, log_enabled};
+ use crate::util::{ErrBuf, KafkaDrop, NativePtr};
+ 
+ const SENSITIVE_CONFIG_KEYS: &[&str] = &[
+@@ -46,6 +46,52 @@
+ ];
+ 
+ const SANITIZED_VALUE_PLACEHOLDER: &str = "[sanitized for safety]";
++
++// config_map's public value semantics stay upstream-compatible. Explicit
++// accessors can return raw PEM; implicit Debug and errors must never do so.
++fn private_config(key: &str) -> bool {
++    key == "ssl.key.pem" || SENSITIVE_CONFIG_KEYS.contains(&key)
++}
++
++#[cfg(test)]
++mod sensitive_config_drop_tests {
++    use super::ClientConfig;
++
++    #[test]
++    fn drop_cleanup_zeroizes_sensitive_strings_and_preserves_public_certificate() {
++        let mut config = ClientConfig::new();
++        for key in [
++            "ssl.key.pem",
++            "sasl.password",
++            "ssl.keystore.password",
++            "ssl.truststore.password",
++            "ssl.key.password",
++        ] {
++            config.set(key, "synthetic-private-value");
++        }
++        config.set("ssl.certificate.pem", "public-certificate");
++        let copy = config.clone();
++        // Exercise exactly the safe cleanup routine used by Drop while this
++        // object is still alive. Never read freed memory to test a destructor.
++        config.zeroize_sensitive();
++        for key in [
++            "ssl.key.pem",
++            "sasl.password",
++            "ssl.keystore.password",
++            "ssl.truststore.password",
++            "ssl.key.password",
++        ] {
++            assert_eq!(config.get(key), Some(""));
++            assert_eq!(copy.get(key), Some("synthetic-private-value"));
++        }
++        assert_eq!(
++            config.get("ssl.certificate.pem"),
++            Some("public-certificate")
++        );
++        drop(config);
++        drop(copy);
++    }
++}
+ 
+ /// The log levels supported by librdkafka.
+ #[derive(Copy, Clone, Debug)]
+@@ -169,6 +215,7 @@
+     pub(crate) fn set(&self, key: &str, value: &str) -> KafkaResult<()> {
+         let mut err_buf = ErrBuf::new();
+         let key_c = CString::new(key)?;
++        let sensitive = private_config(key);
+         let value_c = CString::new(value)?;
+         let ret = unsafe {
+             rdsys::rd_kafka_conf_set(
+@@ -182,9 +229,17 @@
+         if ret.is_error() {
+             return Err(KafkaError::ClientConfig(
+                 ret,
+-                err_buf.to_string(),
++                if sensitive {
++                    "Invalid sensitive configuration value".into()
++                } else {
++                    err_buf.to_string()
++                },
+                 key.to_string(),
+-                value.to_string(),
++                if sensitive {
++                    SANITIZED_VALUE_PLACEHOLDER.into()
++                } else {
++                    value.to_string()
++                },
+             ));
+         }
+         Ok(())
+@@ -206,7 +261,7 @@
+             .conf_map
+             .iter()
+             .filter_map(|(key, value)| {
+-                if SENSITIVE_CONFIG_KEYS.contains(&key.as_str()) {
++                if private_config(key) {
+                     None
+                 } else {
+                     Some((key.as_str(), value.as_str()))
+@@ -218,6 +273,23 @@
+         debug_struct.field("log_level", &self.log_level);
+         debug_struct.field("conf_map", &sanitized);
+         debug_struct.finish()
++    }
++}
++
++impl Drop for ClientConfig {
++    fn drop(&mut self) {
++        self.zeroize_sensitive();
++    }
++}
++
++impl ClientConfig {
++    fn zeroize_sensitive(&mut self) {
++        use zeroize::Zeroize;
++        for (key, value) in &mut self.conf_map {
++            if private_config(key) {
++                value.zeroize();
++            }
++        }
+     }
+ }
+ 

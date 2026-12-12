@@ -24,10 +24,29 @@ pub fn client_config(bootstrap: &str, path: Option<&Path>) -> Result<ClientConfi
     };
     values.insert("bootstrap.servers".into(), bootstrap.into());
     token_auth(&values)?;
+    let material = jks_material(&values)?;
 
     let mut config = ClientConfig::new();
     for (key, value) in values {
+        if is_jks_property(&key, &material) {
+            continue;
+        }
         config.set(normalize_key(&key), value);
+    }
+    if let Some(certs) = material.ca {
+        let mut pem = String::new();
+        for cert in certs {
+            pem.push_str(&crate::jks::pem("CERTIFICATE", &cert));
+        }
+        config.set("ssl.ca.pem", pem);
+    }
+    if let Some((chain, key)) = material.identity {
+        let mut pem = String::new();
+        for cert in chain {
+            pem.push_str(&crate::jks::pem("CERTIFICATE", &cert));
+        }
+        config.set("ssl.certificate.pem", pem);
+        config.set("ssl.key.pem", &*crate::jks::pem("PRIVATE KEY", &key));
     }
     Ok(config)
 }
@@ -57,29 +76,38 @@ pub async fn protocol_admin(
 
 pub(crate) fn protocol_auth(values: &HashMap<String, String>) -> Result<Option<AuthConfig>> {
     let token_auth = token_auth(values)?;
+    let material = jks_material(values)?;
     let security = values
         .get("security.protocol")
         .map_or("PLAINTEXT", String::as_str)
         .to_ascii_uppercase();
     let tls = || -> Result<TlsConfig> {
-        let mut tls = TlsConfig::new().with_native_roots();
-        if let Some(ca) = values
-            .get("ssl.ca.location")
-            .or_else(|| values.get("ssl.truststore.location"))
+        let mut tls = material.ca.as_ref().map_or_else(
+            || TlsConfig::new().with_native_roots(),
+            |certs| TlsConfig::new().with_ca_cert_der(certs.clone()),
+        );
+        if material.ca.is_none()
+            && let Some(ca) = values
+                .get("ssl.ca.location")
+                .or_else(|| values.get("ssl.truststore.location"))
         {
             tls = tls.with_ca_cert(ca);
         }
-        match (
-            values.get("ssl.certificate.location"),
-            values.get("ssl.key.location"),
-        ) {
-            (Some(cert), Some(key)) => tls = tls.with_client_cert(cert, key),
-            (None, None) => {}
-            _ => {
-                return Err(Error::Config(
-                    "ssl.certificate.location and ssl.key.location must be configured together"
-                        .into(),
-                ));
+        if let Some((chain, key)) = &material.identity {
+            tls = tls.with_client_cert_der(chain.clone(), key.to_vec());
+        } else {
+            match (
+                values.get("ssl.certificate.location"),
+                values.get("ssl.key.location"),
+            ) {
+                (Some(cert), Some(key)) => tls = tls.with_client_cert(cert, key),
+                (None, None) => {}
+                _ => {
+                    return Err(Error::Config(
+                        "ssl.certificate.location and ssl.key.location must be configured together"
+                            .into(),
+                    ));
+                }
             }
         }
         Ok(tls)
@@ -145,6 +173,85 @@ pub(crate) fn protocol_auth(values: &HashMap<String, String>) -> Result<Option<A
     Ok(auth.map(|auth| auth.with_scram_token_auth(token_auth)))
 }
 
+#[derive(Default)]
+struct JksMaterial {
+    ca: Option<Vec<Vec<u8>>>,
+    identity: Option<crate::jks::Identity>,
+}
+
+fn is_jks_property(key: &str, material: &JksMaterial) -> bool {
+    (material.ca.is_some()
+        && matches!(
+            key,
+            "ssl.truststore.type" | "ssl.truststore.location" | "ssl.truststore.password"
+        ))
+        || (material.identity.is_some()
+            && matches!(
+                key,
+                "ssl.keystore.type"
+                    | "ssl.keystore.location"
+                    | "ssl.keystore.password"
+                    | "ssl.key.password"
+            ))
+}
+
+fn jks_material(values: &HashMap<String, String>) -> Result<JksMaterial> {
+    let mut material = JksMaterial::default();
+    for (prefix, identity) in [("ssl.truststore", false), ("ssl.keystore", true)] {
+        let Some(kind) = values.get(&format!("{prefix}.type")) else {
+            continue;
+        };
+        if kind.eq_ignore_ascii_case("PEM") {
+            continue;
+        }
+        if !kind.eq_ignore_ascii_case("JKS") {
+            return Err(Error::Config(
+                "unsupported TLS store type; supported types are JKS and PEM, not JCEKS or PKCS12"
+                    .into(),
+            ));
+        }
+        let path = values
+            .get(&format!("{prefix}.location"))
+            .ok_or_else(|| Error::Config(format!("{prefix}.location is required for JKS")))?;
+        let password = values.get(&format!("{prefix}.password")).ok_or_else(|| {
+            Error::Config(format!(
+                "{prefix}.password is required for JKS integrity validation"
+            ))
+        })?;
+        let store = crate::jks::Store::load(Path::new(path), password)?;
+        if identity {
+            if [
+                "ssl.certificate.location",
+                "ssl.key.location",
+                "ssl.certificate.pem",
+                "ssl.key.pem",
+            ]
+            .iter()
+            .any(|key| values.contains_key(*key))
+            {
+                return Err(Error::Config(
+                    "JKS keystore conflicts with explicit PEM identity".into(),
+                ));
+            }
+            material.identity =
+                Some(store.identity(values.get("ssl.key.password").unwrap_or(password))?);
+        } else {
+            if values.contains_key("ssl.ca.location") || values.contains_key("ssl.ca.pem") {
+                return Err(Error::Config(
+                    "JKS truststore conflicts with explicit PEM CA".into(),
+                ));
+            }
+            if store.certs.is_empty() {
+                return Err(Error::Config(
+                    "JKS truststore contains no trusted certificate entries".into(),
+                ));
+            }
+            material.ca = Some(store.certs);
+        }
+    }
+    Ok(material)
+}
+
 fn token_auth(values: &HashMap<String, String>) -> Result<bool> {
     let enabled = match values
         .get("sasl.token.auth")
@@ -194,6 +301,27 @@ mod tests {
     use std::io::Write;
 
     use super::*;
+
+    #[test]
+    fn java_unicode_password_escapes_support_pairs_without_echoing_invalid_input() {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        file.write_all(br"password=\u5bc6\u78bc\ud83d\udd11")
+            .unwrap();
+        assert_eq!(load_properties(file.path()).unwrap()["password"], "密碼🔑");
+        for invalid in [
+            r"\ud83d",
+            r"\udd11",
+            r"\udd11\ud83d",
+            r"\ud83d\ud83d",
+            r"\ud83d\u0041",
+            r"\ud83d\uXYZ1",
+        ] {
+            let mut file = tempfile::NamedTempFile::new().unwrap();
+            write!(file, "password=SECRET-MARKER{invalid}").unwrap();
+            let error = load_properties(file.path()).unwrap_err();
+            assert!(!format!("{error:?} {error}").contains("SECRET-MARKER"));
+        }
+    }
 
     #[test]
     fn native_token_auth_defaults_to_false_and_reports_the_configured_value() {

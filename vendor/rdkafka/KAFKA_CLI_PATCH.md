@@ -1,0 +1,57 @@
+# Local rust-rdkafka configuration security patch
+
+Baseline: crates.io rdkafka 0.39.0, MIT. Archive SHA-256:
+`d7956f9ac12b5712e50372d9749a3102f4810a8d42481c5eae3748d36d585bcf`.
+Upstream LICENSE, README, original manifest and all library source are retained.
+External examples/tests/benches/tooling are omitted and their target declarations
+removed from the normalized manifest; upstream dev-dependencies remain for
+embedded library unit tests. No upstream source file other than src/config.rs
+has a functional change.
+The retained original manifest is excluded from packaging under its reserved
+Cargo.toml.orig name; Cargo generates the package's own original manifest.
+
+Functional delta (`config-security.patch`): include `ssl.key.pem` in private
+Debug/error/cleanup detection; redact both value and diagnostic text on sensitive native
+configuration-set errors; zeroize sensitive Rust configuration strings when
+ClientConfig drops. The manifest adds only zeroize 1.8 (already in the root
+dependency graph). The existing zeroize crate supplies memory erasure rather
+than a local unsafe wiping implementation.
+
+Public constructors, signatures, Clone, set/get/remove/extend/from-iterator and
+native creation behavior remain unchanged. Debug is sanitized. `get` returns
+the configured value. `config_map` preserves upstream's existing behavior:
+password fields are replaced by its existing placeholder, **ssl.key.pem remains
+raw**. Do not log that returned BTreeMap or the raw get result. The CLI never
+uses either accessor for logging. Public certificates remain visible in Debug,
+private-key PEM does not. The existing NUL
+error type and its already-masked Debug/Display are preserved. Native errors
+retain the ClientConfig variant and native result code; only sensitive textual
+payloads are redacted. ClientConfig does not implement Copy and retains Clone.
+
+Reproduce the baseline contrast with
+`bash scripts/audit-native-config-secrets.sh`. It builds unmodified crates.io
+0.39.0 and this patch against the same local native SDK in an isolated target.
+It reports disclosure booleans, never synthetic secret contents. Upstream leaks
+ssl.key.pem via Debug and a Java store-password value via the native setter
+error. Patched Debug/error output is false for each. Raw PEM in config_map is
+true in both, an intentional public accessor boundary rather than a claim of
+complete secrecy. NUL errors are safe in both.
+`tests/config_secret_redaction.rs` additionally covers store/key/SASL passwords,
+token-HMAC markers, native errors, private key vs public certificate distinction,
+and existing config construction/cloning APIs. The vendor unit test directly
+exercises the cleanup routine invoked by Drop on live strings, including keys,
+passwords and a separate clone, while preserving public certificate contents.
+Tests do not read freed allocations, which would be undefined
+behavior rather than valid erasure evidence.
+
+Upgrade: fetch and verify a new upstream archive; compare its config redaction,
+native error construction and Drop behavior first. Reapply only missing fixes
+and the zeroize dependency; regenerate this functional patch. Preserve all
+licenses and library source, remove only omitted target declarations. Run the
+comparison script, root redaction/unit/clippy checks, native/bundled JKS and
+ordinary PEM/token regressions. Check `cargo package --allow-dirty --no-verify`
+against this manifest so trimming does not leave missing targets/assets.
+Also run `cargo package --allow-dirty --features ssl` to build-verify the
+generated archive. The executed verification includes LICENSE and all 19 library
+source files; only config.rs differs from the pinned archive.
+Once upstream covers these fixes, remove this patch and the root Cargo override.

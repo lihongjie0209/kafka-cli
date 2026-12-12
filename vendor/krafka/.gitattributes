@@ -1,2 +1,3 @@
 # A blank unified-diff context line intentionally contains one space.
 delegation-token.patch -whitespace
+tls-memory.patch -whitespace

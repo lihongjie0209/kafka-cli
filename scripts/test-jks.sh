@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# Client certificates through librdkafka and the Rust protocol transport.
+set -euo pipefail
+binary=$(realpath "${1:?usage: test-jks.sh KAFKA_BINARY}")
+[[ -x $binary ]] || { echo 'Build the native kafka binary first' >&2; exit 1; }
+root=$(cd "$(dirname "$0")/.." && pwd)
+fixture=$(mktemp -d)
+container="kafka-cli-jks-$$"
+cleanup() {
+    result=$?
+    if ((result)); then
+        docker logs --tail 60 "$container" 2>&1 | sed 's/mtls-fixture-password/[REDACTED]/g' >&2 || true
+    fi
+    docker rm --force --volumes "$container" >/dev/null 2>&1 || true
+    python3 - "$fixture" <<'PY'
+import shutil, sys
+shutil.rmtree(sys.argv[1])
+PY
+    exit "$result"
+}
+trap cleanup EXIT
+ca() {
+    openssl req -x509 -newkey rsa:2048 -nodes -keyout "$fixture/$1.key" -out "$fixture/$1.pem" -days 1 -subj "/CN=$1" >/dev/null 2>&1
+}
+certificate() {
+    local name=$1 issuer=$2 usage=$3 subject=$4
+    openssl req -newkey rsa:2048 -nodes -keyout "$fixture/$name.key" -out "$fixture/$name.csr" -subj "/CN=$subject" >/dev/null 2>&1
+    printf 'extendedKeyUsage=%s\n' "$usage" > "$fixture/$name.ext"
+    if [[ $usage == serverAuth ]]; then printf 'subjectAltName=DNS:localhost\n' >> "$fixture/$name.ext"; fi
+    openssl x509 -req -in "$fixture/$name.csr" -CA "$fixture/$issuer.pem" -CAkey "$fixture/$issuer.key" -CAcreateserial -out "$fixture/$name.pem" -days 1 -extfile "$fixture/$name.ext" >/dev/null 2>&1
+}
+ca server-ca
+ca client-ca
+ca rogue-ca
+certificate server server-ca serverAuth localhost
+certificate client client-ca clientAuth alice
+certificate wrong-client rogue-ca clientAuth alice
+openssl ecparam -name prime256v1 -genkey -noout -out "$fixture/ec-client.key"
+openssl req -new -key "$fixture/ec-client.key" -out "$fixture/ec-client.csr" -subj /CN=alice >/dev/null 2>&1
+openssl x509 -req -in "$fixture/ec-client.csr" -CA "$fixture/client-ca.pem" -CAkey "$fixture/client-ca.key" -CAcreateserial -out "$fixture/ec-client.pem" -days 1 -extfile "$fixture/client.ext" >/dev/null 2>&1
+for identity in client wrong-client ec-client; do
+    openssl pkcs12 -export -in "$fixture/$identity.pem" -inkey "$fixture/$identity.key" -certfile "$fixture/client-ca.pem" -out "$fixture/$identity.p12" -passout pass:fixture-store >/dev/null 2>&1
+done
+java "$root/tests/fixtures/kafka-jks/StoreOracle.java" "$fixture"
+# Only encrypted, synthetic test oracle stores are exported for parser tests.
+if [[ -n ${JKS_ORACLE_EXPORT_DIR:-} ]]; then
+    mkdir -p "$JKS_ORACLE_EXPORT_DIR"
+    for store in server-ca client-unicode ec-client-unicode; do
+        base64 -w 76 "$fixture/$store.jks" > "$JKS_ORACLE_EXPORT_DIR/$store.b64"
+    done
+fi
+openssl pkcs12 -export -in "$fixture/server.pem" -inkey "$fixture/server.key" -certfile "$fixture/server-ca.pem" -out "$fixture/server.p12" -passout pass:fixture-store >/dev/null 2>&1
+chmod 755 "$fixture"
+chmod 644 "$fixture/server.p12" "$fixture/client-ca.pem"
+# Docker chooses host ports. The entrypoint waits until their advertisements are written.
+docker run --detach --name "$container" --user 0:0 --entrypoint /bin/bash \
+    -p 127.0.0.1::9094 -p 127.0.0.1::9095 -p 127.0.0.1::9096 -v "$fixture:/fixture:ro" apache/kafka:4.3.1 -ec '
+    until test -f /fixture/ready; do sleep .1; done
+    /opt/kafka/bin/kafka-storage.sh format --cluster-id MkU3OEVBNTcwNTJENDM2Qk --config /fixture/server.properties \
+      --add-scram "SCRAM-SHA-256=[name=alice,password=mtls-fixture-password]" \
+      --add-scram "SCRAM-SHA-512=[name=alice,password=mtls-fixture-password]" > /tmp/format.log
+    exec /opt/kafka/bin/kafka-server-start.sh /fixture/server.properties' >/dev/null
+plain_tls_port=$(docker port "$container" 9095/tcp | sed 's/.*://')
+tls_port=$(docker port "$container" 9094/tcp | sed 's/.*://')
+secure_port=$(docker port "$container" 9096/tcp | sed 's/.*://')
+sed -e "s/@TLS_PORT@/$tls_port/g" -e "s/@SECURE_PORT@/$secure_port/g" "$root/tests/fixtures/kafka-mtls/server.properties" > "$fixture/server.properties"
+sed -i -e 's/MTLS:\/\/:9094/MTLS:\/\/:9094,TLS:\/\/:9095/' \
+    -e "s/MTLS:\/\/localhost:$tls_port/MTLS:\/\/localhost:$tls_port,TLS:\/\/localhost:$plain_tls_port/" \
+    -e 's/MTLS:SSL/MTLS:SSL,TLS:SSL/' "$fixture/server.properties"
+printf 'listener.name.tls.ssl.client.auth=none\n' >> "$fixture/server.properties"
+touch "$fixture/ready"
+config="$fixture/client.properties"
+cli() {
+    timeout 30 "$binary" --bootstrap-server "$bootstrap" --command-config "$config" --timeout-ms 5000 --output json "$@"
+}
+properties() {
+    local identity=$1 ca=${2:-server-ca} storepass=${3:-jks-store-password} keypass=${4:-jks-key-password}
+    local keystorepass=jks-store-password
+    if [[ $identity == unicode-client ]]; then
+        identity=client-unicode
+        keystorepass='\u5bc6\u78bc\ud83d\udd11'
+        keypass=${4:-'\u9375\ud83d\udd10'}
+    fi
+    printf 'security.protocol=SSL\nssl.truststore.type=JKS\nssl.truststore.location=%s\nssl.truststore.password=%s\nsocket.timeout.ms=5000\nmessage.timeout.ms=5000\n' "$fixture/$ca.jks" "$storepass" > "$config"
+    if [[ $identity != missing ]]; then
+        printf 'ssl.keystore.type=JKS\nssl.keystore.location=%s\nssl.keystore.password=%s\nssl.key.password=%s\n' "$fixture/$identity.jks" "$keystorepass" "$keypass" >> "$config"
+    fi
+}
+negative() {
+    local label=$1
+    shift
+    local status=0
+    cli "$@" > "$fixture/negative.log" 2>&1 || status=$?
+    if ((status == 0 || status == 124)); then
+        echo "FAIL $label: expected prompt nonzero exit, got $status" >&2
+        return 1
+    fi
+    if rg -q 'mtls-fixture-password|jks-store-password|jks-key-password|wrong-jks-password|PRIVATE KEY|密碼|鍵' "$fixture/negative.log" \
+        || rg -Fq '\u5bc6' "$fixture/negative.log" || rg -Fq '\u9375' "$fixture/negative.log"; then
+        echo "FAIL $label: secret in output" >&2
+        return 1
+    fi
+    echo "PASS $label (exit $status)"
+}
+bootstrap="localhost:$tls_port"
+properties client
+ready=false
+for ((attempt=0; attempt<60; attempt++)); do
+    if cli topics list > /dev/null 2>&1; then ready=true; break; fi
+    sleep 1
+done
+[[ $ready == true ]] || { echo 'JKS broker readiness failed' >&2; exit 1; }
+paths() {
+    local label=$1
+    negative "$label/admin" topics list
+    negative "$label/produce" produce --topic "$topic" --sync <<< denied
+    negative "$label/consume" consume --topic "$topic" --partition 0 --offset earliest --max-messages 1 --timeout-ms 10000
+    negative "$label/protocol" configs describe --entity-type broker-loggers --entity-name 1
+}
+for identity in missing client ec-client unicode-client; do
+    if [[ $identity == missing ]]; then
+        bootstrap="localhost:$plain_tls_port"
+        label=TLS
+    else
+        bootstrap="localhost:$tls_port"
+        label="mTLS-$identity"
+    fi
+    topic="jks-${label,,}"
+    properties "$identity"
+    cli topics create --topic "$topic" --partitions 1 --replication-factor 1 > /dev/null
+    cli topics describe --topic "$topic" | jq -e '.errors == [] and (.data | length) == 1' > /dev/null
+    printf 'jks-in-memory-record\n' | cli produce --topic "$topic" --sync > /dev/null
+    cli consume --topic "$topic" --partition 0 --offset earliest --max-messages 1 --timeout-ms 10000 | rg -q 'jks-in-memory-record'
+    cli configs describe --entity-type broker-loggers --entity-name 1 | jq -e '.errors == [] and (.data | length) > 0' > /dev/null
+    echo "PASS JKS/$label admin produce consume protocol"
+    properties "$identity" server-ca wrong-jks-password
+    paths "$label/wrong-store-password"
+    properties "$identity" rogue-ca
+    paths "$label/untrusted-server"
+    if [[ $identity != missing ]]; then
+        properties "$identity" server-ca jks-store-password wrong-jks-password
+        paths "$label/wrong-key-password"
+        properties "$identity"
+        sed -i 's/^ssl.keystore.password=.*/ssl.keystore.password=wrong-jks-password/' "$config"
+        paths "$label/wrong-keystore-password"
+        properties wrong-client
+        paths "$label/untrusted-client"
+        properties missing
+        paths "$label/missing-client"
+    fi
+done
+echo 'PASS JKS in-memory TLS/mTLS: 4 positive combinations and 80 negative checks'

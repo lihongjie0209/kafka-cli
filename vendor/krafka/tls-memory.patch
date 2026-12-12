@@ -1,0 +1,132 @@
+--- a/src/auth/mod.rs
++++ b/src/auth/mod.rs
+@@ -462,8 +462,9 @@
+ /// Use [`TlsConfig::new()`] or [`Default::default()`] to construct.
+ /// For insecure mode (local development / self-signed certificates without a
+ /// CA bundle), use [`TlsConfig::insecure()`].
+-#[derive(Debug, Clone)]
++#[derive(Clone)]
+ pub struct TlsConfig {
++    pub(crate) memory: Option<Arc<TlsMaterial>>,
+     /// Path to CA certificate file.
+     pub(crate) ca_cert_path: Option<String>,
+     /// Path to client certificate file.
+@@ -483,10 +484,36 @@
+     pub(crate) alpn_protocols: Vec<Vec<u8>>,
+ }
+ 
++#[derive(Clone, Default)]
++pub(crate) struct TlsMaterial {
++    pub(crate) ca: Option<Vec<Vec<u8>>>,
++    pub(crate) identity: Option<(Vec<Vec<u8>>, Zeroizing<Vec<u8>>)>,
++}
++
++impl fmt::Debug for TlsConfig {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("TlsConfig")
++            .field("ca_cert_path", &self.ca_cert_path)
++            .field("client_cert_path", &self.client_cert_path)
++            .field("client_key_path", &self.client_key_path)
++            .field(
++                "memory_ca",
++                &self.memory.as_ref().is_some_and(|m| m.ca.is_some()),
++            )
++            .field(
++                "memory_identity",
++                &self.memory.as_ref().is_some_and(|m| m.identity.is_some()),
++            )
++            .field("verify_server_cert", &self.verify_server_cert)
++            .finish_non_exhaustive()
++    }
++}
++
+ impl Default for TlsConfig {
+     /// Returns a secure default: certificate verification enabled.
+     fn default() -> Self {
+         Self {
++            memory: None,
+             ca_cert_path: None,
+             client_cert_path: None,
+             client_key_path: None,
+@@ -499,6 +526,22 @@
+ }
+ 
+ impl TlsConfig {
++    /// Trust in-memory DER CA certificates. Existing file APIs remain available.
++    pub fn with_ca_cert_der(mut self, certs: Vec<Vec<u8>>) -> Self {
++        Arc::make_mut(self.memory.get_or_insert_with(Default::default)).ca = Some(certs);
++        self.ca_cert_path = None;
++        self
++    }
++
++    /// Use an in-memory DER certificate chain and unencrypted PKCS#8 key.
++    /// The retained key is zeroized on drop and omitted from Debug output.
++    pub fn with_client_cert_der(mut self, chain: Vec<Vec<u8>>, key: Vec<u8>) -> Self {
++        Arc::make_mut(self.memory.get_or_insert_with(Default::default)).identity =
++            Some((chain, Zeroizing::new(key)));
++        self.client_cert_path = None;
++        self.client_key_path = None;
++        self
++    }
+     /// Create a new TLS config that verifies server certificates.
+     pub fn new() -> Self {
+         Self::default()
+@@ -532,6 +575,9 @@
+     /// To trust both platform roots **and** the custom CA, combine with
+     /// `with_native_roots()`.
+     pub fn with_ca_cert(mut self, path: impl Into<String>) -> Self {
++        if let Some(memory) = &mut self.memory {
++            Arc::make_mut(memory).ca = None;
++        }
+         self.ca_cert_path = Some(path.into());
+         self
+     }
+@@ -556,6 +602,9 @@
+         key_path: impl Into<String>,
+     ) -> Self {
+         self.client_cert_path = Some(cert_path.into());
++        if let Some(memory) = &mut self.memory {
++            Arc::make_mut(memory).identity = None;
++        }
+         self.client_key_path = Some(key_path.into());
+         self
+     }
+--- a/src/auth/tls.rs
++++ b/src/auth/tls.rs
+@@ -305,7 +305,19 @@
+ fn load_root_store(config: &TlsConfig) -> Result<RootCertStore> {
+     let mut root_store = RootCertStore::empty();
+ 
+-    if let Some(ca_path) = &config.ca_cert_path {
++    if let Some(certs) = config.memory.as_ref().and_then(|m| m.ca.as_ref()) {
++        if certs.is_empty() {
++            return Err(KrafkaError::config("Empty in-memory CA store"));
++        }
++        if config.use_native_roots {
++            load_default_roots(&mut root_store, config)?;
++        }
++        for cert in certs {
++            root_store
++                .add(CertificateDer::from(cert.clone()))
++                .map_err(|_| KrafkaError::config("Invalid in-memory CA certificate"))?;
++        }
++    } else if let Some(ca_path) = &config.ca_cert_path {
+         // When native roots are also requested, load them first so the
+         // explicit CA certs are added on top (additive mode).
+         if config.use_native_roots {
+@@ -367,6 +379,15 @@
+ fn load_client_auth(
+     config: &TlsConfig,
+ ) -> Result<Option<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)>> {
++    if let Some((chain, key)) = config.memory.as_ref().and_then(|m| m.identity.as_ref()) {
++        if chain.is_empty() || key.is_empty() {
++            return Err(KrafkaError::config("Empty in-memory TLS identity"));
++        }
++        return Ok(Some((
++            chain.iter().cloned().map(CertificateDer::from).collect(),
++            PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(key.to_vec())),
++        )));
++    }
+     if let (Some(cert_path), Some(key_path)) = (&config.client_cert_path, &config.client_key_path) {
+         let certs = load_certs(cert_path)?;
+         let key = load_private_key(key_path)?;

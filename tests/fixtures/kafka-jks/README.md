@@ -1,0 +1,113 @@
+# Native JKS TLS and mutual TLS
+
+Runtime is the Rust `kafka` binary only. Java is used exclusively by
+`StoreOracle.java` to generate independent test stores; neither JDK, keytool nor
+a helper process is called by production code. Decrypted keys and converted PEM
+never become runtime files or log messages.
+
+```properties
+security.protocol=SSL
+ssl.truststore.type=JKS
+ssl.truststore.location=/private/truststore.jks
+ssl.truststore.password=<store-password>
+# Add these for mutual TLS:
+ssl.keystore.type=JKS
+ssl.keystore.location=/private/client.jks
+ssl.keystore.password=<keystore-password>
+ssl.key.password=<private-key-password>
+```
+
+The same properties work with SASL_SSL. The key password defaults to the
+keystore password when omitted. Store passwords are required, including explicit
+empty passwords, because integrity verification is never skipped. Select JKS
+explicitly; existing PEM location properties keep their behavior. An explicit
+JKS truststore pins its trusted entries rather than adding platform roots.
+
+## Read-only scope and bounds
+
+- Genuine Sun JKS magic `FEEDFEED`, versions 1 and 2. TrustedCertificateEntry
+  accepts X.509; keystores accept exactly one PrivateKeyEntry with a nonempty
+  chain. Multiple keys are rejected, not selected by incidental iteration order.
+- Sun KeyProtector OID `1.3.6.1.4.1.42.2.17.1.1`, legacy SHA-1 format compatibility
+  through existing ring. Common PKCS#8 v0 RSA and named-curve EC identities are
+  supported; other algorithms/attributes are explicitly rejected. TLS backends
+  still validate certificate DER, key internals, key/chain correspondence and
+  peer trust. This implements a published Java format, not a new password cipher.
+- Full store digest checked before entries are interpreted; constant-time digest
+  comparisons use subtle. Correct Java UTF-16BE passwords, including surrogate
+  pairs, and modified UTF-8 aliases are supported. Duplicate aliases are rejected
+  case-insensitively. SHA-1 here is required by the legacy file format.
+- Maximum 16 MiB store, 1024 entries, 1 MiB per certificate/protected-key blob,
+  64 certificates per chain. All lengths are checked against input before
+  allocating/copying; no recursion or attacker-directed unbounded allocation.
+  Exact protected-key DER framing/OID/parameters and trailing input are checked.
+- JCEKS magic `CECECECE`, PKCS12, other store versions/types, ambiguous stores,
+  malformed modified UTF/DER and oversized/truncated data return errors. A .jks
+  filename does not make PKCS12 into JKS. Secret-bearing errors contain only
+  fixed diagnostic reasons, never password or key contents.
+
+CA/chain/key material is passed in memory: librdkafka receives ssl.ca.pem,
+ssl.certificate.pem and ssl.key.pem; krafka receives additive DER builders. There
+are no plaintext temporary key files and no process-environment workaround.
+Password/key scratch buffers use zeroize. ClientConfig's retained sensitive
+strings are zeroized on Drop; krafka's shared identity is zeroized when its final
+owner drops. Native SDK/key-provider allocations remain under their own lifetime
+management; this does not claim erasure of every internal third-party copy.
+
+rust-rdkafka Debug and setter errors are protected by the small
+[local patch](../../../vendor/rdkafka/KAFKA_CLI_PATCH.md).
+Public API compatibility is deliberate: get returns original values; config_map
+keeps upstream's password placeholders and **raw ssl.key.pem value**. Explicit
+callers must not log these accessor results. The CLI does not log them. Public
+certificate data is not treated as a private key.
+
+## Independent oracle and real broker acceptance
+
+```sh
+CARGO_TARGET_DIR=/tmp/kafka-auth-target cargo build --locked --bin kafka
+bash scripts/test-jks.sh /tmp/kafka-auth-target/debug/kafka
+CARGO_TARGET_DIR=/tmp/kafka-auth-target cargo test --locked --features bundled --test kafka_jks_integration -- --ignored --nocapture
+CARGO_TARGET_DIR=/tmp/kafka-auth-target cargo test --locked --lib jks::tests
+CARGO_TARGET_DIR=/tmp/kafka-auth-target cargo test --locked --test config_secret_redaction
+NATIVE_SECRET_AUDIT_TARGET_DIR=/tmp/kafka-sdk-secret-audit-target bash scripts/audit-native-config-secrets.sh
+CARGO_TARGET_DIR=/tmp/kafka-sdk-secret-audit-target cargo test --manifest-path vendor/rdkafka/Cargo.toml --features ssl --lib drop_cleanup_zeroizes_sensitive_strings_and_preserves_public_certificate
+CARGO_TARGET_DIR=/tmp/kafka-jks-package-target cargo package --manifest-path vendor/rdkafka/Cargo.toml --allow-dirty --no-verify
+CARGO_TARGET_DIR=/tmp/kafka-sdk-secret-audit-target cargo package --manifest-path vendor/rdkafka/Cargo.toml --allow-dirty --features ssl
+```
+
+The Java oracle creates genuine trust/key JKS files from ephemeral test-only
+certificates. The broker consumes its separate PEM/PKCS12 identity, not the client
+reader's output, providing an independent verifier. Per build:
+
+| Client material | Admin | Produce | Consume | Rust protocol |
+| --- | --- | --- | --- | --- |
+| JKS trust-only, TLS | create/describe | exact record | exact record | logger configs |
+| JKS trust + RSA key/chain, mandatory mTLS | success | success | success | success |
+| JKS trust + EC key/chain, mandatory mTLS | success | success | success | success |
+| JKS trust + RSA, non-ASCII key/store passwords, mTLS | success | success | success | success |
+| Wrong truststore password, all four rows | reject | reject | reject | reject |
+| Untrusted server CA, all four rows | reject | reject | reject | reject |
+| Wrong keystore or key password, all three mTLS rows | reject | reject | reject | reject |
+| Missing/untrusted client certificate, all three mTLS rows | reject | reject | reject | reject |
+
+An additional RSA mTLS row supplies distinct non-ASCII key/store passwords,
+including surrogate pairs, through actual Java properties escapes. This checks
+the CLI entry point as well as the offline reader. The small
+[properties decoder patch](../../../vendor/java-properties/KAFKA_CLI_PATCH.md)
+preserves the public API and Java properties encoding; the baseline rejected
+otherwise valid paired escapes.
+
+Total: four successful combinations and 80 negative checks. Every timeout is a
+failure; negative output is scanned for fixture passwords and private-key PEM.
+Dynamic Docker mappings avoid controller ports; cleanup removes all fixture
+containers, volumes and temporary files. Java/OpenSSL/Python/jq/rg are fixture
+tools only. Optional JKS_ORACLE_EXPORT_DIR exports only base64 **encrypted
+synthetic test** stores for parser fixtures, never runtime key material.
+
+Checked-in base64 oracle files contain encrypted synthetic RSA/EC keys and public
+test certificates. They exercise non-ASCII store/key passwords and emoji aliases;
+the parser never uses their certificate validity dates for offline tests. Unit
+tests also cover wrong passwords, v1 trusted entries, integrity tampering,
+valid-integrity malformed key DER, truncation, oversized counts/blobs, duplicate
+aliases, unsupported formats, modified UTF and a randomized bounded-input corpus.
+This is a finite corpus, not a claim of exhaustive fuzzing.

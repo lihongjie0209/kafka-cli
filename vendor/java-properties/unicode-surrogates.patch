@@ -1,0 +1,76 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -472,7 +472,27 @@
+                                             ))
+                                         }
+                                     };
+-                                    match std::char::from_u32(val as u32) {
++                                    let scalar = if (0xd800..=0xdbff).contains(&val) {
++                                        if iter.next() != Some('\\') || iter.next() != Some('u') {
++                                            return Err(PropertiesError::new(
++                                                "Malformed Unicode escape: missing low surrogate.", None, Some(line_number),
++                                            ));
++                                        }
++                                        let mut low = 0_u16;
++                                        for _ in 0..4 {
++                                            let digit = iter.next().and_then(|c| c.to_digit(16)).ok_or_else(|| PropertiesError::new(
++                                                "Malformed Unicode escape: invalid low surrogate.", None, Some(line_number),
++                                            ))?;
++                                            low = (low << 4) | digit as u16;
++                                        }
++                                        if !(0xdc00..=0xdfff).contains(&low) {
++                                            return Err(PropertiesError::new(
++                                                "Malformed Unicode escape: invalid low surrogate.", None, Some(line_number),
++                                            ));
++                                        }
++                                        0x10000 + ((u32::from(val) - 0xd800) << 10) + (u32::from(low) - 0xdc00)
++                                    } else { u32::from(val) };
++                                    match std::char::from_u32(scalar) {
+                                         Some(c) => buf.push(c),
+                                         None => {
+                                             return Err(PropertiesError::new(
+@@ -1474,3 +1494,44 @@
+         );
+     }
+ }
++
++#[cfg(test)]
++mod surrogate_compatibility_tests {
++    use super::*;
++
++    #[test]
++    fn pairs_and_backslashes() {
++        for (encoded, expected) in [
++            (r"p=\uD83D\uDD11", "🔑"),
++            (r"p=\uD83D\uDD11\uD83D\uDD10", "🔑🔐"),
++            (r"p=\\uD83D\\uDD11", r"\uD83D\uDD11"),
++            (r"p=abc\\def", r"abc\def"),
++            (r"p=\\\uD83D\uDD11", "\\🔑"),
++            (r"p=\u0041\\x\u00e9", "A\\xé"),
++        ] {
++            assert_eq!(read(encoded.as_bytes()).unwrap()["p"], expected);
++        }
++    }
++
++    #[test]
++    fn unrepresentable_units_return_errors_not_replacement_characters() {
++        for encoded in [
++            r"p=\uD83D", r"p=\uDD11", r"p=\uDD11\uD83D",
++            r"p=\uD83D\uD83D", r"p=\uD83D\u0041", r"p=\uD83D\uXYZ1",
++            r"p=\uD83Dabc", r"p=\uD83D\\uDD11", r"p=\uD83D\uDD",
++        ] {
++            assert!(read(encoded.as_bytes()).is_err());
++        }
++    }
++
++    #[test]
++    fn existing_default_and_explicit_utf8_decoding_are_unchanged() {
++        assert_eq!(read(&b"p=\xe9"[..]).unwrap()["p"], "é");
++        // Default decoding has always been windows-1252, not UTF-8 sniffing.
++        assert_eq!(read("p=é".as_bytes()).unwrap()["p"], "Ã©");
++        let mut values = HashMap::new();
++        PropertiesIter::new_with_encoding("p=é🔑".as_bytes(), encoding_rs::UTF_8)
++            .read_into(|key, value| { values.insert(key, value); }).unwrap();
++        assert_eq!(values["p"], "é🔑");
++    }
++}

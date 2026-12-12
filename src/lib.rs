@@ -8,6 +8,7 @@ mod controller_retry;
 pub mod dump_log;
 pub mod error;
 mod ffi;
+mod jks;
 pub mod output;
 #[doc(hidden)]
 pub mod perf_date;

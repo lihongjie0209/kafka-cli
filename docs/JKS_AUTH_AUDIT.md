@@ -1,5 +1,9 @@
 # JKS native support audit
 
+This initial audit's findings are preserved below. The subsequent bounded native
+implementation and its executed scope are documented in
+[the JKS fixture guide](../tests/fixtures/kafka-jks/README.md).
+
 Scope: trust anchors and TLS client private keys in genuine JKS, keeping one
 Rust executable at runtime. This is a dependency/source audit and reproducible
 parser probe, not delivered JKS CLI support. Cargo.toml/Cargo.lock and production
