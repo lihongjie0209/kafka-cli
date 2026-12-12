@@ -3,6 +3,11 @@
 `kafka-cli` is a native Kafka command-line client written in Rust. It combines
 the common Apache Kafka client and administration scripts behind one binary.
 
+Current native implementation and acceptance status is tracked in
+[the development matrix](docs/NATIVE_COMPLETION_STATUS.zh-CN.md).
+Several native authentication, charset and fault-validation tasks are still in
+progress; the current development tree is not identical to the latest release.
+
 ## Build
 
 ```shell
