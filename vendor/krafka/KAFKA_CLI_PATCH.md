@@ -25,8 +25,18 @@ Share delta (all in src/share_consumer/mod.rs):
   PendingAckGuard, so aborting a task requeues its outstanding acknowledgements.
 - Return permanent topic/group/cluster authorization errors from poll instead
   of treating them as empty fetches and retrying forever.
+- Expose commit_sync_with_results / commit_async_with_results and a separate
+  ShareCommitResultsHandle. Preserve the original public ShareCommitHandle and
+  unit-result commit API. Preserve per-topic/partition/requested-range results
+  across brokers; classify each partition response before restoring only failed
+  ranges. Existing unit-result commit methods retain their aggregate error API.
+  Successful top-level responses consume the session epoch even when individual
+  partitions fail. Do not retry a confirmed partition after another one fails.
+  Broker responses contain partition status only; requested offset ranges are
+  mapped from the original request and are not per-offset wire results.
 
 Upgrade procedure: replace with a new upstream crate, reapply only missing
-fixes, run scripts/test-auth.sh and scripts/test-share-completion.py. Remove
+fixes, run scripts/test-auth.sh, scripts/test-share-completion.py and
+scripts/test-share-partial.py. Remove
 individual deltas when upstream supplies equivalent APIs or fixes. Do not edit
 the Cargo registry cache. No runtime environment mutation is used.

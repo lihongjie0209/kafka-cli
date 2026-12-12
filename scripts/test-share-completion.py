@@ -19,6 +19,7 @@ class Proxy:
         self.mode = "normal"
         self.first_ack = False
         self.on_ack = None
+        self.transform = None
         self.tasks = set()
 
     async def connection(self, reader, writer):
@@ -46,6 +47,8 @@ class Proxy:
                 if api == 79 and self.on_ack:
                     hook, self.on_ack = self.on_ack, None
                     await hook()
+                if self.transform:
+                    data = self.transform(data, api, version)
                 await write(backend, data)
 
         async def deliver(data, delay):

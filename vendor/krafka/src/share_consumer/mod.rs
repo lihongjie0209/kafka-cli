@@ -267,6 +267,7 @@ impl Drop for PendingAckGuard {
 /// which they reject with `INVALID_RECORD_STATE`.
 #[derive(Default)]
 struct ShareAcknowledgeOutcome {
+    results: Vec<ShareAcknowledgementResult>,
     /// Acknowledgements that were not accepted by their broker.
     failed: Vec<PendingAck>,
     /// First error observed, if any.
@@ -275,11 +276,59 @@ struct ShareAcknowledgeOutcome {
 
 impl ShareAcknowledgeOutcome {
     fn fail(&mut self, acks: impl IntoIterator<Item = PendingAck>, error: KrafkaError) {
-        self.failed.extend(acks);
+        for ack in acks {
+            self.results
+                .push(ShareAcknowledgementResult::new(&ack, Some(error.clone())));
+            self.failed.push(ack);
+        }
         if self.error.is_none() {
             self.error = Some(error);
         }
     }
+
+    fn merge(&mut self, other: Self) {
+        self.failed.extend(other.failed);
+        self.results.extend(other.results);
+        if self.error.is_none() {
+            self.error = other.error;
+        }
+    }
+}
+
+/// Broker outcome for one requested acknowledgement range.
+#[derive(Debug, Clone)]
+pub struct ShareAcknowledgementResult {
+    /// Topic name from the original request.
+    pub topic: String,
+    /// Partition from the original request.
+    pub partition: i32,
+    /// Inclusive first requested offset.
+    pub first_offset: i64,
+    /// Inclusive last requested offset.
+    pub last_offset: i64,
+    /// The partition or transport failure; absent only for confirmed ranges.
+    pub error: Option<KrafkaError>,
+}
+
+impl ShareAcknowledgementResult {
+    fn new(ack: &PendingAck, error: Option<KrafkaError>) -> Self {
+        Self {
+            topic: ack.topic.clone(),
+            partition: ack.partition,
+            first_offset: ack.first_offset,
+            last_offset: ack.last_offset,
+            error,
+        }
+    }
+}
+
+/// Individual outcomes across every broker in a commit. Only failed ranges are requeued.
+#[derive(Debug, Default)]
+pub struct ShareCommitOutcome {
+    /// Outcomes for all requested ranges, including successes before any failure.
+    pub acknowledgements: Vec<ShareAcknowledgementResult>,
+    /// First error for callers that need the aggregate status.
+    pub error: Option<KrafkaError>,
 }
 
 #[derive(Clone)]
@@ -491,6 +540,38 @@ impl Future for ShareCommitHandle {
                 )))),
                 Poll::Pending => Poll::Pending,
             },
+        }
+    }
+}
+
+/// Detailed result handle; the original unit-result ShareCommitHandle API is unchanged.
+#[must_use = "await this handle to observe each partition result"]
+pub struct ShareCommitResultsHandle {
+    commit: ShareCommitHandle,
+    results: tokio::sync::oneshot::Receiver<ShareCommitOutcome>,
+}
+
+impl ShareCommitResultsHandle {
+    /// Obtain a cancellation handle without detaching the background request.
+    pub fn abort_handle(&self) -> Option<tokio::task::AbortHandle> {
+        match &self.commit {
+            ShareCommitHandle::Task(task) => Some(task.abort_handle()),
+            ShareCommitHandle::Ready(_) => None,
+        }
+    }
+}
+
+impl Future for ShareCommitResultsHandle {
+    type Output = Result<ShareCommitOutcome>;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let this = self.get_mut();
+        match Pin::new(&mut this.commit).poll(cx) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
+            Poll::Ready(Ok(())) => Poll::Ready(this.results.try_recv().map_err(|_| {
+                KrafkaError::invalid_state("Share commit completed without partition results")
+            })),
         }
     }
 }
@@ -1545,6 +1626,7 @@ impl ShareConsumer {
         }
     }
 
+    #[cfg(test)]
     fn share_acknowledge_response_error(
         response: &crate::protocol::ShareAcknowledgeResponse,
     ) -> Option<KrafkaError> {
@@ -1590,6 +1672,21 @@ impl ShareConsumer {
     }
 
     async fn flush_pending_acks(&self) -> Result<()> {
+        let outcome = self.flush_pending_acks_with_results().await?;
+        outcome.error.map_or(Ok(()), Err)
+    }
+
+    /// Flush acknowledgements and retain successes even if another partition fails.
+    /// The wire response supplies partition status; offset ranges are mapped from
+    /// the original request, not returned individually by the broker.
+    pub async fn commit_sync_with_results(&self) -> Result<ShareCommitOutcome> {
+        if self.0.closed.load(Ordering::SeqCst) {
+            return Err(KrafkaError::invalid_state("share consumer is closed"));
+        }
+        self.flush_pending_acks_with_results().await
+    }
+
+    async fn flush_pending_acks_with_results(&self) -> Result<ShareCommitOutcome> {
         let ack_state_generation = self.0.ack_state_generation.load(Ordering::SeqCst);
 
         // If there are acks in the UNROUTED shard (no leader known at
@@ -1632,7 +1729,7 @@ impl ShareConsumer {
         };
 
         if acks.is_empty() {
-            return Ok(());
+            return Ok(ShareCommitOutcome::default());
         }
 
         // Arm a restore guard: if this future is dropped mid-flush (a `select!`
@@ -1650,19 +1747,22 @@ impl ShareConsumer {
         let outcome = self.send_share_acknowledge(guard.acks()).await;
         let _ = guard.disarm();
 
+        let details = ShareCommitOutcome {
+            acknowledgements: outcome.results,
+            error: outcome.error.clone(),
+        };
         match outcome.error {
             None => {
                 self.0
                     .explicit_flush_retry_required
                     .store(false, Ordering::SeqCst);
-                Ok(())
             }
-            Some(error) => {
+            Some(_) => {
                 self.restore_pending_acks(ack_state_generation, outcome.failed, true)
                     .await;
-                Err(error)
             }
         }
+        Ok(details)
     }
 
     /// Commit all pending acknowledgements asynchronously.
@@ -1671,6 +1771,24 @@ impl ShareConsumer {
     /// errors. If the handle is dropped, the task continues in the background
     /// and its result is discarded.
     pub fn commit_async(&self) -> ShareCommitHandle {
+        self.commit_async_mapped(|outcome| outcome.error.map_or(Ok(()), Err))
+    }
+
+    /// Commit in the background, preserving each partition outcome and mapping
+    /// it to original request ranges. The wire does not return per-offset results.
+    pub fn commit_async_with_results(&self) -> ShareCommitResultsHandle {
+        let (send, results) = tokio::sync::oneshot::channel();
+        let commit = self.commit_async_mapped(move |outcome| {
+            let _ = send.send(outcome);
+            Ok(())
+        });
+        ShareCommitResultsHandle { commit, results }
+    }
+
+    fn commit_async_mapped<Map: FnOnce(ShareCommitOutcome) -> Result<()> + Send + 'static>(
+        &self,
+        map: Map,
+    ) -> ShareCommitHandle {
         if self.0.closed.load(Ordering::SeqCst) {
             return ShareCommitHandle::ready(Err(KrafkaError::invalid_state(
                 "share consumer is closed",
@@ -1695,7 +1813,7 @@ impl ShareConsumer {
         drop(pending);
 
         if acks.is_empty() {
-            return ShareCommitHandle::ready(Ok(()));
+            return ShareCommitHandle::ready(map(ShareCommitOutcome::default()));
         }
 
         let metadata = self.0.metadata.clone();
@@ -1749,15 +1867,17 @@ impl ShareConsumer {
             .await;
             let _ = guard.disarm();
 
-            if let Some(error) = outcome.error {
+            let details = ShareCommitOutcome {
+                acknowledgements: outcome.results,
+                error: outcome.error.clone(),
+            };
+            if outcome.error.is_some() {
                 // Only the acks their broker did not accept are re-queued.
                 restore_acks(outcome.failed).await;
-                return Err(error);
+            } else {
+                explicit_flush_retry_required.store(false, Ordering::SeqCst);
             }
-
-            explicit_flush_retry_required.store(false, Ordering::SeqCst);
-
-            Ok(())
+            map(details)
         }))
     }
 
@@ -2237,10 +2357,8 @@ impl ShareConsumer {
 
             let response = FindCoordinatorResponse::decode_versioned(version, &mut buf.as_ref())?;
 
-            let error = KrafkaError::broker(
-                response.error_code,
-                "Share coordinator discovery failed",
-            );
+            let error =
+                KrafkaError::broker(response.error_code, "Share coordinator discovery failed");
             if is_share_authorization_error(&error) {
                 return Err(error);
             }
@@ -2539,8 +2657,9 @@ impl ShareConsumer {
             )
             .await;
 
-            if let Err(error) = result {
-                outcome.fail(broker_ack_list, error);
+            match result {
+                Ok(partitions) => outcome.merge(partitions),
+                Err(error) => outcome.fail(broker_ack_list, error),
             }
         }
 
@@ -2569,7 +2688,7 @@ impl ShareConsumer {
         member_id: &str,
         broker_id: BrokerId,
         acks: &[PendingAck],
-    ) -> Result<()> {
+    ) -> Result<ShareAcknowledgeOutcome> {
         let broker_addr = metadata
             .broker(broker_id)
             .map(|b| b.address().to_string())
@@ -2640,12 +2759,55 @@ impl ShareConsumer {
                 &mut buf.as_ref(),
             )?;
 
-            match Self::share_acknowledge_response_error(&response) {
+            match (!response.error_code.is_ok()).then(|| {
+                KrafkaError::broker(
+                    response.error_code,
+                    response
+                        .error_message
+                        .clone()
+                        .unwrap_or_else(|| "ShareAcknowledge failed".into()),
+                )
+            }) {
                 None => {
                     // Advance the share-session epoch: this request consumed it.
                     let mut sessions = share_sessions.lock().await;
                     sessions.get_or_create(broker_id).on_success();
-                    return Ok(());
+                    let mut outcome = ShareAcknowledgeOutcome::default();
+                    for ack in acks {
+                        let partition = response
+                            .responses
+                            .iter()
+                            .find(|topic| topic.topic_id == ack.topic_id)
+                            .and_then(|topic| {
+                                topic
+                                    .partitions
+                                    .iter()
+                                    .find(|part| part.partition_index == ack.partition)
+                            });
+                        match partition {
+                            Some(partition) if partition.error_code.is_ok() => {
+                                outcome
+                                    .results
+                                    .push(ShareAcknowledgementResult::new(ack, None));
+                            }
+                            Some(partition) => outcome.fail(
+                                std::iter::once(ack.clone()),
+                                KrafkaError::broker(
+                                    partition.error_code,
+                                    partition.error_message.clone().unwrap_or_else(|| {
+                                        "ShareAcknowledge partition failed".into()
+                                    }),
+                                ),
+                            ),
+                            None => outcome.fail(
+                                std::iter::once(ack.clone()),
+                                KrafkaError::invalid_state(
+                                    "ShareAcknowledge omitted requested partition",
+                                ),
+                            ),
+                        }
+                    }
+                    return Ok(outcome);
                 }
                 Some(error) => {
                     let session_error = matches!(

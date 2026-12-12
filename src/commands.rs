@@ -4700,15 +4700,41 @@ async fn run_verifiable_share_loop(
             ack_types: (!pattern.is_empty()).then_some(ack_types),
         };
         if args.acknowledgement_mode == VerifiableAcknowledgementMode::Sync {
-            let result = consumer.commit_sync_with_timeout(completion_timeout).await;
-            emit_verifiable_share_completion(completions.complete(batch, result))?;
+            commit_verifiable_share_sync(consumer, completions, batch, completion_timeout).await?;
         } else {
             // The handle owns an independently spawned broker request. Polling continues;
             // callbacks are emitted only when the actual request completes.
-            completions.push(consumer.commit_async(), batch, completion_timeout)?;
+            completions.push_detailed(
+                consumer.commit_async_with_results(),
+                batch,
+                completion_timeout,
+            )?;
         }
     }
     Ok(())
+}
+
+async fn commit_verifiable_share_sync(
+    consumer: &ShareConsumer,
+    completions: &mut crate::share_completion::ShareCompletions,
+    batch: crate::share_completion::ShareAckBatch,
+    timeout: Duration,
+) -> Result<()> {
+    let result = tokio::time::timeout(timeout, Box::pin(consumer.commit_sync_with_results()))
+        .await
+        .unwrap_or_else(|_| {
+            Err(krafka::KrafkaError::timeout(
+                "Share acknowledgement completion timed out",
+            ))
+        });
+    let mut completion_result = Ok(());
+    for completion in completions.complete_detailed(batch, result) {
+        let result = emit_verifiable_share_completion(completion);
+        if completion_result.is_ok() {
+            completion_result = result;
+        }
+    }
+    completion_result
 }
 
 fn emit_verifiable_share_completion(

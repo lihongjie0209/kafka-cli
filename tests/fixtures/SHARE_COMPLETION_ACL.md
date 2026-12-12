@@ -22,16 +22,24 @@ Requests sharing a Share session epoch are serialized in the local transport
 patch; fetching a subsequent network batch may wait for acknowledgements, while
 buffered poll and heartbeats can proceed. See vendor/krafka/KAFKA_CLI_PATCH.md.
 
-The public handle gives one outcome for the entire commit, not per-partition
-outcomes. On a partially successful multi-broker commit the CLI conservatively
-reports the batch as failed and does not claim individual successes. A richer
-upstream outcome API is needed to close this remaining compatibility gap.
+The local Rust SDK patch now returns per-partition/requested-range outcomes,
+preserving successes when another partition or broker fails. The CLI emits
+separate success/failure callbacks, counts confirmed unique offsets only and
+exits nonzero for failures; the transport restores only failed ranges. No Java,
+Python or external script is needed by the distributed Rust binary.
+
+The Kafka 4.3.1 [ShareAcknowledge response schema](https://github.com/apache/kafka/blob/4.3.1/clients/src/main/resources/common/message/ShareAcknowledgeResponse.json)
+returns an error for each partition. The CLI maps each partition outcome back to
+the exact requested offsets, rather than inventing offset statuses absent from
+the response. The broker [SharePartition implementation](https://github.com/apache/kafka/blob/4.3.1/core/src/main/java/kafka/server/share/SharePartition.java)
+rolls back the partition's state updates when acknowledgement validation fails.
 
 ## Verification
 
 ```sh
 CARGO_TARGET_DIR=/tmp/kafka-auth-target cargo test --locked --features bundled --lib share_completion
 CARGO_TARGET_DIR=/tmp/kafka-auth-target cargo test --locked --features bundled --test kafka_share_completion_integration -- --ignored --nocapture
+CARGO_TARGET_DIR=/tmp/kafka-auth-target cargo test --locked --features bundled --test kafka_share_partial_integration -- --ignored --nocapture
 ```
 
 The independent Python fixture needs Docker and Python3. It creates a Kafka 4.3.1
@@ -48,6 +56,15 @@ files are removed on success and failure. No global CI/report changes are needed
 Unit tests additionally exercise queue bounds, completion delivery while another
 result is pending, repeated/out-of-order offsets, failures and cancellation.
 
+The partial-result fixture uses two real brokers and three partitions assigned
+to broker1/broker1/broker2. A test-only frame proxy alters one partition's range
+to an unacquired offset: the real broker accepts the other partition and refuses
+this one, while the second broker confirms its own partition. Auto/Sync/Async
+must each report exactly two unique successes and one refusal. Proxy request
+traces assert that both successful ranges are sent once and only the failed
+range is retried during close. Host mappings and proxy ports are dynamic; all
+containers, anonymous volumes and the dedicated Docker network are removed.
+
 ## ACL boundaries
 
 - Covered here: Share Topic READ and Group READ refusal, and Group READ denial
@@ -60,6 +77,8 @@ result is pending, repeated/out-of-order offsets, failures and cancellation.
   resources, TwoPhaseCommit/CreateTokens/DescribeTokens operations unsupported by
   the current librdkafka enums, direct controller ACL bootstrap, and role shortcut
   deny combinations. They are not claimed to be implemented by these Share tests.
+  These are current implementation/client interface gaps, not Kafka limitations;
+  native Rust protocol fallbacks remain a possible implementation path.
 - Prefix/host/deny precedence beyond the specific real Group deny case above,
   ACL changes during rebalance, mTLS and older Kafka Share versions remain outside
   this fixture's verified scope.
