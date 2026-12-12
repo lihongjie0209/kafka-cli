@@ -90,9 +90,37 @@ for ((attempt=0; attempt<60; attempt++)); do
     sleep 1
 done
 [[ $ready == true ]] || { echo 'token fixture readiness failed' >&2; exit 1; }
+# Token mutations commit on the controller before the broker's token cache must
+# have applied them. Wait for an actual describe predicate, not a fixed delay or
+# retries of failed mutations. Any describe/API/auth error remains a failure.
+wait_token_visibility() {
+    local expected=$1 deadline=$((SECONDS + 15)) attempts=0 remaining
+    local state="$fixture/token-visibility.json"
+    while ((SECONDS < deadline)); do
+        remaining=$((deadline - SECONDS))
+        attempts=$((attempts + 1))
+        (umask 077; timeout "$remaining" "$binary" --bootstrap-server "$bootstrap" \
+            --command-config "$config" --timeout-ms "$((remaining < 5 ? remaining * 1000 : 5000))" \
+            --output json delegation-tokens describe > "$state") || {
+            echo "FAIL token $expected visibility: describe failed" >&2; return 1;
+        }
+        jq -e '.errors == [] and (.data | type) == "array"' "$state" > /dev/null || {
+            echo "FAIL token $expected visibility: invalid describe result" >&2; return 1;
+        }
+        if jq -e --arg id "$token_id" --arg expected "$expected" \
+            '(.data | any(.token_id == $id)) == ($expected == "present")' "$state" > /dev/null; then
+            echo "PASS token $expected visibility ($attempts describe attempts)"
+            return 0
+        fi
+        sleep .1
+    done
+    echo "FAIL token $expected visibility: 15s deadline expired" >&2
+    return 1
+}
 cli delegation-tokens create --max-life-time-period 3600000 > "$fixture/token.json"
 hmac=$(jq -er '.data[0].hmac' "$fixture/token.json")
 token_id=$(jq -er '.data[0].token_id' "$fixture/token.json")
+wait_token_visibility present
 cli delegation-tokens renew --hmac "$hmac" --renew-time-period 3600000 | jq -e '.errors == [] and .data.expiry_timestamp_ms > 0' > /dev/null
 config="$fixture/token.properties"
 protocols=(SASL_PLAINTEXT SASL_SSL)
@@ -133,7 +161,7 @@ done
 config="$issuer"
 bootstrap="localhost:$secure_port"
 cli delegation-tokens expire --hmac "$hmac" --expiry-time-period -1 | jq -e '.errors == []' > /dev/null
-cli delegation-tokens describe | jq -e --arg id "$token_id" '.data | all(.token_id != $id)' > /dev/null
+wait_token_visibility absent
 config="$fixture/token.properties"
 for protocol in "${protocols[@]}"; do
     [[ $protocol == SASL_SSL ]] && bootstrap="localhost:$secure_port" || bootstrap="localhost:$sasl_port"
