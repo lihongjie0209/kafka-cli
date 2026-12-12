@@ -6,6 +6,9 @@ use serde::Deserialize;
 #[path = "console_charset_multibyte.rs"]
 mod multibyte;
 
+#[path = "console_charset_iscii.rs"]
+mod iscii;
+
 #[cfg(test)]
 #[path = "console_charset_tests.rs"]
 mod tests;
@@ -51,7 +54,7 @@ pub(super) fn lookup(name: &str) -> Option<usize> {
     catalog().iter().position(|charset| {
         (matches!(
             charset.kind.as_str(),
-            "single_byte" | "utf32" | "cesu8" | "unicode"
+            "single_byte" | "utf32" | "cesu8" | "unicode" | "iscii"
         ) || multibyte::supports(&charset.name))
             && (charset.name.eq_ignore_ascii_case(name)
                 || charset
@@ -84,6 +87,7 @@ pub(super) fn decode(index: usize, bytes: &[u8]) -> String {
         "utf32" => decode_utf32(&charset.name, bytes),
         "cesu8" => decode_cesu8(bytes),
         "multibyte" => multibyte::decode(&charset.name, bytes),
+        "iscii" => iscii::decode(bytes),
         "unicode" => match charset.name.as_str() {
             "UTF-8" => super::java_utf8(bytes),
             "UTF-16" => super::TextEncoding::Utf16.decode(bytes),

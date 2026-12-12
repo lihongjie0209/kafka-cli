@@ -1,5 +1,5 @@
 //! Actual official Kafka `StringDeserializer` oracle for native JDK charsets.
-use super::{catalog, decode, lookup};
+use super::{canonical, catalog, decode, lookup};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::{
     io::Write as _,
@@ -44,16 +44,28 @@ fn multibyte_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
     }
 }
 
-fn cases() -> Vec<(String, Vec<u8>)> {
+fn iscii_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
+    for first in 0..=255 {
+        for second in 0..=255 {
+            cases.push((name.into(), vec![first, second]));
+            for third in [0xe8, 0xe9, 0xef, 0xf0] {
+                cases.push((name.into(), vec![first, second, third]));
+            }
+        }
+    }
+}
+
+fn cases(filter: Option<&str>) -> Vec<(String, Vec<u8>)> {
     let mut cases = Vec::new();
     for charset in catalog() {
-        if lookup(&charset.name).is_none() {
+        if lookup(&charset.name).is_none() || filter.is_some_and(|name| name != charset.name) {
             continue;
         }
         for name in std::iter::once(&charset.name).chain(&charset.aliases) {
             cases.push((name.clone(), vec![0, 65, 0x80, 0xff]));
         }
         match charset.kind.as_str() {
+            "iscii" => iscii_cases(&charset.name, &mut cases),
             "multibyte" => multibyte_cases(&charset.name, &mut cases),
             "single_byte" => {
                 for byte in 0..=255 {
@@ -193,9 +205,18 @@ fn official_output(requests: Vec<u8>, class: &str) -> String {
 #[test]
 #[ignore = "requires official Kafka jars and Java/javac; native runtime has no JVM"]
 fn actual_kafka_builtin_charset_oracle() {
-    let cases = cases();
+    compare_official(&cases(None));
+}
+
+#[test]
+#[ignore = "requires official Kafka jars and Java/javac"]
+fn actual_kafka_iscii_context_oracle() {
+    compare_official(&cases(Some("x-ISCII91")));
+}
+
+fn compare_official(cases: &[(String, Vec<u8>)]) {
     let mut requests = Vec::new();
-    for (name, bytes) in &cases {
+    for (name, bytes) in cases {
         writeln!(
             requests,
             "StringDeserializer\t{name}\t{}\tvalue",
@@ -230,10 +251,11 @@ fn actual_kafka_builtin_charset_oracle() {
     eprintln!(
         "actual Kafka charset oracle passed {} cases across {} native canonical charsets",
         cases.len(),
-        catalog()
+        cases
             .iter()
-            .filter(|c| lookup(&c.name).is_some())
-            .count()
+            .map(|(name, _)| canonical(name).unwrap())
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
     );
 }
 
@@ -329,4 +351,16 @@ fn java_names_require_exact_aliases_without_label_trimming() {
     ] {
         assert!(super::super::TextEncoding::parse(name).is_ok(), "{name:?}");
     }
+}
+
+#[test]
+fn iscii_flush_halant_nukta_and_replacement_context() {
+    let encoding = lookup("x-ISCII91").unwrap();
+    assert_eq!(decode(encoding, &[0xa1, 0xe9]), "\u{950}");
+    assert_eq!(decode(encoding, &[0xe8, 0xe8]), "\u{94d}\u{200c}");
+    assert_eq!(decode(encoding, &[0xe8, 0xe9]), "\u{94d}\u{200d}");
+    assert_eq!(decode(encoding, &[0xef, 65]), "\u{fffd}\u{fffd}");
+    assert_eq!(decode(encoding, &[0xa1, 0xff]), "\u{901}\u{ffff}");
+    assert_eq!(decode(encoding, &[0xa1]), "\u{901}");
+    assert_eq!(decode(encoding, b"ABC"), "ABC");
 }

@@ -110,3 +110,34 @@ known/unknown name cases passed, including leading/trailing whitespace,
 `replacement`, `x-user-defined` and `iso-8859-8-i` rejection. A non-ignored gate
 test also checks accepted aliases and rejected WHATWG-only labels.
 Multibyte-increment strict all-targets bundled clippy and fmt both exited 0.
+
+## ISCII91 increment
+
+`x-ISCII91` now uses a native 217-state context transducer. Public JDK API
+observations retain incremental output and EOF flush, including delayed
+characters, nukta composition, halant ZWJ/ZWNJ behavior, ATR/EXT replacement,
+and the JDK's noncharacter output where applicable. The generator uses a fresh
+decoder for each independent observation, rather than assuming reset clears
+all ISCII implementation context. No JDK implementation code is copied.
+
+```sh
+java -Xmx256m -XX:ActiveProcessorCount=2 \
+  tests/fixtures/GenerateJdkIscii.java src/charset_data/x-ISCII91.b64
+```
+
+Generator SHA-256:
+`354bc64e21be091ab08b23c1b615ed9cf4433688b38e1283af6517e2fd95e262`.
+Generated asset SHA-256:
+`aef2e0233f53623f6fb1ea508d950944cd5e37fdae2f350659071115d52dfcc5`.
+Both generator and implementation are Apache-2.0; the compressed table contains
+public API observation facts. Bounded state/string counts and decompression
+size protect the native table loader. This brings the native catalog to 157
+canonical decoders, with the stateful and autodetect queues still pending.
+
+Actual Kafka `StringDeserializer` ISCII acceptance: **329,350 cases, zero
+differences**. This covers all two-byte inputs, every two-byte prefix followed
+by halant/nukta/ATR/EXT, aliases, truncation and deterministic random arrays.
+Non-ignored regressions retain representative context and EOF behavior.
+Reproduce with the earlier test command and filter
+`actual_kafka_iscii_context_oracle -- --ignored --nocapture`.
+ISCII-increment all-targets bundled strict clippy and fmt both exited 0.
