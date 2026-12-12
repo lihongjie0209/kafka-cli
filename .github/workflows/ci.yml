@@ -139,6 +139,31 @@ jobs:
           fi
           cargo test --locked "${features[@]}" --test kafka_auth_integration -- --ignored --nocapture
 
+  kafka-offline-official:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: Swatinem/rust-cache@v2.9.1
+      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev pkg-config
+      - run: cargo build --locked --features bundled
+      - name: Download official Kafka oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .kafka
+          curl --fail --location --retry 3 \
+            https://archive.apache.org/dist/kafka/4.3.1/kafka_2.13-4.3.1.tgz \
+            --output "$RUNNER_TEMP/kafka-oracle.tgz"
+          tar -xzf "$RUNNER_TEMP/kafka-oracle.tgz" -C .kafka
+      - name: Verify official decoders and three bootstrap modes
+        run: python3 tests/fixtures/verify_offline.py --kafka-home .kafka/kafka_2.13-4.3.1 --binary target/debug/kafka --startup
+
   kafka-controller-integration:
     runs-on: ubuntu-latest
     timeout-minutes: 25
