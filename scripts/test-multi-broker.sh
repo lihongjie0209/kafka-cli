@@ -5,10 +5,12 @@ binary=$(realpath "${1:?usage: test-multi-broker.sh KAFKA_BINARY}")
 root=$(cd "$(dirname "$0")/.." && pwd)
 project="kafka-cli-multi-$$"
 compose=(docker compose --project-name "$project" --file "$root/tests/fixtures/kafka-multi/compose.yml")
+fixture_dir=$(mktemp -d)
 cleanup() {
     result=$?
     if [[ "$result" -ne 0 ]]; then "${compose[@]}" logs --no-color >&2; fi
     "${compose[@]}" down --volumes --remove-orphans
+    rm -rf -- "$fixture_dir"
     exit "$result"
 }
 trap cleanup EXIT
@@ -39,3 +41,18 @@ wait_for '.data | length == 1 and all(.[]; (.replicas | length) == 3 and (.isr |
 wait_for '.data | length == 1 and all(.[]; (.isr | length) == 3)' topics describe --topic replica-recovery
 wait_for '.data | length == 0' topics describe --topic replica-recovery --under-replicated-partitions
 echo 'Three-broker replica loss, filtering, and ISR recovery passed.'
+cli topics create --topic migration --replica-assignment '1:2' >/dev/null
+wait_for '.data | length == 1 and all(.[]; (.isr | length) == 2)' topics describe --topic migration
+printf '%s\n' '{"version":1,"partitions":[{"topic":"migration","partition":0,"replicas":[2,3]}]}' > "$fixture_dir/reassign.json"
+cli reassign execute --reassignment-json-file "$fixture_dir/reassign.json" --disallow-replication-factor-change --throttle 1048576 --execute >/dev/null
+wait_for '.data | length == 1 and all(.[]; .replicas == [2,3] and (.isr | sort) == [2,3])' topics describe --topic migration
+cli reassign verify --reassignment-json-file "$fixture_dir/reassign.json" --preserve-throttles >/dev/null
+cli configs describe --entity-type topics --entity-name migration | jq -e 'tostring | contains("leader.replication.throttled.replicas")' >/dev/null
+cli reassign verify --reassignment-json-file "$fixture_dir/reassign.json" >/dev/null
+wait_for 'tostring | contains("leader.replication.throttled.replicas") | not' configs describe --entity-type topics --entity-name migration
+for broker_id in 1 2 3; do
+    wait_for 'tostring | contains("leader.replication.throttled.rate") | not' configs describe --entity-type brokers --entity-name "$broker_id"
+done
+cli leader-election --election-type preferred --topic migration --partition 0 --execute >/dev/null
+wait_for '.data | length == 1 and all(.[]; .leader == 2 and (.isr | length) == 2)' topics describe --topic migration
+echo 'Replica migration, throttle preservation/cleanup, and preferred election passed.'
