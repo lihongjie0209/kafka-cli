@@ -7,6 +7,12 @@ checkpoints and log decoders; asynchronous Share acknowledgements and partial
 results; topic pagination, group/Streams/transaction recovery coverage, and
 native performance dates/statistics.
 
+Release hardening includes deadline-bounded recovery from transient consumer
+transport notifications and a persistent Share SIGINT listener during pending
+acknowledgements. Quality jobs use the locally validated Rust1.96 toolchain on
+Ubuntu24.04; release and extracted-source builds retain Rust1.88. Heavy replica
+oracle tests run sequentially without removing fault assertions.
+
 Runtime requires no Java or Python. Java/Python and broker plugins are used only
 by development fixtures. Arbitrary JVM plugins/sensors and version/endpoint
 limitations remain documented in `KAFKA_COMPATIBILITY_REPORT.zh-CN.md`.
