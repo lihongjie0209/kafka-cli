@@ -39,13 +39,17 @@ corpora. Source inspection and actual executable oracles are distinct evidence.
 * `metadata_shell_interactive_official_corpus.json`: official `Commands(true)`
   handlers for cwd, glob, parent paths and path errors, without JLine decoration.
 
-The broker snapshot initially passed four native module tests, including all
-16 exact outputs, interactive navigation, direct node queries, and malformed
-length/CRC/truncation rejection. Later fixes and the expanded generated-record
-matrix are **pending a fresh build and native binary verification** at this
-source freeze. The aborted cache rebuild is not a passing test. Final native
-results must be appended after the new binary is built; configured tests alone
-are not evidence that they passed.
+After parent CLI dispatch integration, a fresh binary built in the worktree's
+ignored `target/native-completion-offline`, JOBS=2, bundled feature, DEBUG0
+dev/test profile. SHA-256:
+`f7ed6b83671c511c57b3e6084bd7c62bf34a0b2a95e280b6d8656c68a6ffb58c`.
+All 33 actual official-JAR/native-binary output comparisons passed with the
+native PATH empty: 16 real broker snapshot queries, 16 generated-record queries,
+and the separate batch-boundary tree. The seven module tests and three full CLI
+tests also passed, including alias dispatch and malformed length/CRC/truncation
+rejection. Local logs are `target/native-completion-offline/evidence/shell-core-`
+`{real,records,boundaries,tests}.log`; these are local results, not a remote CI run.
+The earlier aborted cache rebuild is not counted as a passing test.
 
 ## Regeneration
 
@@ -86,8 +90,6 @@ their official shell naming is not addressable and requires a follow-up native
 representation decision. No full-version or full-topology compatibility claim
 is made.
 
-The `Command::MetadataShell` variant and compatibility alias are included in
-this source freeze. By parent coordination, the parent adds the offline early
-dispatch `metadata_shell::execute(args)` and exhaustive local-only arm in
-`commands.rs` at merge. That narrow arm is required before building this tree;
-this worktree deliberately does not edit the protected commands module.
+The parent integrated the `Command::MetadataShell` offline dispatch and
+exhaustive local-only arm in `6db5b70`, preserving the separate consumer regex
+changes. This worktree did not edit the protected commands module.
