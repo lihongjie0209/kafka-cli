@@ -1911,7 +1911,12 @@ pub fn elect_leaders(
         let response = unsafe { *responses.add(index) };
         let topic_partition = unsafe { sys::rd_kafka_topic_partition_result_partition(response) };
         let error = unsafe { sys::rd_kafka_topic_partition_result_error(response) };
-        let noop = !error.is_null() && is_election_noop(unsafe { sys::rd_kafka_error_code(error) });
+        let code = if error.is_null() {
+            sys::rd_kafka_resp_err_t::RD_KAFKA_RESP_ERR_NO_ERROR
+        } else {
+            unsafe { sys::rd_kafka_error_code(error) }
+        };
+        let noop = is_election_noop(code);
         rows.push(ElectionEntry {
             topic: if topic_partition.is_null() {
                 String::new()
@@ -1923,7 +1928,7 @@ pub fn elect_leaders(
             } else {
                 unsafe { (*topic_partition).partition }
             },
-            error: if error.is_null() || noop {
+            error: if election_result_succeeded(code) {
                 None
             } else {
                 Some(unsafe { c_string(sys::rd_kafka_error_string(error)) })
@@ -1939,6 +1944,10 @@ const fn is_election_noop(code: sys::rd_kafka_resp_err_t) -> bool {
         code,
         sys::rd_kafka_resp_err_t::RD_KAFKA_RESP_ERR_ELECTION_NOT_NEEDED
     )
+}
+
+const fn election_result_succeeded(code: sys::rd_kafka_resp_err_t) -> bool {
+    matches!(code, sys::rd_kafka_resp_err_t::RD_KAFKA_RESP_ERR_NO_ERROR) || is_election_noop(code)
 }
 
 /// Applies SET and DELETE operations through Kafka's `IncrementalAlterConfigs` API.
@@ -2149,6 +2158,23 @@ unsafe fn c_string(pointer: *const c_char) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn election_success_code_should_not_be_reported_as_an_error() {
+        assert!(election_result_succeeded(
+            sys::rd_kafka_resp_err_t::RD_KAFKA_RESP_ERR_NO_ERROR
+        ));
+        assert!(!is_election_noop(
+            sys::rd_kafka_resp_err_t::RD_KAFKA_RESP_ERR_NO_ERROR
+        ));
+    }
+
+    #[test]
+    fn election_authorization_failure_should_remain_an_error() {
+        assert!(!election_result_succeeded(
+            sys::rd_kafka_resp_err_t::RD_KAFKA_RESP_ERR_CLUSTER_AUTHORIZATION_FAILED
+        ));
+    }
 
     #[test]
     fn election_not_needed_should_be_a_successful_noop() {
