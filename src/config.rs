@@ -184,6 +184,18 @@ pub async fn protocol_admin(
 pub(crate) fn protocol_auth(values: &HashMap<String, String>) -> Result<Option<AuthConfig>> {
     let token_auth = token_auth(values)?;
     validate_auth_selection(values)?;
+    if gssapi::selected(values) {
+        let material = store_material(values)?;
+        let tls = if values
+            .get("security.protocol")
+            .is_some_and(|value| value.eq_ignore_ascii_case("SASL_SSL"))
+        {
+            Some(protocol_tls(values, &material)?)
+        } else {
+            None
+        };
+        return gssapi::protocol_auth(values, tls).map(Some);
+    }
     let oauth = oauth::configured(values)?;
     let material = store_material(values)?;
     let security = values

@@ -3,6 +3,15 @@ use std::collections::HashMap;
 
 use crate::error::{Error, Result};
 
+#[cfg(feature = "native-gssapi")]
+mod protocol;
+
+struct Selection<'a> {
+    principal: &'a str,
+    keytab: Option<&'a String>,
+    cache: Option<&'a String>,
+}
+
 pub(super) fn selected(values: &HashMap<String, String>) -> bool {
     values
         .get("sasl.mechanism")
@@ -16,21 +25,14 @@ pub(super) fn selected(values: &HashMap<String, String>) -> bool {
 pub(super) fn is_property(key: &str) -> bool {
     matches!(
         key,
-        "sasl.kerberos.principal"
-            | "sasl.kerberos.keytab"
+        "sasl.kerberos.keytab"
             | "sasl.kerberos.ccache"
             | "sasl.kerberos.acquire.timeout.ms"
             | "sasl.kerberos.kinit.cmd"
     )
 }
 
-pub(super) fn configure(
-    values: &HashMap<String, String>,
-    config: &mut rdkafka::ClientConfig,
-) -> Result<bool> {
-    if !selected(values) {
-        return Ok(false);
-    }
+fn selection(values: &HashMap<String, String>) -> Result<Selection<'_>> {
     if values
         .get("sasl.kerberos.kinit.cmd")
         .is_some_and(|value| !value.is_empty())
@@ -48,17 +50,56 @@ pub(super) fn configure(
             "exactly one nonempty sasl.kerberos.keytab or sasl.kerberos.ccache is required".into(),
         ));
     }
+    Ok(Selection {
+        principal,
+        keytab,
+        cache,
+    })
+}
+
+pub(super) fn configure(
+    values: &HashMap<String, String>,
+    config: &mut rdkafka::ClientConfig,
+) -> Result<bool> {
+    if !selected(values) {
+        return Ok(false);
+    }
+    let source = selection(values)?;
     #[cfg(not(feature = "native-gssapi"))]
     {
-        let _ = (principal, config);
+        let _ = (source.principal, source.keytab, source.cache, config);
         Err(Error::Unsupported(
             "GSSAPI requires a binary built with native-gssapi".into(),
         ))
     }
     #[cfg(feature = "native-gssapi")]
     {
-        enabled::configure(values, config, principal, keytab, cache)?;
+        enabled::configure(
+            values,
+            config,
+            source.principal,
+            source.keytab,
+            source.cache,
+        )?;
         Ok(true)
+    }
+}
+
+pub(super) fn protocol_auth(
+    values: &HashMap<String, String>,
+    tls: Option<krafka::auth::TlsConfig>,
+) -> Result<krafka::auth::AuthConfig> {
+    let source = selection(values)?;
+    #[cfg(not(feature = "native-gssapi"))]
+    {
+        let _ = (source.principal, source.keytab, source.cache, tls);
+        Err(Error::Unsupported(
+            "GSSAPI requires a binary built with native-gssapi".into(),
+        ))
+    }
+    #[cfg(feature = "native-gssapi")]
+    {
+        enabled::protocol_auth(values, source, tls)
     }
 }
 
@@ -122,6 +163,18 @@ mod enabled {
         keytab: Option<&String>,
         cache: Option<&String>,
     ) -> Result<()> {
+        let (factory, timeout) = factory(values, principal, keytab, cache)?;
+        config.set_gssapi_credential_provider(factory, timeout);
+        config.set("sasl.kerberos.kinit.cmd", "");
+        Ok(())
+    }
+
+    fn factory(
+        values: &HashMap<String, String>,
+        principal: &str,
+        keytab: Option<&String>,
+        cache: Option<&String>,
+    ) -> Result<(Arc<Factory>, Duration)> {
         let source = match (keytab, cache) {
             (Some(path), None) => Source::Keytab(path.clone()),
             (None, Some(path)) => Source::Cache(path.clone()),
@@ -149,12 +202,27 @@ mod enabled {
             .as_ref()
             .map_err(|_| Error::Config("GSS acquisition executor unavailable".into()))?
             .clone();
-        config.set_gssapi_credential_provider(
+        Ok((
             Arc::new(Factory { template, pool }),
             Duration::from_millis(timeout),
+        ))
+    }
+
+    pub(super) fn protocol_auth(
+        values: &HashMap<String, String>,
+        source: Selection<'_>,
+        tls: Option<krafka::auth::TlsConfig>,
+    ) -> Result<krafka::auth::AuthConfig> {
+        let (factory, _) = factory(values, source.principal, source.keytab, source.cache)?;
+        let handle = super::protocol::factory(factory.template.clone(), factory.pool.clone())?;
+        let auth = tls.map_or_else(
+            krafka::auth::AuthConfig::plaintext,
+            krafka::auth::AuthConfig::ssl,
         );
-        config.set("sasl.kerberos.kinit.cmd", "");
-        Ok(())
+        let service = values
+            .get("sasl.kerberos.service.name")
+            .map_or("kafka", String::as_str);
+        Ok(auth.with_gssapi_factory(handle, service.to_owned())?)
     }
 }
 
@@ -197,6 +265,26 @@ mod tests {
         values.remove("sasl.kerberos.keytab");
         values.remove("sasl.kerberos.ccache");
         assert!(configure(&values, &mut rdkafka::ClientConfig::new()).is_err());
+    }
+
+    #[test]
+    fn cyrus_canonicalization_receives_the_explicit_principal() {
+        assert!(!is_property("sasl.kerberos.principal"));
+        assert!(is_property("sasl.kerberos.keytab"));
+        assert!(is_property("sasl.kerberos.kinit.cmd"));
+    }
+
+    #[test]
+    #[cfg(feature = "native-gssapi")]
+    fn both_sdk_adapters_are_lazy_and_preserve_cyrus_principal() {
+        let values = properties();
+        let native = super::super::build_client_config(&values).unwrap();
+        assert_eq!(
+            native.get("sasl.kerberos.principal"),
+            Some("alice@EXAMPLE.TEST")
+        );
+        assert_eq!(native.get("sasl.kerberos.kinit.cmd"), Some(""));
+        assert!(super::super::protocol_auth(&values).unwrap().is_some());
     }
 
     #[test]
