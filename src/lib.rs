@@ -17,6 +17,7 @@ mod java_subscription;
 mod jks;
 pub mod jmx;
 pub mod metadata_shell;
+pub mod oauth_http;
 pub mod output;
 #[doc(hidden)]
 pub mod perf_date;
