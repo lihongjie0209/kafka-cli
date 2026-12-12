@@ -24,6 +24,7 @@ REQUIRED = (
     "vendor/java-properties/unicode-surrogates.patch", "vendor/krafka/tls-memory.patch",
     "Cargo.toml", "Cargo.lock", "LICENSE", "NOTICE", "src/offline_schemas.json",
     "src/perf_locale_data.json.gz", "src/perf_locale_data.LICENSE",
+    "src/jdk_charsets.json", "tests/fixtures/JDK_CHARSETS.md",
     "tests/fixtures/NOTICE.offline", "tests/fixtures/APACHE-2.0.txt",
     "vendor/krafka/Cargo.toml", "vendor/krafka/src/lib.rs",
     "vendor/krafka/KAFKA_CLI_PATCH.md", "vendor/krafka/LICENSE-MIT",
