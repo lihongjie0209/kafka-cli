@@ -63,3 +63,14 @@ Also run `cargo package --allow-dirty --features ssl` to build-verify the
 generated archive. The executed verification includes LICENSE and all 19 library
 source files; only config.rs differs from the pinned archive.
 Once upstream covers these fixes, remove this patch and the root Cargo override.
+# Java JAAS diagnostic guard
+
+Secret-key classification uses ASCII case normalization without changing the
+actual property keys. This covers `sasl.jaas.config`, password/secret suffixes,
+`ssl.key.pem` and OAuth configuration, including invalid uppercase spellings,
+for Debug, setter errors and owned-value cleanup. Explicit
+`get` and upstream-compatible `config_map` data access stay unchanged. The CLI
+rejects this Java-only login-module setting before native construction, without
+parsing or echoing its value. Reapply this one-key classification when upgrading
+the SDK; `tests/jaas_secret_rejection.rs` checks real CLI and SDK diagnostics with
+new synthetic sentinels, including explicit-access compatibility.

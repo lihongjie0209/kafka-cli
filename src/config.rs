@@ -29,9 +29,13 @@ pub fn load_properties(path: &Path) -> Result<HashMap<String, String>> {
 #[derive(Default)]
 struct AuthProperties(HashMap<String, String>);
 fn secret_property(key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
     key.ends_with(".password")
         || key.ends_with(".secret")
-        || matches!(key, "ssl.key.pem" | "sasl.oauthbearer.config")
+        || matches!(
+            key.as_str(),
+            "ssl.key.pem" | "sasl.oauthbearer.config" | "sasl.jaas.config"
+        )
 }
 impl AuthProperties {
     fn clear_secrets(&mut self) {
@@ -237,6 +241,14 @@ fn native_store_type(kind: &str) -> bool {
 }
 
 fn validate_auth_selection(values: &HashMap<String, String>) -> Result<()> {
+    if values
+        .keys()
+        .any(|key| key.eq_ignore_ascii_case("sasl.jaas.config"))
+    {
+        return Err(Error::Config(
+            "sasl.jaas.config is a Java login-module setting; configure native credentials explicitly".into(),
+        ));
+    }
     if values.contains_key("ssl.keystore.alias")
         && !values
             .get("ssl.keystore.type")
@@ -610,18 +622,38 @@ mod tests {
             "ssl.key.pem",
             "sasl.password",
             "sasl.oauthbearer.config",
+            "sasl.jaas.config",
+            "SASL.JAAS.CONFIG",
+            "SASL.PASSWORD",
+            "SSL.KEY.PEM",
+            "SASL.OAUTHBEARER.CONFIG",
+            "SSL.TRUSTSTORE.PASSWORD",
+            "VENDOR.SECRET",
             "vendor.secret",
         ] {
             values.insert(key.into(), "SECRET-MARKER".into());
         }
         values.insert("ssl.certificate.pem".into(), "PUBLIC-CERT".into());
+        values.insert("SSL.CERTIFICATE.PEM".into(), "PUBLIC-CERT".into());
         values.clear_secrets();
+        assert!(values["sasl.jaas.config"].is_empty());
+        assert!(values["SASL.JAAS.CONFIG"].is_empty());
+        for key in [
+            "SASL.PASSWORD",
+            "SSL.KEY.PEM",
+            "SASL.OAUTHBEARER.CONFIG",
+            "SSL.TRUSTSTORE.PASSWORD",
+            "VENDOR.SECRET",
+        ] {
+            assert!(values[key].is_empty(), "uppercase secret was not cleared");
+        }
         for (key, value) in values.iter() {
             if secret_property(key) {
                 assert!(value.is_empty());
             }
         }
         assert_eq!(values["ssl.certificate.pem"], "PUBLIC-CERT");
+        assert_eq!(values["SSL.CERTIFICATE.PEM"], "PUBLIC-CERT");
         drop(values);
     }
 

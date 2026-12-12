@@ -50,9 +50,14 @@ const SANITIZED_VALUE_PLACEHOLDER: &str = "[sanitized for safety]";
 // config_map's public value semantics stay upstream-compatible. Explicit
 // accessors can return raw PEM; implicit Debug and errors must never do so.
 fn private_config(key: &str) -> bool {
+    let normalized = key.to_ascii_lowercase();
+    let key = normalized.as_str();
     key.ends_with(".password")
         || key.ends_with(".secret")
-        || matches!(key, "ssl.key.pem" | "sasl.oauthbearer.config")
+        || matches!(
+            key,
+            "ssl.key.pem" | "sasl.oauthbearer.config" | "sasl.jaas.config"
+        )
         || SENSITIVE_CONFIG_KEYS.contains(&key)
 }
 
