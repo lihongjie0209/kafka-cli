@@ -255,6 +255,10 @@ jobs:
         env:
           KAFKA_OPERATIONS_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.3.1
         run: cargo test --locked --features bundled --test kafka_streams_recovery_integration -- --ignored --nocapture
+      - name: Verify classic Streams reset strategies and stale-member force
+        env:
+          KAFKA_OPERATIONS_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.3.1
+        run: cargo test --locked --features bundled --test kafka_classic_streams_reset_integration -- --ignored --nocapture
 
   kafka-controller-integration:
     runs-on: ubuntu-latest
