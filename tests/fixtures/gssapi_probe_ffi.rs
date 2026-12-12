@@ -1,4 +1,8 @@
 //! Test-only same-instance MIT calls. No dynamic library wrapper or logging.
+#![expect(
+    unsafe_code,
+    reason = "Test-only same-instance MIT ABI and owned credential buffers; each call documents its safety boundary"
+)]
 use controller_gss_context_prototype::gssapi::{Error, Lease};
 use std::ffi::{CString, c_char, c_void};
 use std::path::Path;
@@ -72,10 +76,17 @@ pub fn identity_lifetime(lease: &Lease, expected: &str) -> Result<u32, Error> {
         )
     };
     if major != 0 {
+        let failure_minor = minor;
+        if !name.is_null() {
+            // SAFETY: release any partial name output before returning failure.
+            unsafe {
+                gss_release_name(&raw mut minor, &raw mut name);
+            }
+        }
         return Err(Error::Gss {
             operation: "probe_inquire_identity",
             major,
-            minor,
+            minor: failure_minor,
         });
     }
     let mut output = Buffer {

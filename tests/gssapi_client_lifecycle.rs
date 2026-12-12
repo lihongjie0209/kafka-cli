@@ -1,4 +1,4 @@
-//! Real same-process NativeClient isolation. Only explicit fixture env is read.
+//! Real same-process `NativeClient` isolation. Only explicit fixture env is read.
 #[cfg(feature = "native-gssapi")]
 mod native {
     use rdkafka::{
