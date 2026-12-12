@@ -13,6 +13,7 @@
 //! All credential types in this module use memory zeroization on drop to prevent
 //! sensitive data from remaining in memory after use.
 
+pub mod gssapi;
 pub mod msk_iam;
 pub mod oauthbearer;
 pub mod scram;
@@ -701,6 +702,9 @@ pub struct AuthConfig {
     pub(crate) security_protocol: SecurityProtocol,
     /// SASL mechanism (if using SASL).
     pub(crate) sasl_mechanism: Option<SaslMechanism>,
+    pub(crate) gssapi_factory: Option<gssapi::GssapiFactoryHandle>,
+    pub(crate) gssapi_client: Option<gssapi::GssapiClientHandle>,
+    pub(crate) gssapi_service_name: String,
     /// SASL PLAIN credentials.
     pub(crate) plain_credentials: Option<PlainCredentials>,
     /// SASL SCRAM credentials.
@@ -732,6 +736,9 @@ impl Default for AuthConfig {
         Self {
             security_protocol: SecurityProtocol::default(),
             sasl_mechanism: None,
+            gssapi_factory: None,
+            gssapi_client: None,
+            gssapi_service_name: "kafka".into(),
             plain_credentials: None,
             scram_credentials: None,
             aws_msk_iam_credentials: None,
@@ -748,6 +755,33 @@ impl Default for AuthConfig {
 }
 
 impl AuthConfig {
+    /// Select native GSSAPI using an isolated lazy provider for each client.
+    pub fn with_gssapi_factory(
+        mut self,
+        factory: gssapi::GssapiFactoryHandle,
+        service: String,
+    ) -> crate::Result<Self> {
+        if service.is_empty() || service.contains(['@', '\0']) {
+            return Err(crate::error::KrafkaError::auth("invalid GSSAPI service"));
+        }
+        self.security_protocol = if self.requires_tls() {
+            SecurityProtocol::SaslSsl
+        } else {
+            SecurityProtocol::SaslPlaintext
+        };
+        self.sasl_mechanism = Some(SaslMechanism::Gssapi);
+        self.gssapi_factory = Some(factory);
+        self.gssapi_client = None;
+        self.gssapi_service_name = service;
+        Ok(self)
+    }
+    pub(crate) fn fresh_gssapi_client(&mut self) {
+        self.gssapi_client = self
+            .gssapi_factory
+            .as_ref()
+            .map(gssapi::GssapiFactoryHandle::new_client);
+    }
+
     /// Set Kafka delegation-token authentication for SCRAM credentials.
     /// The token ID is the username and its base64 HMAC is the password.
     pub fn with_scram_token_auth(mut self, enabled: bool) -> Self {

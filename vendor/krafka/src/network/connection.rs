@@ -1396,6 +1396,11 @@ impl BrokerConnection {
     where
         S: AsyncRead + AsyncWrite + Unpin,
     {
+        if auth.sasl_mechanism == Some(SaslMechanism::Gssapi) {
+            return Self::perform_gssapi_handshake(stream, auth, address, client_id, deadline)
+                .await;
+        }
+
         // For MSK IAM with a credential provider, resolve fresh credentials
         // before creating the authenticator.
         let resolved_msk_iam;
@@ -1599,6 +1604,100 @@ impl BrokerConnection {
         }
 
         Ok(session_lifetime_ms)
+    }
+
+    /// Native GSSAPI path: one budget, explicit final broker acknowledgement.
+    async fn perform_gssapi_handshake<S>(
+        stream: &mut S,
+        auth: &AuthConfig,
+        address: &str,
+        client_id: &str,
+        deadline: tokio::time::Instant,
+    ) -> Result<i64>
+    where
+        S: AsyncRead + AsyncWrite + Unpin,
+    {
+        use crate::auth::gssapi::{GssapiError, GssapiRequest};
+        struct CancelOnDrop(Arc<std::sync::atomic::AtomicBool>);
+        impl Drop for CancelOnDrop {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Release);
+            }
+        }
+        fn provider_error(error: GssapiError) -> KrafkaError {
+            if error == GssapiError::Deadline {
+                KrafkaError::timeout("GSSAPI handshake")
+            } else {
+                KrafkaError::auth(error.to_string())
+            }
+        }
+        let cancellation = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let _cancellation_guard = CancelOnDrop(Arc::clone(&cancellation));
+        tokio::time::timeout_at(deadline, async {
+            let client = auth
+                .gssapi_client
+                .clone()
+                .or_else(|| {
+                    auth.gssapi_factory
+                        .as_ref()
+                        .map(crate::auth::gssapi::GssapiFactoryHandle::new_client)
+                })
+                .ok_or_else(|| KrafkaError::auth("GSSAPI provider not configured"))?;
+            let request = GssapiRequest::new(
+                extract_sni_hostname(address)?.to_owned(),
+                auth.gssapi_service_name.clone(),
+                deadline.into_std(),
+                cancellation,
+            )
+            .map_err(provider_error)?;
+            let handshake_request = SaslHandshakeRequest::new("GSSAPI");
+            let mut encoder = Encoder::with_capacity(64);
+            let pos = encoder.start_message();
+            RequestHeader::new(ApiKey::SaslHandshake, 1, 0)
+                .with_client_id(client_id)
+                .encode_v1(encoder.buffer_mut())?;
+            handshake_request.encode_v1(encoder.buffer_mut())?;
+            encoder.finish_message(pos)?;
+            stream
+                .write_all(&encoder.take())
+                .await
+                .map_err(KrafkaError::network)?;
+            stream.flush().await.map_err(KrafkaError::network)?;
+            let mut frame = Self::read_handshake_frame(stream, deadline, "SaslHandshake").await?;
+            let _header = ResponseHeader::decode(&mut frame, ApiKey::SaslHandshake, 1)?;
+            if !SaslHandshakeResponse::decode_v0(&mut frame)?.is_ok() {
+                return Err(KrafkaError::auth("broker rejected GSSAPI mechanism"));
+            }
+            let (mut conversation, mut step) =
+                client.start(request).await.map_err(provider_error)?;
+            for _ in 0..10 {
+                Self::send_sasl_authenticate(stream, &step.token, client_id).await?;
+                let response = Self::read_sasl_authenticate_response(stream, deadline).await?;
+                if !response.error_code.is_ok() {
+                    // Never reflect untrusted server text or token bytes.
+                    return Err(KrafkaError::auth("broker rejected GSSAPI authentication"));
+                }
+                if step.final_client_response {
+                    if !response.auth_bytes.is_empty() {
+                        return Err(KrafkaError::auth("unexpected final GSSAPI token"));
+                    }
+                    conversation
+                        .confirm_broker_success()
+                        .map_err(provider_error)?;
+                    if !conversation.is_complete() {
+                        return Err(KrafkaError::auth("GSSAPI completion state rejected"));
+                    }
+                    return Ok(response.session_lifetime_ms);
+                }
+                step = conversation
+                    .step(zeroize::Zeroizing::new(response.auth_bytes))
+                    .await
+                    .map_err(provider_error)?;
+            }
+            Err(KrafkaError::auth("GSSAPI challenge round limit exceeded"))
+        })
+        .await
+        .map_err(|_| KrafkaError::timeout("GSSAPI handshake"))?
     }
 
     /// Send a SaslAuthenticate v1 request on a raw stream.

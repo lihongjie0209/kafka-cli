@@ -289,7 +289,10 @@ impl ConnectionPool {
     /// background sweep task. Without that call, connections are never evicted
     /// **automatically** (though [`Self::evict_idle`] can still be called
     /// manually, regardless of [`Self::with_max_idle`]).
-    pub fn new(config: ConnectionConfig) -> Self {
+    pub fn new(mut config: ConnectionConfig) -> Self {
+        if let Some(auth) = &mut config.auth {
+            auth.fresh_gssapi_client();
+        }
         Self {
             state: RwLock::new(PoolState::new()),
             connecting: Arc::new(Mutex::new(AHashMap::new())),
@@ -308,9 +311,12 @@ impl ConnectionPool {
     /// Call [`Self::start_idle_evictor`] on the resulting `Arc<Self>` to
     /// activate the background sweep, or call [`Self::evict_idle`] manually.
     pub fn with_retry_config(
-        config: ConnectionConfig,
+        mut config: ConnectionConfig,
         retry_config: ConnectionRetryConfig,
     ) -> Self {
+        if let Some(auth) = &mut config.auth {
+            auth.fresh_gssapi_client();
+        }
         Self {
             state: RwLock::new(PoolState::new()),
             connecting: Arc::new(Mutex::new(AHashMap::new())),

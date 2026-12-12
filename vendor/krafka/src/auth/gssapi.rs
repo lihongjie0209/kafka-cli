@@ -18,11 +18,17 @@ pub type GssapiStart = (Box<dyn GssapiConversation>, GssapiStep);
 /// Safe error categories; never wrap arbitrary C/provider error text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GssapiError {
+    /// The identity or broker authentication was rejected.
     Authentication,
+    /// The peer or conversation violated the expected protocol state.
     Protocol,
+    /// The requesting client was cancelled.
     Cancelled,
+    /// The original absolute handshake deadline expired.
     Deadline,
+    /// The bounded native executor cannot accept more work.
     Capacity,
+    /// A required provider or native resource is unavailable.
     Unavailable,
 }
 impl fmt::Display for GssapiError {
@@ -48,6 +54,7 @@ pub struct GssapiRequest {
     cancellation: Arc<AtomicBool>,
 }
 impl GssapiRequest {
+    /// Validate owned target inputs and preserve the original deadline.
     pub fn new(
         hostname: String,
         service: String,
@@ -69,18 +76,22 @@ impl GssapiRequest {
         })
     }
     #[must_use]
+    /// Return the broker hostname used for service-principal construction.
     pub fn hostname(&self) -> &str {
         &self.hostname
     }
     #[must_use]
+    /// Return the explicit Kerberos service name.
     pub fn service_name(&self) -> &str {
         &self.service
     }
     #[must_use]
+    /// Return the absolute deadline shared by every handshake step.
     pub const fn deadline(&self) -> Instant {
         self.deadline
     }
     #[must_use]
+    /// Share cancellation with bounded native work.
     pub fn cancellation_flag(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.cancellation)
     }
@@ -93,6 +104,7 @@ impl fmt::Debug for GssapiRequest {
 
 /// Client output that must be sent in `SaslAuthenticate`.
 pub struct GssapiStep {
+    /// Sensitive client token to send in the next authentication request.
     pub token: Zeroizing<Vec<u8>>,
     /// Transport MUST still read and validate the final broker response.
     pub final_client_response: bool,
@@ -105,14 +117,17 @@ impl fmt::Debug for GssapiStep {
 
 /// Fast factory: create isolated lazy session per logical client, no KDC IO.
 pub trait GssapiClientFactory: Send + Sync {
+    /// Construct a fresh lazy session without performing network or GSS IO.
     fn create_client(&self) -> Result<Arc<dyn GssapiClientProvider>, GssapiError>;
 }
 /// Shared within ONE client's connections, never across factory clients.
 pub trait GssapiClientProvider: Send + Sync {
+    /// Create an owned connection conversation and its explicit initial token.
     fn start(&self, request: GssapiRequest) -> GssapiFuture<'static, GssapiStart>;
 }
 /// One connection/context; no concurrent step calls on the same context.
 pub trait GssapiConversation: Send {
+    /// Consume one broker challenge without borrowing native inputs in flight.
     fn step(&mut self, challenge: Zeroizing<Vec<u8>>) -> GssapiFuture<'_, GssapiStep>;
     /// Call ONLY after a successful broker reply to `final_client_response`.
     fn confirm_broker_success(&mut self) -> Result<(), GssapiError>;
@@ -125,6 +140,7 @@ pub trait GssapiConversation: Send {
 pub struct GssapiFactoryHandle(Arc<dyn GssapiClientFactory>);
 impl GssapiFactoryHandle {
     #[must_use]
+    /// Retain a provider factory without constructing a credential session.
     pub fn new(factory: Arc<dyn GssapiClientFactory>) -> Self {
         Self(factory)
     }
@@ -152,6 +168,7 @@ struct ClientState {
 pub struct GssapiClientHandle(Arc<ClientState>);
 impl GssapiClientHandle {
     #[must_use]
+    /// Lazily initialize this client's session and start one connection.
     pub fn start(&self, request: GssapiRequest) -> GssapiFuture<'static, GssapiStart> {
         // Factory creation is contractually fast/no C IO. Creation errors are
         // cached as safe categories rather than retried in an unbounded loop.
