@@ -60,12 +60,16 @@ def main():
     parser.add_argument("--full-routes", action="store_true", help="also require native producer/consumer and krafka ApiVersions")
     parser.add_argument("--file-cache-only", action="store_true", help="finite FILE-cache readback after initial full acceptance")
     parser.add_argument("--generation-isolation-only", action="store_true", help="finite real reacquisition/lease/identity scenarios")
+    parser.add_argument("--sdk-probe", type=Path, help="precompiled native-gssapi test executable")
+    parser.add_argument("--sdk-lifecycle-only", action="store_true", help="real same-process NativeClient identity lifecycle")
     parser.add_argument("--prepare-only", action="store_true", help="write assets only; NOT login acceptance")
     args = parser.parse_args()
-    if sum([args.file_cache_only, args.generation_isolation_only, args.full_routes]) > 1:
+    if sum([args.file_cache_only, args.generation_isolation_only, args.sdk_lifecycle_only, args.full_routes]) > 1:
         parser.error("select one fixture phase")
     if (args.file_cache_only or args.generation_isolation_only) and not args.credential_probe:
         parser.error("credential ownership phases require --credential-probe")
+    if args.sdk_lifecycle_only and not args.sdk_probe:
+        parser.error("--sdk-lifecycle-only requires --sdk-probe")
     root = Path(tempfile.mkdtemp(prefix="kafka-native-gssapi-"))
     root.chmod(0o700)
     realm = "CLI.GSS.TEST"
@@ -168,8 +172,8 @@ sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required useKeyTab
     processes = []
     password = secrets.token_urlsafe(32)
 
-    def run(label, command, expected=True, input_data=None, timeout=35, stdout_only=False, defer=False):
-        result = subprocess.run(list(map(str, command)), input=input_data, env=env,
+    def run(label, command, expected=True, input_data=None, timeout=35, stdout_only=False, defer=False, extra_env=None):
+        result = subprocess.run(list(map(str, command)), input=input_data, env=env | (extra_env or {}),
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
         stdout = result.stdout.decode(errors="replace")
         output = stdout + result.stderr.decode(errors="replace")
@@ -274,6 +278,29 @@ sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required useKeyTab
             if digest(cache) != source_hash:
                 raise AssertionError("product modified source FILE credential cache")
             summary.update(status="passed", login_verified=True, file_cache_sha256=source_hash, phase="FILE-cache")
+            return
+        if args.sdk_lifecycle_only:
+            run("bob-sdk-topic-visibility", java("org.apache.kafka.tools.AclCommand", "--bootstrap-server", f"127.0.0.1:{plain}",
+                                               "--add", "--allow-principal", "User:bob", "--operation", "Describe", "--topic", "gss-owned-topic"))
+            stages = root / "sdk-stages.jsonl"
+            output = run("sdk-client-lifecycle", [args.sdk_probe.resolve(), "--exact", "native::native_clients_preserve_credential_isolation",
+                                                 "--ignored", "--nocapture", "--test-threads=1"], extra_env={
+                "KAFKA_GSS_SDK_BOOTSTRAP": f"localhost:{sasl}",
+                "KAFKA_GSS_SDK_ALICE_CONFIG": str(root / "alice-native.properties"),
+                "KAFKA_GSS_SDK_BOB_CONFIG": str(root / "bob-native.properties"),
+                "KAFKA_GSS_SDK_STAGE_FILE": str(stages),
+            })
+            if "GSS_SDK_CLIENT_LIFECYCLE_OK" not in output:
+                raise AssertionError("actual ignored SDK test did not run")
+            records = [json.loads(line) for line in stages.read_text().splitlines()]
+            if len({record["pid"] for record in records}) != 1 or [record["stage"] for record in records] != [
+                "pair-initial-begin", "pair-initial-end", "alice-dropped", "pair-fresh-begin", "pair-fresh-end", "all-clients-dropped"
+            ]:
+                raise AssertionError("SDK test lacks same-process complete ownership stages")
+            audit = "\n".join(file.read_text(errors="replace") for file in (root / "logs").glob("*authoriz*"))
+            if audit.count("Principal = User:bob is Denied operation = DESCRIBE_CONFIGS") < 2:
+                raise AssertionError("exclusive SDK phase lacks two actual bob authorization denials")
+            summary.update(status="passed", login_verified=True, phase="SDK-client-lifecycle", sdk_pid=records[0]["pid"])
             return
         if args.generation_isolation_only:
             run("short-keytab-lifetime", [tools["kadmin.local"], "-r", realm, "-q", "modprinc -maxlife 20seconds alice@" + realm])
