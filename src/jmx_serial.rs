@@ -85,8 +85,35 @@ pub fn write_utf(output: &mut Vec<u8>, value: &str) -> Result<()> {
 }
 
 pub fn string(output: &mut Vec<u8>, value: &str) -> Result<()> {
-    output.push(0x74);
-    write_utf(output, value)
+    let bytes = encode_utf(value);
+    if bytes.len() > LIMIT {
+        return Err(invalid("string exceeds 8 MiB"));
+    }
+    if let Ok(length) = u16::try_from(bytes.len()) {
+        output.push(0x74);
+        output.extend_from_slice(&length.to_be_bytes());
+    } else {
+        output.push(0x7c);
+        output.extend_from_slice(&(bytes.len() as u64).to_be_bytes());
+    }
+    output.extend_from_slice(&bytes);
+    Ok(())
+}
+
+pub fn string_array(output: &mut Vec<u8>, values: &[&str]) -> Result<()> {
+    output.extend_from_slice(b"\x75\x72");
+    write_utf(output, "[Ljava.lang.String;")?;
+    output.extend_from_slice(&(-5_921_575_005_990_323_385i64).to_be_bytes());
+    output.extend_from_slice(b"\x02\0\0\x70\x78\x70");
+    output.extend_from_slice(
+        &u32::try_from(values.len())
+            .map_err(|_| invalid("string array length"))?
+            .to_be_bytes(),
+    );
+    for value in values {
+        string(output, value)?;
+    }
+    Ok(())
 }
 
 #[derive(Debug)]
@@ -545,6 +572,32 @@ mod tests {
             Decoder::new(&[0x7a, 0x7f, 0xff, 0xff, 0xff][..])
                 .value(0)
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn long_strings_and_string_arrays_use_standard_serialization() {
+        let long = "界".repeat(30_000);
+        let mut bytes = Vec::new();
+        string(&mut bytes, &long).unwrap();
+        assert_eq!(bytes[0], 0x7c);
+        assert_eq!(
+            Decoder::new(bytes.as_slice())
+                .value(0)
+                .unwrap()
+                .json()
+                .unwrap(),
+            long
+        );
+        let mut bytes = Vec::new();
+        string_array(&mut bytes, &["Value", "\0😀"]).unwrap();
+        assert_eq!(
+            Decoder::new(bytes.as_slice())
+                .value(0)
+                .unwrap()
+                .json()
+                .unwrap(),
+            serde_json::json!(["Value", "\0😀"])
         );
     }
 }

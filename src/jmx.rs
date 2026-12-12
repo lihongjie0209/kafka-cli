@@ -9,6 +9,8 @@ use crate::{
     output::{self, OutputFormat},
 };
 
+#[path = "jmx_queries.rs"]
+mod queries;
 #[path = "jmx_serial.rs"]
 mod serial;
 #[path = "jmx_transport.rs"]
@@ -23,7 +25,7 @@ pub struct Args {
         default_value = "service:jmx:rmi:///jndi/rmi://localhost:9999/jmxrmi"
     )]
     pub jmx_url: String,
-    /// Exact `MBean` name (repeatable).
+    /// `MBean` name or wildcard pattern (repeatable; absent means discover all).
     #[arg(long)]
     pub object_name: Vec<String>,
     /// Comma-separated attributes to query.
@@ -249,15 +251,11 @@ fn credentials(property: Option<&str>) -> Result<Vec<u8>> {
     let Some(property) = property else {
         return Ok(vec![0x70]);
     };
-    let (username, password) = property
+    let pair = property
         .split_once('=')
         .ok_or_else(|| Error::Usage("--jmx-auth-prop requires username=password".into()))?;
-    let mut output = b"\x75\x72".to_vec();
-    serial::write_utf(&mut output, "[Ljava.lang.String;")?;
-    output.extend_from_slice(&(-5_921_575_005_990_323_385i64).to_be_bytes());
-    output.extend_from_slice(b"\x02\0\0\x70\x78\x70\0\0\0\x02");
-    serial::string(&mut output, username)?;
-    serial::string(&mut output, password)?;
+    let mut output = Vec::new();
+    serial::string_array(&mut output, &<[&str; 2]>::from(pair))?;
     Ok(output)
 }
 
@@ -269,41 +267,14 @@ struct Row {
     error: Option<String>,
 }
 
-struct Query {
-    object_name: String,
-    attribute: String,
-    request: Vec<u8>,
+struct Selection {
+    patterns: Vec<String>,
+    attributes: Vec<String>,
 }
 
-fn query_arguments(names: &[String], attributes: &[&str]) -> Result<Vec<Query>> {
-    let mut queries = Vec::new();
-    for name in names {
-        for attribute in attributes {
-            let mut request = Vec::new();
-            object_name(&mut request, name)?;
-            serial::string(&mut request, attribute)?;
-            request.push(0x70);
-            queries.push(Query {
-                object_name: name.clone(),
-                attribute: (*attribute).into(),
-                request,
-            });
-        }
-    }
-    Ok(queries)
-}
-
-fn selection(args: &Args) -> Result<Vec<Query>> {
+fn selection(args: &Args) -> Result<Selection> {
     if !args.one_time && args.reporting_interval != -1 {
         return Err(Error::Unsupported("native JRMP currently requires --one-time or --reporting-interval -1; continuous polling needs DGC lease renewal".into()));
-    }
-    if args.object_name.is_empty()
-        || args
-            .object_name
-            .iter()
-            .any(|name| name.contains(['*', '?']))
-    {
-        return Err(Error::Unsupported("native JRMP currently requires exact --object-name selections; wildcard discovery is not implemented".into()));
     }
     let attributes = args
         .attributes
@@ -319,10 +290,23 @@ fn selection(args: &Args) -> Result<Vec<Query>> {
             "attributes must be nonempty and timeout must be positive".into(),
         ));
     }
-    query_arguments(&args.object_name, &attributes)
+    // Validate encoding before allocating a remote session. Actual name matching
+    // and filtering are performed by the server's standard queryNames API.
+    for text in args
+        .object_name
+        .iter()
+        .map(String::as_str)
+        .chain(attributes.iter().copied())
+    {
+        serial::string(&mut Vec::new(), text)?;
+    }
+    Ok(Selection {
+        patterns: args.object_name.clone(),
+        attributes: attributes.into_iter().map(str::to_owned).collect(),
+    })
 }
 
-/// Execute exact one-shot `MBean` attribute queries over native JRMP.
+/// Execute one-shot `MBean` attribute queries over native JRMP.
 pub fn execute(args: &Args, format: OutputFormat) -> Result<()> {
     // TLS owns a runtime on this bounded worker thread; CLI execution may already
     // be inside Tokio, so nesting block_on on the caller would panic.
@@ -363,7 +347,7 @@ fn execute_inner(args: &Args, format: OutputFormat) -> Result<()> {
         )?
         .as_ref(),
     )?;
-    let (rows, mut errors, tls_failed) = read_queries(&transport, &connection, queries, timeout);
+    let (rows, mut errors, tls_failed) = read_selection(&transport, &connection, &queries, timeout);
     let close = if tls_failed {
         Err(Error::Usage(
             "session close unverified after TLS verification failure; no reconnect attempted"
@@ -381,7 +365,7 @@ fn execute_inner(args: &Args, format: OutputFormat) -> Result<()> {
         )
         .map(|_| ())
     };
-    let total = rows.len() + usize::from(close.is_err());
+    let total = rows.len().max(errors.len()) + usize::from(close.is_err());
     if let Err(error) = close {
         errors.push(format!("JMX session close failed: {error}"));
     }
@@ -408,49 +392,25 @@ fn execute_inner(args: &Args, format: OutputFormat) -> Result<()> {
     }
 }
 
-fn read_queries(
+fn read_selection(
     transport: &transport::Transport,
     connection: &Remote,
-    queries: Vec<Query>,
+    selection: &Selection,
     timeout: Duration,
 ) -> (Vec<Row>, Vec<String>, bool) {
-    let mut rows = Vec::new();
-    let mut errors = Vec::new();
-    let mut tls_failed = false;
-    for query in queries {
-        let result = if tls_failed {
-            Err(Error::Usage(
-                "attribute not attempted after TLS verification failure".into(),
-            ))
-        } else {
-            invoke(
-                transport,
-                connection,
-                -1,
-                -1_089_783_104_982_388_203,
-                &query.request,
-                timeout,
-                false,
-            )
-            .and_then(|value| value.json())
-        };
-        let (value, error) = match result {
-            Ok(value) => (value, None),
-            Err(error) => {
-                tls_failed |= matches!(&error, Error::Krafka(krafka::KrafkaError::Auth { .. }));
-                let message = error.to_string();
-                errors.push(message.clone());
-                (serde_json::Value::Null, Some(message))
-            }
-        };
-        rows.push(Row {
-            object_name: query.object_name,
-            attribute: query.attribute,
-            value,
-            error,
-        });
+    match queries::read_patterns(
+        transport,
+        connection,
+        &selection.patterns,
+        &selection.attributes,
+        timeout,
+    ) {
+        Ok(rows) => (rows, Vec::new(), false),
+        Err(error) => {
+            let tls_failed = matches!(&error, Error::Krafka(krafka::KrafkaError::Auth { .. }));
+            (Vec::new(), vec![error.to_string()], tls_failed)
+        }
     }
-    (rows, errors, tls_failed)
 }
 
 #[cfg(test)]
