@@ -219,6 +219,10 @@ jobs:
         env:
           KAFKA_PERF_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.3.1
         run: cargo test --locked --features bundled --test kafka_perf_native_integration -- --ignored --nocapture
+      - name: Verify DeleteRecords high-watermark sentinel
+        env:
+          KAFKA_OPERATIONS_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.3.1
+        run: cargo test --locked --features bundled --test kafka_delete_records_integration -- --ignored --nocapture
 
   kafka-controller-integration:
     runs-on: ubuntu-latest
