@@ -1,5 +1,9 @@
 # Native GSSAPI: next bounded integration (pending real login)
 
+Historical interface proposal below: the independent modules are now implemented
+in fcd707c; see GSSAPI_CONTEXT_FOUNDATION.md for authoritative APIs/local evidence.
+Network/SDK integration and real login are still separate acceptance gates.
+
 The foundation's standalone9 tests prove local API/ABI behavior only. This file
 and `verify_gssapi_native.py` prepare the next independent real KDC/Kafka stage.
 No SDK/auth/Cargo file is changed by these fixture assets.
