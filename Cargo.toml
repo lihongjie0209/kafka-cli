@@ -27,6 +27,11 @@ path = "src/lib.rs"
 name = "kafka"
 path = "src/main.rs"
 
+[[example]]
+name = "gssapi_acceptance_probe"
+path = "examples/gssapi_acceptance_probe.rs"
+required-features = ["native-gssapi"]
+
 [dependencies]
 anyhow = "1.0"
 base64 = "0.22"
