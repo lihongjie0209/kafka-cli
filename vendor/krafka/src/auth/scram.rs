@@ -151,6 +151,8 @@ pub struct ScramClient {
     mechanism: ScramMechanism,
     /// Channel binding configuration.
     channel_binding: ChannelBinding,
+    /// Kafka delegation-token authentication (included in the signed transcript).
+    token_auth: bool,
     /// Client nonce.
     client_nonce: String,
     /// Current state.
@@ -186,11 +188,18 @@ impl ScramClient {
             password: Zeroizing::new(password.to_string()),
             mechanism,
             channel_binding,
+            token_auth: false,
             client_nonce,
             state: ScramState::Initial,
             client_first_bare: Zeroizing::new(String::new()),
             server_signature: None,
         }
+    }
+
+    /// Enable Kafka delegation-token authentication without altering credentials.
+    pub fn with_token_auth(mut self, enabled: bool) -> Self {
+        self.token_auth = enabled;
+        self
     }
 
     /// Get the current state.
@@ -226,6 +235,9 @@ impl ScramClient {
         // client-first-message-bare
         self.client_first_bare =
             Zeroizing::new(format!("n={},r={}", escaped_username, self.client_nonce));
+        if self.token_auth {
+            self.client_first_bare.push_str(",tokenauth=true");
+        }
 
         // Full client-first-message
         let message = format!("{}{}", gs2_header, *self.client_first_bare);

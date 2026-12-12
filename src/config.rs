@@ -23,6 +23,7 @@ pub fn client_config(bootstrap: &str, path: Option<&Path>) -> Result<ClientConfi
         None => HashMap::new(),
     };
     values.insert("bootstrap.servers".into(), bootstrap.into());
+    token_auth(&values)?;
 
     let mut config = ClientConfig::new();
     for (key, value) in values {
@@ -55,6 +56,7 @@ pub async fn protocol_admin(
 }
 
 pub(crate) fn protocol_auth(values: &HashMap<String, String>) -> Result<Option<AuthConfig>> {
+    let token_auth = token_auth(values)?;
     let security = values
         .get("security.protocol")
         .map_or("PLAINTEXT", String::as_str)
@@ -95,6 +97,7 @@ pub(crate) fn protocol_auth(values: &HashMap<String, String>) -> Result<Option<A
     };
     let mechanism = values
         .get("sasl.mechanism")
+        .or_else(|| values.get("sasl.mechanisms"))
         .map_or("PLAIN", String::as_str)
         .to_ascii_uppercase();
     let auth = match (security.as_str(), mechanism.as_str()) {
@@ -139,7 +142,41 @@ pub(crate) fn protocol_auth(values: &HashMap<String, String>) -> Result<Option<A
             )));
         }
     };
-    Ok(auth)
+    Ok(auth.map(|auth| auth.with_scram_token_auth(token_auth)))
+}
+
+fn token_auth(values: &HashMap<String, String>) -> Result<bool> {
+    let enabled = match values
+        .get("sasl.token.auth")
+        .map(|value| value.to_ascii_lowercase())
+    {
+        None => false,
+        Some(value) if value == "false" => false,
+        Some(value) if value == "true" => true,
+        Some(_) => {
+            return Err(Error::Config(
+                "sasl.token.auth must be true or false".into(),
+            ));
+        }
+    };
+    if enabled {
+        let protocol = values
+            .get("security.protocol")
+            .map(|value| value.to_ascii_uppercase());
+        let mechanism = values
+            .get("sasl.mechanism")
+            .or_else(|| values.get("sasl.mechanisms"))
+            .map(|value| value.to_ascii_uppercase());
+        if !matches!(protocol.as_deref(), Some("SASL_SSL" | "SASL_PLAINTEXT"))
+            || !matches!(
+                mechanism.as_deref(),
+                Some("SCRAM-SHA-256" | "SCRAM-SHA-512")
+            )
+        {
+            return Err(Error::Config("sasl.token.auth requires SASL_SSL or SASL_PLAINTEXT with SCRAM-SHA-256 or SCRAM-SHA-512".into()));
+        }
+    }
+    Ok(enabled)
 }
 
 pub(crate) fn normalize_key(key: &str) -> &str {
@@ -157,6 +194,80 @@ mod tests {
     use std::io::Write;
 
     use super::*;
+
+    #[test]
+    fn native_token_auth_defaults_to_false_and_reports_the_configured_value() {
+        let native = client_config("localhost:9092", None)
+            .unwrap()
+            .create_native_config()
+            .expect("create linked native SDK config");
+        assert_eq!(native.get("sasl.token.auth").unwrap(), "false");
+        let mut config = ClientConfig::new();
+        config.set("sasl.token.auth", "true");
+        let native = config.create_native_config().unwrap();
+        assert_eq!(native.get("sasl.token.auth").unwrap(), "true");
+    }
+
+    #[test]
+    fn delegation_token_configuration_is_shared_by_native_and_protocol_transports() {
+        for protocol in ["SASL_PLAINTEXT", "SASL_SSL"] {
+            for mechanism in ["SCRAM-SHA-256", "SCRAM-SHA-512"] {
+                let values = HashMap::from([
+                    ("security.protocol".into(), protocol.into()),
+                    ("sasl.mechanism".into(), mechanism.into()),
+                    ("sasl.token.auth".into(), "true".into()),
+                    ("sasl.username".into(), "token-id".into()),
+                    ("sasl.password".into(), "token-hmac-secret".into()),
+                ]);
+                let auth = protocol_auth(&values).unwrap().unwrap();
+                assert!(auth.scram_token_auth());
+                assert!(!format!("{auth:?}").contains("token-hmac-secret"));
+                let mut file = tempfile::NamedTempFile::new().unwrap();
+                for (key, value) in values {
+                    writeln!(file, "{key}={value}").unwrap();
+                }
+                client_config("localhost:9092", Some(file.path()))
+                    .unwrap()
+                    .create_native_config()
+                    .expect("native SDK recognizes sasl.token.auth");
+            }
+        }
+    }
+
+    #[test]
+    fn delegation_token_flag_requires_scram_and_rejects_invalid_boolean_without_echoing_it() {
+        for protocol in ["SSL", "PLAINTEXT", "SASL_SSL", "SASL_PLAINTEXT"] {
+            let values = HashMap::from([
+                ("security.protocol".into(), protocol.into()),
+                ("sasl.mechanism".into(), "PLAIN".into()),
+                ("sasl.token.auth".into(), "true".into()),
+            ]);
+            assert!(
+                protocol_auth(&values)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("SCRAM")
+            );
+        }
+        let values = HashMap::from([("sasl.token.auth".into(), "not-a-boolean-secret".into())]);
+        let error = protocol_auth(&values).unwrap_err().to_string();
+        assert!(error.contains("true or false"));
+        assert!(!error.contains("not-a-boolean-secret"));
+    }
+
+    #[test]
+    fn token_extension_is_signed_without_disclosing_the_hmac_in_client_first_message() {
+        use krafka::auth::{ChannelBinding, ScramClient, ScramMechanism};
+        for mechanism in [ScramMechanism::Sha256, ScramMechanism::Sha512] {
+            let mut client =
+                ScramClient::new("token-id", "hmac-secret", mechanism, ChannelBinding::None)
+                    .with_token_auth(true);
+            let first = String::from_utf8(client.client_first_message()).unwrap();
+            assert!(first.starts_with("n,,n=token-id,r="));
+            assert!(first.ends_with(",tokenauth=true"));
+            assert!(!first.contains("hmac-secret"));
+        }
+    }
 
     #[test]
     fn tls_client_identity_requires_both_certificate_and_private_key() {

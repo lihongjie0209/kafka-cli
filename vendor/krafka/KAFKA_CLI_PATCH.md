@@ -14,6 +14,14 @@ The CLI uses it for SCRAM-SHA-256/512 over TLS rather than process environment
 mutation. Kafka lacks SCRAM-PLUS, so the CLI explicitly disables the upstream
 SCRAM channel-binding extension while retaining TLS certificate verification.
 
+Delegation-token delta: AuthConfig::with_scram_token_auth and
+ScramClient::with_token_auth append tokenauth=true to client-first-message-bare.
+The existing SCRAM proof calculation signs the full message including this
+extension. SASL authenticator construction passes the flag for SHA-256/512;
+default password authentication remains false. Token ID/HMAC use the existing
+redacted username/password credential types. No environment workaround is used.
+The token-only upstream delta is recorded in delegation-token.patch.
+
 Share delta (all in src/share_consumer/mod.rs):
 
 - Clamp the connection timeout to the request timeout so a bounded request below

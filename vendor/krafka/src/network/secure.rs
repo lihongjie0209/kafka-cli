@@ -257,12 +257,15 @@ impl SaslAuthenticator {
                 Ok(Some(Self {
                     mechanism: SaslMechanism::ScramSha256,
                     plain_credentials: None,
-                    scram_client: Some(ScramClient::new(
-                        &creds.username,
-                        &creds.password,
-                        ScramMechanism::Sha256,
-                        channel_binding,
-                    )),
+                    scram_client: Some(
+                        ScramClient::new(
+                            &creds.username,
+                            &creds.password,
+                            ScramMechanism::Sha256,
+                            channel_binding,
+                        )
+                        .with_token_auth(auth.scram_token_auth),
+                    ),
                     msk_iam_authenticator: None,
                     msk_iam_complete: false,
                     oauthbearer_token: None,
@@ -277,12 +280,15 @@ impl SaslAuthenticator {
                 Ok(Some(Self {
                     mechanism: SaslMechanism::ScramSha512,
                     plain_credentials: None,
-                    scram_client: Some(ScramClient::new(
-                        &creds.username,
-                        &creds.password,
-                        ScramMechanism::Sha512,
-                        channel_binding,
-                    )),
+                    scram_client: Some(
+                        ScramClient::new(
+                            &creds.username,
+                            &creds.password,
+                            ScramMechanism::Sha512,
+                            channel_binding,
+                        )
+                        .with_token_auth(auth.scram_token_auth),
+                    ),
                     msk_iam_authenticator: None,
                     msk_iam_complete: false,
                     oauthbearer_token: None,

@@ -1,0 +1,122 @@
+--- a/src/auth/mod.rs
++++ b/src/auth/mod.rs
+@@ -650,6 +650,8 @@
+     /// man-in-the-middle. See [`AuthConfig::with_scram_channel_binding`] for
+     /// when to turn it off.
+     pub(crate) scram_channel_binding: bool,
++    /// Whether SCRAM credentials contain a Kafka delegation token ID/HMAC.
++    pub(crate) scram_token_auth: bool,
+ }
+ 
+ impl Default for AuthConfig {
+@@ -667,11 +669,24 @@
+             // Secure by default: bind SCRAM to the TLS session whenever the
+             // peer presents a certificate.
+             scram_channel_binding: true,
++            scram_token_auth: false,
+         }
+     }
+ }
+ 
+ impl AuthConfig {
++    /// Set Kafka delegation-token authentication for SCRAM credentials.
++    /// The token ID is the username and its base64 HMAC is the password.
++    pub fn with_scram_token_auth(mut self, enabled: bool) -> Self {
++        self.scram_token_auth = enabled;
++        self
++    }
++
++    /// Whether the SCRAM exchange uses the Kafka tokenauth extension.
++    pub fn scram_token_auth(&self) -> bool {
++        self.scram_token_auth
++    }
++
+     /// Create a plaintext (no auth) configuration.
+     pub fn plaintext() -> Self {
+         Self {
+--- a/src/auth/scram.rs
++++ b/src/auth/scram.rs
+@@ -151,6 +151,8 @@
+     mechanism: ScramMechanism,
+     /// Channel binding configuration.
+     channel_binding: ChannelBinding,
++    /// Kafka delegation-token authentication (included in the signed transcript).
++    token_auth: bool,
+     /// Client nonce.
+     client_nonce: String,
+     /// Current state.
+@@ -186,11 +188,18 @@
+             password: Zeroizing::new(password.to_string()),
+             mechanism,
+             channel_binding,
++            token_auth: false,
+             client_nonce,
+             state: ScramState::Initial,
+             client_first_bare: Zeroizing::new(String::new()),
+             server_signature: None,
+         }
++    }
++
++    /// Enable Kafka delegation-token authentication without altering credentials.
++    pub fn with_token_auth(mut self, enabled: bool) -> Self {
++        self.token_auth = enabled;
++        self
+     }
+ 
+     /// Get the current state.
+@@ -226,6 +235,9 @@
+         // client-first-message-bare
+         self.client_first_bare =
+             Zeroizing::new(format!("n={},r={}", escaped_username, self.client_nonce));
++        if self.token_auth {
++            self.client_first_bare.push_str(",tokenauth=true");
++        }
+ 
+         // Full client-first-message
+         let message = format!("{}{}", gs2_header, *self.client_first_bare);
+--- a/src/network/secure.rs
++++ b/src/network/secure.rs
+@@ -257,12 +257,15 @@
+                 Ok(Some(Self {
+                     mechanism: SaslMechanism::ScramSha256,
+                     plain_credentials: None,
+-                    scram_client: Some(ScramClient::new(
+-                        &creds.username,
+-                        &creds.password,
+-                        ScramMechanism::Sha256,
+-                        channel_binding,
+-                    )),
++                    scram_client: Some(
++                        ScramClient::new(
++                            &creds.username,
++                            &creds.password,
++                            ScramMechanism::Sha256,
++                            channel_binding,
++                        )
++                        .with_token_auth(auth.scram_token_auth),
++                    ),
+                     msk_iam_authenticator: None,
+                     msk_iam_complete: false,
+                     oauthbearer_token: None,
+@@ -277,12 +280,15 @@
+                 Ok(Some(Self {
+                     mechanism: SaslMechanism::ScramSha512,
+                     plain_credentials: None,
+-                    scram_client: Some(ScramClient::new(
+-                        &creds.username,
+-                        &creds.password,
+-                        ScramMechanism::Sha512,
+-                        channel_binding,
+-                    )),
++                    scram_client: Some(
++                        ScramClient::new(
++                            &creds.username,
++                            &creds.password,
++                            ScramMechanism::Sha512,
++                            channel_binding,
++                        )
++                        .with_token_auth(auth.scram_token_auth),
++                    ),
+                     msk_iam_authenticator: None,
+                     msk_iam_complete: false,
+                     oauthbearer_token: None,

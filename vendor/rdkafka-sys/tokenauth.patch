@@ -1,0 +1,51 @@
+--- a/librdkafka/src/rdkafka_conf.h
++++ b/librdkafka/src/rdkafka_conf.h
+@@ -326,6 +326,7 @@
+                 mtx_t lock;
+                 char *username;
+                 char *password;
++                rd_bool_t token_auth;
+ #if WITH_SASL_SCRAM
+                 /* SCRAM EVP-wrapped hash function
+                  * (return value from EVP_shaX()) */
+--- a/librdkafka/src/rdkafka_conf.c
++++ b/librdkafka/src/rdkafka_conf.c
+@@ -1029,6 +1029,10 @@
+     {_RK_GLOBAL | _RK_HIGH | _RK_SENSITIVE, "sasl.password", _RK_C_STR,
+      _RK(sasl.password),
+      "SASL password for use with the PLAIN and SASL-SCRAM-.. mechanism"},
++    {_RK_GLOBAL, "sasl.token.auth", _RK_C_BOOL, _RK(sasl.token_auth),
++     "Authenticate with a Kafka delegation token using SASL/SCRAM. "
++     "sasl.username is the token ID and sasl.password is the base64 HMAC.",
++     0, 1, 0},
+     {_RK_GLOBAL | _RK_SENSITIVE, "sasl.oauthbearer.config", _RK_C_STR,
+      _RK(sasl.oauthbearer_config),
+      "SASL/OAUTHBEARER configuration. The format is "
+--- a/librdkafka/src/rdkafka_sasl_scram.c
++++ b/librdkafka/src/rdkafka_sasl_scram.c
+@@ -601,6 +601,7 @@
+ rd_kafka_sasl_scram_build_client_first_message(rd_kafka_transport_t *rktrans,
+                                                rd_chariov_t *out) {
+         char *sasl_username;
++        const char *token_extension;
+         struct rd_kafka_sasl_scram_state *state = rktrans->rktrans_sasl.state;
+         rd_kafka_conf_t *conf = &rktrans->rktrans_rkb->rkb_rk->rk_conf;
+ 
+@@ -610,12 +611,13 @@
+         sasl_username = rd_kafka_sasl_safe_string(conf->sasl.username);
+         mtx_unlock(&conf->sasl.lock);
+ 
+-        out->size =
+-            strlen("n,,n=,r=") + strlen(sasl_username) + state->cnonce.size;
++        token_extension = conf->sasl.token_auth ? ",tokenauth=true" : "";
++        out->size = strlen("n,,n=,r=") + strlen(sasl_username) +
++                    state->cnonce.size + strlen(token_extension);
+         out->ptr = rd_malloc(out->size + 1);
+ 
+-        rd_snprintf(out->ptr, out->size + 1, "n,,n=%s,r=%.*s", sasl_username,
+-                    (int)state->cnonce.size, state->cnonce.ptr);
++        rd_snprintf(out->ptr, out->size + 1, "n,,n=%s,r=%.*s%s", sasl_username,
++                    (int)state->cnonce.size, state->cnonce.ptr, token_extension);
+         rd_free(sasl_username);
+ 
+         /* Save client-first-message-bare (skip gs2-header) */

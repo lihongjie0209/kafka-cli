@@ -41,7 +41,7 @@ lz4_flex = { version = "0.11", features = ["frame"] }
 krafka = { version = "0.14", features = ["native-tls-roots", "unstable-protocol", "zstd"] }
 pbkdf2 = "0.12"
 rdkafka = { version = "0.39", features = ["tokio", "ssl"] }
-rdkafka-sys = "4.10.0"
+rdkafka-sys = "=4.10.0"
 regex = "1.11"
 ring = "0.17"
 serde = { version = "1.0", features = ["derive"] }
@@ -77,3 +77,4 @@ missing_panics_doc = { level = "allow", priority = 20 }
 # Auth API patch: vendor/krafka/KAFKA_CLI_PATCH.md
 [patch.crates-io]
 krafka = { path = "vendor/krafka" }
+rdkafka-sys = { path = "vendor/rdkafka-sys" }

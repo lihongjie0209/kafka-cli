@@ -650,6 +650,8 @@ pub struct AuthConfig {
     /// man-in-the-middle. See [`AuthConfig::with_scram_channel_binding`] for
     /// when to turn it off.
     pub(crate) scram_channel_binding: bool,
+    /// Whether SCRAM credentials contain a Kafka delegation token ID/HMAC.
+    pub(crate) scram_token_auth: bool,
 }
 
 impl Default for AuthConfig {
@@ -667,11 +669,24 @@ impl Default for AuthConfig {
             // Secure by default: bind SCRAM to the TLS session whenever the
             // peer presents a certificate.
             scram_channel_binding: true,
+            scram_token_auth: false,
         }
     }
 }
 
 impl AuthConfig {
+    /// Set Kafka delegation-token authentication for SCRAM credentials.
+    /// The token ID is the username and its base64 HMAC is the password.
+    pub fn with_scram_token_auth(mut self, enabled: bool) -> Self {
+        self.scram_token_auth = enabled;
+        self
+    }
+
+    /// Whether the SCRAM exchange uses the Kafka tokenauth extension.
+    pub fn scram_token_auth(&self) -> bool {
+        self.scram_token_auth
+    }
+
     /// Create a plaintext (no auth) configuration.
     pub fn plaintext() -> Self {
         Self {
