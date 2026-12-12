@@ -628,12 +628,12 @@ pub enum FeatureAction {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Show feature defaults for a Kafka release version.
+    /// Show built-in feature defaults (default 4.3.1 production; explicit 4.4 values use 4.4.0).
     VersionMapping {
         #[arg(long)]
         release_version: Option<String>,
     },
-    /// Show dependencies for feature levels.
+    /// Show built-in dependencies: 4.3.1 levels plus verified 4.4.0 additions.
     FeatureDependencies {
         #[arg(long, required = true)]
         feature: Vec<String>,

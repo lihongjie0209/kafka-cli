@@ -611,7 +611,7 @@ fn metadata_release(level: i16) -> Result<&'static str> {
 
 // Kafka 4.3.1 production Feature defaults: the bootstrap version selects a
 // default; it is not itself a dependency for an explicit feature override.
-fn production_defaults(level: i16) -> [(&'static str, i16); 6] {
+pub(crate) fn production_defaults(level: i16) -> [(&'static str, i16); 6] {
     [
         ("kraft.version", i16::from(level >= 21)),
         ("transaction.version", if level >= 24 { 2 } else { 0 }),
@@ -622,7 +622,7 @@ fn production_defaults(level: i16) -> [(&'static str, i16); 6] {
     ]
 }
 
-fn validate_feature_level(name: &str, level: i16) -> Result<()> {
+pub(crate) fn validate_feature_level(name: &str, level: i16) -> Result<()> {
     let maximum = match name {
         "transaction.version" => 2,
         "kraft.version"
@@ -649,6 +649,14 @@ fn version_mapping(release: Option<&str>) -> Result<String> {
     Ok(output)
 }
 
+/// Pure 4.3.1 dependency lookup shared with features queries. This does not
+/// change bootstrap defaults or the formatter's production-version guard.
+pub(crate) fn feature_dependency(name: &str, level: i16) -> Result<Option<(&'static str, i16)>> {
+    validate_feature_level(name, level)?;
+    Ok((name == "eligible.leader.replicas.version" && level == 1)
+        .then_some(("metadata.version", 23)))
+}
+
 fn feature_dependencies(features: &[String]) -> Result<String> {
     use std::fmt::Write as _;
     if features.is_empty() {
@@ -671,14 +679,11 @@ fn feature_dependencies(features: &[String]) -> Result<String> {
                 metadata_release(level)?
             )
             .map_err(|e| Error::Config(e.to_string()))?;
+        } else if feature_dependency(name, level)?.is_some() {
+            output.push_str("eligible.leader.replicas.version=1 requires:\n    metadata.version=23 (4.0-IV1)\n");
         } else {
-            validate_feature_level(name, level)?;
-            if name == "eligible.leader.replicas.version" && level == 1 {
-                output.push_str("eligible.leader.replicas.version=1 requires:\n    metadata.version=23 (4.0-IV1)\n");
-            } else {
-                writeln!(output, "{name}={level} has no dependencies.")
-                    .map_err(|e| Error::Config(e.to_string()))?;
-            }
+            writeln!(output, "{name}={level} has no dependencies.")
+                .map_err(|e| Error::Config(e.to_string()))?;
         }
     }
     Ok(output)

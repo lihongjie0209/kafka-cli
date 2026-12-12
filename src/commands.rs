@@ -10268,12 +10268,24 @@ const METADATA_VERSIONS: &[MetadataVersionSpec] = &[
         level: 31,
         release: "4.4",
         version: "4.4-IV0",
-        production: false,
+        production: true,
     },
     MetadataVersionSpec {
         level: 32,
         release: "4.4",
         version: "4.4-IV1",
+        production: true,
+    },
+    MetadataVersionSpec {
+        level: 33,
+        release: "4.4",
+        version: "4.4-IV2",
+        production: true,
+    },
+    MetadataVersionSpec {
+        level: 34,
+        release: "4.5",
+        version: "4.5-IV0",
         production: false,
     },
 ];
@@ -10318,45 +10330,23 @@ fn metadata_version_level(level: i16) -> Result<MetadataVersionSpec> {
 }
 
 fn feature_default_level(feature: &str, metadata_level: i16) -> i16 {
-    match feature {
-        "kraft.version" => i16::from(metadata_level >= 21),
-        "transaction.version" => {
-            if metadata_level >= 24 {
-                2
-            } else {
-                0
-            }
-        }
-        "group.version" => i16::from(metadata_level >= 22),
-        "eligible.leader.replicas.version" => i16::from(metadata_level >= 26),
-        "share.version" => {
-            if metadata_level >= 31 {
-                2
-            } else {
-                i16::from(metadata_level >= 28)
-            }
-        }
-        "streams.version" => i16::from(metadata_level >= 29),
-        _ => 0,
+    // <=4.3 is the independently verified 4.3.1 production catalog. Explicit
+    // 4.4+ queries use the narrow overlay verified against actual 4.4.0 jars;
+    // 4.3.1's experimental 4.4-IV0 has different defaults and is not conflated.
+    if feature == "share.version" && metadata_level >= 31 {
+        return 2;
     }
+    crate::storage_tool::production_defaults(metadata_level)
+        .into_iter()
+        .find_map(|(name, level)| (name == feature).then_some(level))
+        .unwrap_or(0)
 }
 
 fn validate_known_feature_level(feature: &str, level: i16) -> Result<()> {
-    let maximum = match feature {
-        "kraft.version"
-        | "group.version"
-        | "eligible.leader.replicas.version"
-        | "streams.version" => 1,
-        "transaction.version" | "share.version" => 2,
-        _ => return Err(Error::Usage(format!("unknown feature: {feature}"))),
-    };
-    if (0..=maximum).contains(&level) {
-        Ok(())
-    } else {
-        Err(Error::Usage(format!(
-            "no feature {feature} with feature level {level}"
-        )))
+    if feature == "share.version" && level == 2 {
+        return Ok(());
     }
+    crate::storage_tool::validate_feature_level(feature, level)
 }
 
 #[derive(Debug, Serialize)]
@@ -10378,11 +10368,12 @@ struct FeatureDependencyRow {
 fn features_local(format: OutputFormat, action: &FeatureAction) -> Result<()> {
     match action {
         FeatureAction::VersionMapping { release_version } => {
-            let metadata = metadata_version(release_version.as_deref().unwrap_or("4.3-IV0"))?;
+            let release = release_version.as_deref().unwrap_or("4.3-IV0");
+            let metadata = metadata_version(release)?;
             let mut rows = vec![FeatureMappingRow {
                 feature: "metadata.version".into(),
                 level: metadata.level,
-                release_version: Some(metadata.version.into()),
+                release_version: Some(release.into()),
             }];
             rows.extend(PRODUCTION_FEATURES.iter().map(|feature| FeatureMappingRow {
                 feature: (*feature).into(),
@@ -10403,7 +10394,16 @@ fn features_local(format: OutputFormat, action: &FeatureAction) -> Result<()> {
             })
         }
         FeatureAction::FeatureDependencies { feature } => {
-            let parsed = parse_feature_levels(feature)?;
+            // Unlike mutation requests, read-only dependency queries preserve
+            // the caller's order and repeated queries, as FeatureCommand does.
+            let parsed = feature
+                .iter()
+                .map(|value| {
+                    parse_feature_levels(std::slice::from_ref(value))?
+                        .pop_first()
+                        .ok_or_else(|| Error::Usage("empty feature query".into()))
+                })
+                .collect::<Result<Vec<_>>>()?;
             let mut rows = Vec::new();
             for (name, level) in parsed {
                 if name == "metadata.version" {
@@ -10418,12 +10418,16 @@ fn features_local(format: OutputFormat, action: &FeatureAction) -> Result<()> {
                     continue;
                 }
                 validate_known_feature_level(&name, level)?;
-                let dependency_level =
-                    (name == "eligible.leader.replicas.version" && level == 1).then_some(23);
+                let dependency = if name == "share.version" && level == 2 {
+                    None
+                } else {
+                    crate::storage_tool::feature_dependency(&name, level)?
+                };
+                let dependency_level = dependency.map(|(_, level)| level);
                 rows.push(FeatureDependencyRow {
                     feature: name,
                     level,
-                    dependency: dependency_level.map(|_| "metadata.version".into()),
+                    dependency: dependency.map(|(name, _)| name.into()),
                     dependency_level,
                     dependency_release: dependency_level
                         .map(metadata_version_level)
@@ -17001,7 +17005,10 @@ mod tests {
             metadata_version("4.4-IV1").expect("unstable exact").level,
             32
         );
-        assert!(metadata_version("4.4").is_err());
+        assert_eq!(metadata_version("4.4").unwrap().level, 33);
+        assert_eq!(metadata_version("4.4-IV2").unwrap().level, 33);
+        assert_eq!(metadata_version("4.5-IV0").unwrap().level, 34);
+        assert!(metadata_version("4.5").is_err());
     }
 
     #[test]
@@ -17010,6 +17017,32 @@ mod tests {
         assert_eq!(feature_default_level("share.version", 30), 1);
         assert_eq!(feature_default_level("share.version", 31), 2);
         assert_eq!(feature_default_level("streams.version", 29), 1);
+    }
+
+    #[test]
+    fn feature_catalog_should_share_production_defaults_without_expanding_storage() {
+        for metadata in 7..=30 {
+            for (name, level) in crate::storage_tool::production_defaults(metadata) {
+                assert_eq!(feature_default_level(name, metadata), level);
+            }
+        }
+        assert_eq!(
+            crate::storage_tool::production_defaults(31)
+                .into_iter()
+                .find(|(name, _)| *name == "share.version")
+                .unwrap()
+                .1,
+            1
+        );
+        assert!(crate::storage_tool::validate_feature_level("share.version", 2).is_err());
+        assert!(validate_known_feature_level("share.version", 2).is_ok());
+        for metadata in 31..=34 {
+            assert_eq!(feature_default_level("share.version", metadata), 2);
+        }
+        assert_eq!(
+            crate::storage_tool::feature_dependency("eligible.leader.replicas.version", 1).unwrap(),
+            Some(("metadata.version", 23))
+        );
     }
 
     #[test]
