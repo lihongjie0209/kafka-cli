@@ -48,6 +48,8 @@ describe and independent official Java `FeatureCommand describe`:
 | Upgrade 0→1 | Finalized 1 |
 | Disable 1→0 | Finalized 0 |
 | Restore 0→1 | Finalized 1 |
+| Explicit `--unsafe` downgrade 1→0 | Finalized 0 |
+| Restore after unsafe downgrade 0→1 | Finalized 1 |
 | Dry-run downgrade | Succeeds, finalized levels unchanged |
 | Unsupported streams level 2 | Rejected, finalized levels unchanged |
 | Unknown feature | Rejected, finalized levels unchanged |
@@ -60,7 +62,9 @@ checked on each readback. Epochs are recorded but are not required to stay
 constant as the metadata log advances. No unsafe metadata downgrade is attempted.
 This demonstrates safe feature changes on a disposable 4.3.1 server; it does not
 claim all features or releases allow downgrade, or that experimental metadata is
-safe for production. Both successful runs terminated their own broker cleanly.
+safe for production. The unsafe case only exercises the explicit unsafe update
+type for `streams.version`; it does not imply metadata loss is reversible.
+Completed successful runs terminated their own broker cleanly.
 
 ## Reproduction
 
@@ -109,6 +113,20 @@ Frozen script SHA256:
   `90bf642b683043c714cae51cd1747513707f0b499fc6d83da9ec3aded6e03151`
 * `verify_features_levels.py`:
   `3f500a0a1725c611bd7835eb958e9a7bc97958fdd333adead98f5051b9e237ba`
+
+### Explicit unsafe follow-up
+
+Fixture extension `fe197dcb098feda6cf505b19652cb847f572f8f5` adds the explicit
+unsafe streams downgrade and subsequent restore. The updated fixture, SHA256
+`1870c3f6eaeac83f39c84fbf4cda5c4f8942106033189ae04083a4174ebdc142`,
+passed all **12** cases against the same copied frozen binary above. Latest
+evidence is `/tmp/kafka-native-operations-3u7_aa6c/`, console log
+`/tmp/kafka-features-levels-unsafe-final.log`. `oracle-6.log` confirms streams 0
+after `--unsafe`; `oracle-7.log` confirms restored streams 1. The remaining
+dry-run/rejection checks still leave all finalized levels unchanged.
+`cleanup.json` confirms successful graceful broker exit and released ports.
+This supersedes the earlier 10-case run for explicit unsafe coverage; it adds no
+claim about unsafe metadata downgrades.
 
 Product validation: `/tmp/kafka-features-lib.log` (406 passed),
 `/tmp/kafka-features-storage.log` (3 passed),
