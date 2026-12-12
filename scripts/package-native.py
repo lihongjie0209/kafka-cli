@@ -11,6 +11,9 @@ import tarfile
 import tempfile
 import tomllib
 
+if not __debug__:
+    raise RuntimeError("archive validation requires Python assertions enabled")
+
 
 ROOT = Path(__file__).resolve().parent.parent
 REQUIRED = (

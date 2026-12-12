@@ -11,7 +11,7 @@ cargo build --release --locked
 
 Both configurations build the patched librdkafka source included in this
 repository. The default configuration uses its configure/make build and system
-OpenSSL/curl libraries. `--features bundled` selects CMake, static curl and
+OpenSSL/zlib libraries; its librdkafka curl feature is disabled. `--features bundled` selects CMake, static curl and
 vendored OpenSSL. A glibc build can still require other system shared libraries;
 `bundled` does not mean a completely static executable. `Dockerfile.release`
 contains the release build environment.

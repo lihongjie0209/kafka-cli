@@ -15,11 +15,13 @@ package=${packages[0]}
 test -d "$package"
 test -f "$package/README.md"
 test -f "$package/Cargo.toml"
-test -f "$package/LICENSE"
-test -f "$package/NOTICE"
+test -s "$package/LICENSE"
+test -s "$package/NOTICE"
 test -f "$package/THIRD_PARTY_LICENSES/inventory.json"
 python3 - "$package" <<'PY'
 import hashlib, json, pathlib, sys
+if not __debug__:
+    raise RuntimeError('license validation requires Python assertions enabled')
 root = pathlib.Path(sys.argv[1]).resolve()
 inventory = json.loads((root / 'THIRD_PARTY_LICENSES/inventory.json').read_text())
 assert inventory['packages']
@@ -27,10 +29,11 @@ for package in inventory['packages']:
     assert package['files'], package['name']
     for entry in package['files']:
         path = (root / entry['path']).resolve()
-        assert path.is_relative_to(root) and path.is_file()
+        assert path.is_relative_to(root) and path.is_file() and path.stat().st_size > 0
         assert hashlib.sha256(path.read_bytes()).hexdigest() == entry['sha256']
 for name in ['NOTICE.offline', 'APACHE-2.0.txt']:
-    assert (root / 'THIRD_PARTY_LICENSES/apache-kafka-schemas' / name).is_file()
+    path = root / 'THIRD_PARTY_LICENSES/apache-kafka-schemas' / name
+    assert path.is_file() and path.stat().st_size > 0
 PY
 test -x "$package/kafka"
 sh "$package/install-aliases.sh" "$package/kafka"
