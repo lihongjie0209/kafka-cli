@@ -1,9 +1,9 @@
 # 33 入口逐动作能力与证据审计
 
-审计日期：2026-12-12。当前代码冻结点为 master `5afa59c`。
-本次文档提交不重复运行产品测试；下述 V 引用已合入提交的真实本地验收。
+审计日期：2026-12-12。产品代码冻结点为 `a57cc57`，专项资产截至 `cb4877b`。
+下述 V 引用已合入提交的真实本地验收，普通回归由父工作区实际执行。
 新增 CI 仅确认配置已合入，未查询或证明本轮远程运行通过。v0.1.2 release
-仍是旧代码，不包含这些主分支成果；父工作区最终回归数字待整合。
+仍是旧代码，不包含这些主分支成果；当前普通回归为486 passed/0 failed/47 ignored（406 lib）。
 原始审计提交为 `3ec43f2`（开发提交 `dac8798`），其残差不代表当前实现。
 
 ## 口径
@@ -94,6 +94,7 @@ ACL empty authorization 假成功已有协议校验修复，不在未修复清�
 | E28 | [4.4 topology](../tests/fixtures/STREAMS_TOPOLOGY_V1.md)：`0c7aea0`，官方archive SHA512核验、实际API89 v1完整11节点图对Java/DSL全字段比较，停app图仍可查/重启续处理；InMemory插件不证明broker重启/故障转移持久，4.3仍Unsupported |
 | E29 | [有界US日期](../tests/fixtures/PERF_DATE_COMPAT.md)：`d2cda24`（开发`124611f`），Y/w/W/F/G/L固定Locale.US周规则，33,280真实Java差分/八时区/year10000；前1583含BCE/混合历法拒绝，前1900地域时区拒绝、固定UTC/GMT可用；非任意locale/CLDR/所有tzdata或全Java时间范围 |
 | E30 | [Share4.4扩展](../tests/fixtures/SHARE_GROUP_OFFSETS_44.md)：`f11ae47`（开发`e42b3e4`），六组追加目标/双向CSV roundtrip、真实Classic commit8导出后初始化absent Share，preview不创建、execute读回8/首次仅offset8；缺offset原生严格拒绝vsJava默认0/clamp差异保留；coordinator/KIP848/多topic/权限仅留有限验证边界，不新增任务 |
+| E31 | [Features独立验收](../tests/fixtures/FEATURES_CATALOG_AUDIT.md)：产品`16953f0`，fixture`c9268a3`/`cac9506`；78双版本FeatureCommand差分+8负例，12项真实safe/unsafe downgrade、upgrade、disable、恢复/拒绝后Java finalized读回；metadata30→29服务端拒绝不变，4.3实验31与4.4生产31..33/实验34分列，不承诺metadata普遍可逆 |
 
 原审计只读复核还找到既有运行日志。以下为日志文件名和 SHA256，不提交日志/机器路径，
 不声称它们由冻结点 master 新构建生成：
@@ -224,11 +225,11 @@ ACL empty authorization 假成功已有协议校验修复，不在未修复清�
 | 29 client-metrics | alter / generate-name | V历史 | E1 配置 mutation 后读回；全 subscription matcher 边界未穷尽 |
 | 29 client-metrics | delete | V历史 | E1 删除配置/资源；逐错误/权限矩阵非全部 |
 | 30 features | describe / --node-id | V | E1/E3 broker/controller 实际 supported/finalized；node 是对应 endpoint，不代指 broker topology |
-| 30 features | upgrade | V / T | E1/E3 真实 API 的 dry-run；不证明跨 release cluster finalized level 实际改变 |
-| 30 features | downgrade | T / S | 有更新类型/unsafe/dry-run 代码；安全/不安全实际降级及拒绝闭环未见独立 evidence |
-| 30 features | disable | T / S | 编码 UpdateFeatures 并检查结果；未见禁用 feature 后运行验证 |
-| 30 features | version-mapping | V历史 / T | 本地 features_local 路径存在，普通 binary smoke；E10 仅 storage 专用官方差分不能移植；4.4-IV1/metadata32 尤其未真机验证 |
-| 30 features | feature-dependencies | V历史 / T | 本地原生表存在；需单独和目标 release oracle 比对，不能自动继承 storage corpus 的结论 |
+| 30 features | upgrade | V（有界） | E31真实streams.version 0→1并由Java读回；不外推跨release所有feature组合 |
+| 30 features | downgrade | V / S | E31 safe/unsafe streams.version 1→0及恢复；metadata30→29服务端拒绝且全部级别不变，不承诺metadata可逆 |
+| 30 features | disable | V（有界） | E31实际置0、Java读回并恢复；不外推有活跃应用/所有feature组合 |
+| 30 features | version-mapping | V（版本化） | E31独立78查询/8负例；4.3生产<=30共享规则，4.4生产31..33窄overlay，34仅显式实验查询；默认仍固定4.3-IV0 |
+| 30 features | feature-dependencies | V（版本化） | E31独立FeatureCommand及空PATH corpus，保留顺序/重复；4.4 share2实际合法，不凭旧JAR否定新版本 |
 | 31 transactions | list | V / T | E20实际open事务及Java coordinator所有权；版本过滤/所有故障未穷尽 |
 | 31 transactions | describe | V | E20实际Ongoing→终态及Java读回；不外推所有版本 |
 | 31 transactions | describe-producers | V / T | E20实际producer/startoffset定位；多leader/迁移故障非全部 |
@@ -267,16 +268,15 @@ ACL empty authorization 假成功已有协议校验修复，不在未修复清�
 auth-config/secret-redaction 测试，以及 Kafka3/4/depth/full、controller token、
 mTLS/token/JKS、Share completion/partial/perf-options、replica faults、perf-date/native、
 DeleteRecords、log-dirs、topic-pagination、Streams/transactions recovery、classic Streams reset、Share offsets、tiered offsets、4.4 topology/Share extended集成wrapper，以及dump_help/dump_builtin_decoders与扩展US日期oracle。
-文件存在不代表执行通过；ignored wrapper 需实际启动对应fixture。本次不相加旧提交数字或推算当前覆盖率。父工作区已报告checkpoint `a21000b`：
-`cargo test --locked --all-features --lib --tests` 为484 passed/0 failed/45 ignored，其中405 lib，
-严格all-target/all-feature Clippy exit0；该checkpoint早于`f11ae47`新增wrapper和features最终树，
-不是当前master最终回归数，最终结果仍待整合。
+文件存在不代表执行通过；ignored wrapper 需实际启动对应fixture。父工作区已在产品代码冻结后执行
+`cargo test --locked --all-features --lib --tests`：486 passed/0 failed/47 ignored，其中406 lib。
+47项不是本次普通命令的通过票；各专项真实场景以独立冻结证据为准，不相加推算覆盖率。
 
 1. E21经典Streams reset已交付；internal allowlist保留安全差异：原版Java先commit再拒绝，
    Rust提前验证且拒绝时零offset/topic副作用。force在计划验证前驱逐成员，
    因此force dry-run/非法计划不保证成员不变；重复CSV/负offset原生拒绝与Java last-wins/clamp也不同。
 2. G7、Share corpus、四类内置decoder、固定US日期、all-groups、Share4.3 offsets、tiered、unclean和4.4 topology已按上述有限场景收口。
-   日期US周字段已由E29、4.4 Share扩展已由E30有限验收；features独立oracle/实际level改变仍在运行，暂保T；
+   日期US周字段由E29、4.4 Share扩展由E30、features独立oracle/实际level改变由E31有限验收；
    Java/Rust regex、locale全历法与尚未验证版本/权限组合继续明确边界。
    经典reset已有E21有限策略/force实测，但不把E19的Streams协议应用恢复移作经典入口全拓扑证明。
 3. 对新增CI，仅确认配置提交：G1 `4951425`、G3 `ec8d169`、

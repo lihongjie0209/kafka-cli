@@ -2,11 +2,11 @@
 
 ## 当前能力修订（2026-12-12）
 
-代码基准为已合入 master `5afa59c`，包括原生 API75 分页 `8826325`
+产品代码基准为 `a57cc57`，专项资产截至 `cb4877b`，包括原生 API75 分页 `8826325`
 （开发提交 `e49b00e`，CI配置 `26a549f`）及经典 Streams reset
-`e3e6d40` / `2d3af7d`。本次文档提交不重复产品测试或查询远程CI；引用各独立实现/fixture的实际本地结果。
+`e3e6d40` / `2d3af7d`，以及features共享目录修复`16953f0`。专项以各冻结fixture结果为准，父工作区另已执行普通回归。
 **真实本地证据、仅已配置的 CI、已发布二进制是三种不同状态**：
-v0.1.2 release 仍为旧代码，不包含本轮实现。当前 master 最终回归数字待父工作区整合，
+v0.1.2 release 仍为旧代码，不包含本轮实现。当前普通回归486 passed/0 failed/47 ignored（406 lib），
 不沿用旧400测试、352 library或约80%覆盖率作为当前结果。
 
 详细逐动作分级与复现资产见 [CAPABILITY_EVIDENCE_AUDIT.md](CAPABILITY_EVIDENCE_AUDIT.md)。
@@ -65,14 +65,14 @@ Connect/Broker启动器、run-class、JMX、Trogdor与完整metadata-shell属于
 ### 2.2 覆盖度仪表盘
 
 当前仪表盘仅列可从本次代码和证据核验的事实。新增测试wrapper/CI步骤存在，
-不等于已执行；主工作区最终回归待整合，旧测试总数与覆盖率不再作为当前指标。
+不等于已执行；以下普通回归来自父工作区实际运行，旧测试总数与覆盖率不再作为当前指标。
 
 | 维度 | 当前状态 | 解读 |
 |---|---|---|
 | Kafka脚本入口 | 33 / 44（75.0%） | 名称覆盖，不是动作、参数或语义完成率；11个范围外 |
 | 动作证据 | 33入口逐动作分级 | 见独立审计V/T/G/S/J，避免单一“已支持”掩盖同入口未验收动作 |
 | C Admin调用清单 | §12接口库存 | 调用存在不等于所有参数、版本、故障已实测 |
-| 当前测试通过总数/覆盖率 | 待父工作区最终回归整合 | 本次文档任务未执行cargo测试，不相加不同提交的历史数字 |
+| 当前普通测试 | 486 passed / 0 failed / 47 ignored（406 lib） | 产品代码冻结后实际运行；ignored不计通过，不推算功能覆盖率 |
 | 真实broker证据 | 3.6.2 / 4.3.1及4.4 topology指定场景，含多broker/controller | 不外推为所有Kafka release或鉴权/版本笛卡尔积通过 |
 | 静态交付 | glibc、x86_64 musl、aarch64 musl配置 | 本轮CI仅配置已合入；旧Release与新master分开，不在本地构建musl |
 
@@ -302,12 +302,14 @@ Client Metrics 使用 Kafka ListConfigResources API 74、DescribeConfigs API 32 
 ### 4.15 Features
 
 describe/指定node、upgrade/downgrade/disable及本地version-mapping/feature-dependencies
-均有执行路径。broker/controller describe与UpdateFeatures dry-run有真实证据；
-跨release finalized level实际改变、安全/unsafe downgrade、disable后的运行尚非完整验收。
+均原生实现。[独立Features验收](../tests/fixtures/FEATURES_CATALOG_AUDIT.md)提供78项双版本
+FeatureCommand差分、8负例及12项真实更新/拒绝后Java finalized读回：safe/unsafe
+streams.version 1→0、升级/恢复1、disable0，metadata30→29服务端拒绝且全级别不变。
+不承诺所有feature或metadata普遍可逆。
 
-features_local表和storage_tool映射是不同实现，不能把storage专用官方4.3.1 corpus
-移作features全部future版本正确性的证据。4.4-IV1等离线表/schema存在不证明真实4.4集群。
-storage的release/streams.version默认值官方差分见§4.33。
+`16953f0`共享已验证4.3纯默认/依赖，保留实际4.4生产31..33/share2窄overlay；
+34仅显式实验查询，默认固定4.3-IV0，不与4.4工具默认33混同。
+storage format默认/生产guard未改变；storage专用差分见§4.33，不移作未来版本全量证明。
 
 ### 4.16 Transactions
 
@@ -600,7 +602,7 @@ JCEKS/PKCS12、任意算法、GSSAPI/自定义Java插件不能由此推断已支
 | 状态恢复 | `kafka_transactions_recovery_integration.rs`、`kafka_streams_recovery_integration.rs`、`kafka_classic_streams_reset_integration.rs`、`kafka_streams_topology_v1_integration.rs` |
 
 以上文件位于 [tests](../tests)；ignored wrapper存在不等于已执行。
-真实本地通过场景、版本、构建与复现步骤以§4链接及独立审计E1–E30为准。
+真实本地通过场景、版本、构建与复现步骤以§4链接及独立审计E1–E31为准。
 多broker、mTLS、SASL、token、原版差分、异常帧已存在指定实测，
 不能再笼统写“集成只有单broker/未测鉴权/没有官方差分”。
 仍未覆盖完整版本×动作×权限组合、真实ARM64全功能、任意locale/全历法、
@@ -630,7 +632,7 @@ DeleteRecords `4951425`、log dirs `ec8d169`、Share选项 `adf131b`/`b176f3b`�
 
 1. 整合当前master最终回归、CI实际run与正式发布证据，保持本地验收/配置/发布三者分开。
 2. G7/Share corpus/四类内置decoder及4.4完整图、tiered、unclean已按有限证据收口。
-   features独立oracle/实际level变更仍验收中，暂保T；4.4 Share扩展已有独立有限V，不得由storage映射或schema推断完成。
+   features独立oracle/实际level变更及4.4 Share扩展已有独立有限V，不得由storage映射或schema推断未来版本完成。
 3. Java regex、任意locale/完整历法和任意插件继续明确边界；本轮不扩产品范围。
    原生指标可以完善，Java内部sensors不能伪造同名同义。
 4. 继续保留原版允许exit0的逐partition/目录错误与reset安全差异；
