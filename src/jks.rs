@@ -413,11 +413,14 @@ mod tests {
                     .identity_with_alias(password, Some(&selection))
                     .unwrap();
                 let hex = |bytes: &[u8]| {
+                    use std::fmt::Write as _;
                     ring::digest::digest(&ring::digest::SHA256, bytes)
                         .as_ref()
                         .iter()
-                        .map(|byte| format!("{byte:02x}"))
-                        .collect::<String>()
+                        .fold(String::new(), |mut output, byte| {
+                            write!(output, "{byte:02x}").unwrap();
+                            output
+                        })
                 };
                 assert_eq!(hex(&key), row["key_sha256"].as_str().unwrap());
                 assert_eq!(hex(&chain[0]), row["cert_sha256"].as_str().unwrap());
