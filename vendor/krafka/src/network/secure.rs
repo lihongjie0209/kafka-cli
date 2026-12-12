@@ -217,7 +217,7 @@ impl SaslAuthenticator {
     ///
     /// Returns `Ok(None)` when `auth` has no SASL mechanism configured (plaintext
     /// connections). Returns `Err` for any configuration error, including:
-    /// - GSSAPI/Kerberos (not supported in the pure-Rust build)
+    /// - GSSAPI/Kerberos (requires the asynchronous connection provider path)
     /// - Missing SCRAM credentials
     /// - Missing/unresolved OAuthBearer token
     ///
@@ -325,9 +325,8 @@ impl SaslAuthenticator {
                 }))
             }
             SaslMechanism::Gssapi => Err(KrafkaError::auth(
-                "SASL/GSSAPI (Kerberos) is not available in the pure-Rust build; \
-                 use OAUTHBEARER for token-based authentication or SCRAM-SHA-256/512 \
-                 for password-based authentication",
+                "SASL/GSSAPI requires the configured asynchronous connection handshake, \
+                 not the synchronous SaslAuthenticator API",
             )),
         }
     }
@@ -513,7 +512,7 @@ impl SaslAuthenticator {
                 }
             }
             SaslMechanism::Gssapi => Err(KrafkaError::auth(
-                "SASL/GSSAPI (Kerberos) is not available in the pure-Rust build",
+                "SASL/GSSAPI requires the asynchronous provider conversation",
             )),
         }
     }
