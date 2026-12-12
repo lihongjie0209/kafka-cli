@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use crate::error::{Error, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TextEncoding {
+pub enum TextEncoding {
     Utf8,
     Latin1,
     Ascii,
@@ -56,16 +56,34 @@ impl TextEncoding {
                     (Self::Utf16Le, _) => (true, bytes),
                     _ => (false, bytes),
                 };
-                let mut text: String = char::decode_utf16(bytes.chunks_exact(2).map(|pair| {
+                let mut units = bytes.chunks_exact(2).map(|pair| {
                     if little {
                         u16::from_le_bytes([pair[0], pair[1]])
                     } else {
                         u16::from_be_bytes([pair[0], pair[1]])
                     }
-                }))
-                .map(|unit| unit.unwrap_or('\u{fffd}'))
-                .collect();
-                if bytes.len() % 2 != 0 {
+                });
+                let mut text = String::new();
+                let mut trailing_high = false;
+                while let Some(unit) = units.next() {
+                    let codepoint = if (0xd800..=0xdbff).contains(&unit) {
+                        match units.next() {
+                            Some(low) if (0xdc00..=0xdfff).contains(&low) => {
+                                0x10000 + ((u32::from(unit) - 0xd800) << 10) + u32::from(low)
+                                    - 0xdc00
+                            }
+                            Some(_) => 0xfffd,
+                            None => {
+                                trailing_high = true;
+                                0xfffd
+                            }
+                        }
+                    } else {
+                        u32::from(unit)
+                    };
+                    text.push(char::from_u32(codepoint).unwrap_or('\u{fffd}'));
+                }
+                if bytes.len() % 2 != 0 && !trailing_high {
                     text.push('\u{fffd}');
                 }
                 text
@@ -73,6 +91,17 @@ impl TextEncoding {
             Self::Utf8 => java_utf8(bytes),
             Self::ShiftJis => decode_java_asian(bytes, false),
             Self::Gbk => decode_java_asian(bytes, true),
+            Self::Other(encoding) if encoding == encoding_rs::WINDOWS_1252 => {
+                let mut text = String::new();
+                for &byte in bytes {
+                    if matches!(byte, 0x81 | 0x8d | 0x8f | 0x90 | 0x9d) {
+                        text.push('\u{fffd}');
+                    } else {
+                        text.push_str(&encoding.decode_without_bom_handling(&[byte]).0);
+                    }
+                }
+                text
+            }
             Self::Other(encoding) => encoding.decode_without_bom_handling(bytes).0.into_owned(),
         }
     }
@@ -149,7 +178,7 @@ fn java_utf8(mut bytes: &[u8]) -> String {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum NativeDeserializer {
+pub enum NativeDeserializer {
     #[default]
     Raw,
     Utf8String,
@@ -303,7 +332,7 @@ impl NativeDeserializer {
             Self::Float => java_float(f64::from(f32::from_be_bytes(fixed(bytes)?)), format!("{:?}", f32::from_be_bytes(fixed(bytes)?))),
             Self::Double => java_float(f64::from_be_bytes(fixed(bytes)?), format!("{:?}", f64::from_be_bytes(fixed(bytes)?))),
             Self::Boolean => match bytes { [0] => "false".into(), [1] => "true".into(), _ => return Err(Error::Config("BooleanDeserializer requires one byte equal to 0 or 1".into())) },
-            Self::Uuid(encoding) => uuid::Uuid::parse_str(&encoding.decode(bytes)).map_err(|_| Error::Config("UUIDDeserializer: invalid UUID".into()))?.to_string(),
+            Self::Uuid(encoding) => java_uuid(&encoding.decode(bytes))?,
             Self::Bytes => {
                 use std::fmt::Write;
                 let mut text = String::new();
@@ -322,6 +351,27 @@ impl NativeDeserializer {
         };
         Ok(text.into_bytes())
     }
+}
+
+fn java_uuid(input: &str) -> Result<String> {
+    let invalid = || Error::Config("UUIDDeserializer: invalid UUID".into());
+    if input.len() > 36 {
+        return Err(invalid());
+    }
+    let parts: Vec<_> = input.split('-').collect();
+    if parts.len() != 5 {
+        return Err(invalid());
+    }
+    let masks = [0xffff_ffff_u64, 0xffff, 0xffff, 0xffff, 0xffff_ffff_ffff];
+    let mut values = [0_u64; 5];
+    for ((value, part), mask) in values.iter_mut().zip(parts).zip(masks) {
+        let parsed = i64::from_str_radix(part, 16).map_err(|_| invalid())?;
+        *value = u64::try_from(parsed).map_err(|_| invalid())? & mask;
+    }
+    Ok(format!(
+        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
+        values[0], values[1], values[2], values[3], values[4]
+    ))
 }
 
 fn render_list(mut bytes: &[u8], inner: &str, encoding: TextEncoding) -> Result<Vec<u8>> {
@@ -463,7 +513,7 @@ fn java_float(value: f64, shortest: String) -> String {
             format!(
                 "{sign}0.{}{}",
                 "0".repeat(usize::try_from(-point).unwrap_or(0)),
-            digits.trim_end_matches('0')
+                digits.trim_end_matches('0')
             )
         } else if usize::try_from(point).unwrap_or(0) >= digits.len() {
             format!(
@@ -533,6 +583,19 @@ mod tests {
         assert_eq!(TextEncoding::Ascii.decode(&[0xff]), "\u{fffd}");
         assert_eq!(TextEncoding::Utf16.decode(&[0xff, 0xfe, 0x2d, 0x4e]), "中");
         assert_eq!(TextEncoding::Utf8.decode(&[0xed, 0xa0, 0x80]), "\u{fffd}");
+        assert_eq!(
+            TextEncoding::Utf16Be.decode(&[0xd8, 0, 0, 0x41]),
+            "\u{fffd}"
+        );
+        assert_eq!(
+            TextEncoding::ShiftJis.decode(&[0xed, 0xa0, 0x80]),
+            "\u{fffd}\u{fffd}\u{fffd}"
+        );
+        assert_eq!(TextEncoding::Gbk.decode(&[0x80]), "\u{fffd}");
+        assert_eq!(
+            TextEncoding::parse("windows-1252").unwrap().decode(&[0x81]),
+            "\u{fffd}"
+        );
     }
 
     #[test]
@@ -694,6 +757,10 @@ mod tests {
                 vec![0xff, 0xfe, 0x2d, 0x4e],
                 vec![0x4e, 0x2d],
                 b"ASCII".to_vec(),
+                vec![0xd8, 0, 0, 0x41],
+                vec![0xdc, 0, 0, 0x41],
+                vec![0xd8, 0, 0xdc, 0],
+                vec![0x81, 0x8d, 0x8f, 0x90, 0x9d],
             ] {
                 cases.push(("StringDeserializer", encoding, bytes));
             }
@@ -703,6 +770,55 @@ mod tests {
             "UTF-8",
             b"01234567-89ab-cdef-0123-456789abcdef".to_vec(),
         ));
+        let mut bits = 0x1234_5678_9abc_def0_u64;
+        for value in [
+            "1-1-1-1-1",
+            "+1-1-1-1-1",
+            "100000000-1-1-1-1",
+            "INVALID",
+            "01234567-89AB-CDEF-0123-456789ABCDEF",
+        ] {
+            cases.push(("UUIDDeserializer", "UTF-8", value.as_bytes().to_vec()));
+        }
+        for value in [vec![0], vec![1], vec![2], vec![255]] {
+            cases.push(("BooleanDeserializer", "UTF-8", value));
+        }
+        cases.push((
+            "ListDeserializer",
+            "UTF-8",
+            [
+                vec![0],
+                1_i32.to_be_bytes().to_vec(),
+                1_i32.to_be_bytes().to_vec(),
+                3_i32.to_be_bytes().to_vec(),
+                7_i32.to_be_bytes().to_vec(),
+                9_i32.to_be_bytes().to_vec(),
+            ]
+            .concat(),
+        ));
+        cases.push((
+            "ListDeserializer",
+            "UTF-8",
+            [
+                vec![1],
+                3_i32.to_be_bytes().to_vec(),
+                1_i32.to_be_bytes().to_vec(),
+                b"a".to_vec(),
+                (-1_i32).to_be_bytes().to_vec(),
+                1_i32.to_be_bytes().to_vec(),
+                b"b".to_vec(),
+            ]
+            .concat(),
+        ));
+        for _ in 0..128 {
+            bits = bits.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            cases.push(("DoubleDeserializer", "UTF-8", bits.to_be_bytes().to_vec()));
+            cases.push((
+                "FloatDeserializer",
+                "UTF-8",
+                bits.to_be_bytes()[..4].to_vec(),
+            ));
+        }
         let mut child = Command::new("java")
             .args([
                 "-cp",
@@ -713,26 +829,47 @@ mod tests {
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        {
-            let mut input = child.stdin.take().unwrap();
-            for (class, encoding, bytes) in &cases {
-                writeln!(
-                    input,
-                    "{class}\t{encoding}\t{}\tvalue",
+        let mut input = child.stdin.take().unwrap();
+        let requests: String = cases
+            .iter()
+            .map(|(class, encoding, bytes)| {
+                let inner = if bytes.first() == Some(&0) {
+                    "Integer"
+                } else {
+                    "String"
+                };
+                format!(
+                    "{class}\t{encoding}\t{}\tvalue\t{inner}\n",
                     STANDARD.encode(bytes)
                 )
-                .unwrap();
-            }
-        }
+            })
+            .collect();
+        let writer = std::thread::spawn(move || input.write_all(requests.as_bytes()).unwrap());
         let output = child.wait_with_output().unwrap();
+        writer.join().unwrap();
         assert!(output.status.success());
         let output = String::from_utf8(output.stdout).unwrap();
         let lines: Vec<_> = output.lines().collect();
         assert_eq!(lines.len(), cases.len());
         let mut differences = Vec::new();
         for ((class, encoding, bytes), expected) in cases.iter().zip(lines) {
-            let properties =
+            let mut properties =
                 BTreeMap::from([("value.deserializer.encoding".into(), (*encoding).into())]);
+            if *class == "ListDeserializer" {
+                let inner = if bytes.first() == Some(&0) {
+                    "Integer"
+                } else {
+                    "String"
+                };
+                properties.insert(
+                    "value.deserializer.default.list.value.serde.type".into(),
+                    "java.util.ArrayList".into(),
+                );
+                properties.insert(
+                    "value.deserializer.default.list.value.serde.inner".into(),
+                    format!("org.apache.kafka.common.serialization.Serdes${inner}Serde"),
+                );
+            }
             let actual = NativeDeserializer::parse(
                 Some(&format!("org.apache.kafka.common.serialization.{class}")),
                 "value",

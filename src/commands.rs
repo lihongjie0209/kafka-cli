@@ -106,7 +106,7 @@ fn write_mutation_rows(format: OutputFormat, command: &str, rows: &[MutationRow]
 )]
 pub async fn execute(cli: Cli) -> Result<()> {
     if let Command::ConnectInternalTopics(args) = &cli.command {
-        return crate::connect_internal_topics::execute(args).await;
+        return crate::connect_internal_topics::execute_with_output(args, cli.output).await;
     }
     if let Command::Groups(args) = &cli.command
         && let GroupAction::ValidateRegex { regex } = &args.action
@@ -3820,7 +3820,13 @@ async fn consume(
                     };
                     output::write_json_line(&record)?;
                 } else {
-                    write_formatted_message(&message, &formatter)?;
+                    match write_formatted_message(&message, &formatter) {
+                        Ok(()) => {},
+                        Err(error) if args.skip_message_on_error => {
+                            eprintln!("error processing message, skipping this message: {error}");
+                        },
+                        Err(error) => return Err(error),
+                    }
                 }
                 received += 1;
                 receive_started = Instant::now();
