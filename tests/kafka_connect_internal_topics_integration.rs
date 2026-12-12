@@ -17,5 +17,8 @@ fn actual_connect_internal_topic_creation_and_authorization() {
         .arg(home)
         .status()
         .expect("run dedicated Connect internal topic fixture and oracle");
-    assert!(status.success(), "Connect internal topics fixture: {status}");
+    assert!(
+        status.success(),
+        "Connect internal topics fixture: {status}"
+    );
 }

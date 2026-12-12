@@ -653,8 +653,8 @@ mod tests {
     #[test]
     #[ignore = "requires Java and KAFKA_OPERATIONS_TEST_HOME with official Kafka jars"]
     fn official_console_deserializer_oracle() {
-        use std::fmt::Write as _;
         use base64::{Engine, engine::general_purpose::STANDARD};
+        use std::fmt::Write as _;
         use std::{
             io::Write,
             process::{Command, Stdio},

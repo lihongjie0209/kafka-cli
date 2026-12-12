@@ -379,17 +379,18 @@ async fn describe_inner(
         .await?;
     let version = connection.negotiate_api_version(ApiKey::DescribeTopicPartitions, versions::DESCRIBE_TOPIC_PARTITIONS_MAX, versions::DESCRIBE_TOPIC_PARTITIONS_MIN).await
         .ok_or_else(|| Error::Unsupported("broker does not support DescribeTopicPartitions v0 required by --partition-size-limit-per-response".into()))?;
-    let mut names = client
-        .list_topics()
-        .await?
-        .into_iter()
-        .filter(|name| {
-            (!selector.exclude_internal || !name.starts_with("__"))
-                && pattern
-                    .as_ref()
-                    .is_none_or(|pattern| pattern.is_match(name))
-        })
-        .collect::<Vec<_>>();
+    let mut names = Vec::new();
+    for name in client.list_topics().await? {
+        if selector.exclude_internal && name.starts_with("__") {
+            continue;
+        }
+        if pattern
+            .as_ref()
+            .map_or(Ok(true), |pattern| pattern.is_match(&name))?
+        {
+            names.push(name);
+        }
+    }
     names.sort();
     names.dedup();
     let mut topics = if names.is_empty() {

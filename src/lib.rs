@@ -4,12 +4,15 @@ pub mod cli;
 pub mod commands;
 pub mod config;
 pub mod connect_internal_topics;
+pub mod connect_plugin_path;
 mod console_deserializer;
 mod controller;
 mod controller_retry;
 pub mod dump_log;
 pub mod error;
 mod ffi;
+mod java_pattern;
+mod java_subscription;
 mod jks;
 pub mod output;
 #[doc(hidden)]

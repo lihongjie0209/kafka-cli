@@ -1,0 +1,21 @@
+[package]
+name = "java_regex"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.78"
+authors = ["Mathieu Dutour Sikiric <mathieu.dutour@gmail.com>"]
+license = "MIT OR Apache-2.0"
+description = "Native Java Pattern compatibility, with checked resource-limit APIs"
+repository = "https://github.com/MathieuDutSik/java_regex"
+publish = false
+
+[features]
+default = []
+fuzz-gen = ["dep:arbitrary"]
+
+[dependencies]
+arbitrary = { version = "1", features = ["derive"], optional = true }
+unicode-blocks = { version = "0.1.9", default-features = false }
+unicode-general-category = { version = "1", default-features = false }
+unicode-properties = { version = "0.1.4", features = ["general-category"], default-features = false }
+unicode-script = { version = "0.5.8", default-features = false }

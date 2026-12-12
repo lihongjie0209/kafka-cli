@@ -71,6 +71,7 @@ use crate::{
         self, AclBinding, AclBindingFilter, AclOperation, AclPatternType, AclPermissionType,
         AclResourceType,
     },
+    java_pattern::JavaPattern,
     output::{self, OutputFormat},
 };
 
@@ -105,6 +106,9 @@ fn write_mutation_rows(format: OutputFormat, command: &str, rows: &[MutationRow]
     reason = "top-level dispatch explicitly routes every Kafka command family"
 )]
 pub async fn execute(cli: Cli) -> Result<()> {
+    if let Command::ConnectPluginPath(args) = &cli.command {
+        return crate::connect_plugin_path::execute(args, cli.output);
+    }
     if let Command::ConnectInternalTopics(args) = &cli.command {
         return crate::connect_internal_topics::execute_with_output(args, cli.output).await;
     }
@@ -538,7 +542,10 @@ pub async fn execute(cli: Cli) -> Result<()> {
             .await
         }
         // Handled earlier without a broker bootstrap.
-        Command::DumpLog(_) | Command::Storage(_) | Command::ConnectInternalTopics(_) => {
+        Command::DumpLog(_)
+        | Command::Storage(_)
+        | Command::ConnectInternalTopics(_)
+        | Command::ConnectPluginPath(_) => {
             unreachable!("independently dispatched commands")
         }
     }
@@ -1091,16 +1098,19 @@ fn select_topics<'a>(
         selector.topic.as_deref()
     };
     let pattern = expression.map(topic_pattern).transpose()?;
-    Ok(metadata
-        .topics()
-        .iter()
-        .filter(|topic| {
-            (!selector.exclude_internal || !topic.name().starts_with("__"))
-                && pattern
-                    .as_ref()
-                    .is_none_or(|pattern| pattern.is_match(topic.name()))
-        })
-        .collect())
+    let mut selected = Vec::new();
+    for topic in metadata.topics() {
+        if selector.exclude_internal && topic.name().starts_with("__") {
+            continue;
+        }
+        if pattern
+            .as_ref()
+            .map_or(Ok(true), |pattern| pattern.is_match(topic.name()))?
+        {
+            selected.push(topic);
+        }
+    }
+    Ok(selected)
 }
 
 const ZERO_TOPIC_ID: &str = "AAAAAAAAAAAAAAAAAAAAAA";
@@ -1149,8 +1159,8 @@ fn topic_partition_matches(
         && (!selector.at_min_isr_partitions || min_isr == Some(isr_count))
 }
 
-fn topic_pattern(expression: &str) -> Result<Regex> {
-    Regex::new(&format!("^(?:{expression})$"))
+fn topic_pattern(expression: &str) -> Result<JavaPattern> {
+    JavaPattern::new(expression)
         .map_err(|error| Error::Usage(format!("invalid topic regular expression: {error}")))
 }
 
@@ -2428,7 +2438,7 @@ struct ReplicaVerificationPlan {
     topic_partitions: Vec<TopicPartitionKey>,
 }
 
-fn replica_topic_filter(raw: &str) -> Result<Regex> {
+fn replica_topic_filter(raw: &str) -> Result<JavaPattern> {
     // Kafka TopicFilter trims Java ASCII control/space characters, treats
     // commas as alternatives, removes spaces and strips property-file quotes.
     let normalized = raw
@@ -2436,7 +2446,7 @@ fn replica_topic_filter(raw: &str) -> Result<Regex> {
         .replace(',', "|")
         .replace(' ', "");
     let normalized = normalized.trim_matches(['\'', '"']);
-    Regex::new(&format!(r"\A(?:{normalized})\z"))
+    JavaPattern::new(normalized)
         .map_err(|error| Error::Usage(format!("{raw} is an invalid regex: {error}")))
 }
 
@@ -2458,7 +2468,7 @@ fn build_replica_verification_plan(
     let mut broker_partitions: HashMap<i32, Vec<TopicPartitionKey>> = HashMap::new();
     let mut topic_partitions = Vec::new();
     for topic in metadata.topics() {
-        if !topic_filter.is_match(topic.name()) {
+        if !topic_filter.is_match(topic.name())? {
             continue;
         }
         if let Some(error) = topic.error() {
@@ -3027,19 +3037,23 @@ fn read_producer_payloads(path: &Path, delimiter: &str) -> Result<Vec<Vec<u8>>> 
         ));
     }
     let delimiter = if delimiter == "\\n" { "\n" } else { delimiter };
-    let delimiter = Regex::new(delimiter)
+    let delimiter = JavaPattern::new(delimiter)
         .map_err(|error| Error::Usage(format!("invalid payload delimiter: {error}")))?;
     let payloads = delimiter
-        .split(&contents)
-        .map(str::as_bytes)
-        .map(<[u8]>::to_vec)
+        .split(&contents, -1)?
+        .into_iter()
+        .map(String::into_bytes)
         .collect::<Vec<_>>();
-    let trailing_empty = delimiter
-        .find_iter(&contents)
+    let matches = delimiter.find(&contents)?;
+    let leading_empty = matches
+        .first()
+        .is_some_and(|found| found.start == 0 && found.end > 0);
+    let trailing_empty = matches
         .last()
-        .is_some_and(|match_| match_.end() == contents.len());
+        .is_some_and(|found| found.end == contents.chars().count());
     let end = payloads.len().saturating_sub(usize::from(trailing_empty));
-    Ok(payloads[..end].to_vec())
+    let start = usize::from(leading_empty).min(end);
+    Ok(payloads[start..end].to_vec())
 }
 
 fn producer_perf_payload(
@@ -3531,7 +3545,7 @@ struct LineReaderOptions {
     key_separator: String,
     parse_headers: bool,
     headers_delimiter: String,
-    headers_separator: Regex,
+    headers_separator: JavaPattern,
     headers_key_separator: String,
     ignore_error: bool,
     null_marker: Option<String>,
@@ -3556,7 +3570,7 @@ fn line_reader_options(args: &crate::cli::ProduceArgs) -> Result<LineReaderOptio
         .cloned()
         .unwrap_or_else(|| "\t".into());
     let headers_separator_value = value("headers.separator").map_or(",", String::as_str);
-    let headers_separator = Regex::new(headers_separator_value).map_err(|error| {
+    let headers_separator = JavaPattern::new(headers_separator_value).map_err(|error| {
         Error::Usage(format!(
             "invalid headers.separator regular expression: {error}"
         ))
@@ -3688,7 +3702,8 @@ fn parse_line_headers(
     }
     options
         .headers_separator
-        .split(headers)
+        .split(headers, 0)?
+        .into_iter()
         .map(|pair| {
             if let Some(index) = pair.find(&options.headers_key_separator) {
                 let key = &pair[..index];
@@ -3728,7 +3743,7 @@ struct ConsumedRecord<'a> {
 
 async fn consume(
     mut config: rdkafka::ClientConfig,
-    _timeout: Duration,
+    timeout: Duration,
     args: crate::cli::ConsumeArgs,
 ) -> Result<()> {
     configure_consumer(&mut config, &args)?;
@@ -3738,6 +3753,16 @@ async fn consume(
         .map(|_| consumer_offset(args.offset.as_deref(), args.from_beginning))
         .transpose()?;
     let consumer: StreamConsumer = config.create()?;
+    let mut receive_started = Instant::now();
+    let receive_budget = args
+        .timeout_ms
+        .filter(|timeout| *timeout != u64::MAX)
+        .map(Duration::from_millis);
+    let mut subscription = args
+        .include
+        .as_deref()
+        .map(|pattern| crate::java_subscription::JavaSubscription::new(pattern, &config))
+        .transpose()?;
     if let Some(partition) = args.partition {
         let topic = args
             .topic
@@ -3746,12 +3771,14 @@ async fn consume(
         let mut assignment = TopicPartitionList::new();
         assignment.add_partition_offset(topic, partition, manual_offset.unwrap_or(Offset::End))?;
         consumer.assign(&assignment)?;
-    } else if let Some(include) = args.include.as_deref() {
-        // librdkafka compiles subscription patterns as POSIX ERE. Validating with
-        // Rust's regex engine first would reject a different language than the
-        // engine that actually performs the subscription.
-        let pattern = consumer_include_pattern(include);
-        consumer.subscribe(&[&pattern])?;
+    } else if let Some(subscription) = &mut subscription {
+        if should_consume_more(args.max_messages, 0) && receive_budget != Some(Duration::ZERO) {
+            subscription.refresh(
+                &consumer,
+                receive_budget.map_or(timeout, |budget| budget.min(timeout)),
+                true,
+            )?;
+        }
     } else {
         let topic = args
             .topic
@@ -3764,12 +3791,8 @@ async fn consume(
     // confirmed. librdkafka may suppress/delay bootstrap probe errors, so a
     // disconnected consumer is not guaranteed to yield an error stream item.
     // Preserve zero-message, zero-timeout and unbounded console semantics.
-    let mut receive_started = Instant::now();
-    let receive_budget = args
-        .timeout_ms
-        .filter(|timeout| *timeout != u64::MAX)
-        .map(Duration::from_millis);
-    if should_consume_more(args.max_messages, 0)
+    if subscription.is_none()
+        && should_consume_more(args.max_messages, 0)
         && let Some(budget) = receive_budget.filter(|budget| !budget.is_zero())
     {
         loop {
@@ -3789,9 +3812,17 @@ async fn consume(
     }
     let mut stream = consumer.stream();
     let mut received = 0_i64;
+    let mut refresh = tokio::time::interval(Duration::from_millis(100));
+    let mut shutdown = std::pin::pin!(tokio::signal::ctrl_c());
     while should_consume_more(args.max_messages, received) {
         tokio::select! {
-            _ = tokio::signal::ctrl_c() => break,
+            _ = &mut shutdown => break,
+            _ = refresh.tick(), if subscription.is_some() => {
+                let budget = receive_budget.map_or(timeout, |budget| budget.saturating_sub(receive_started.elapsed()).min(timeout));
+                if !budget.is_zero() && let Some(subscription) = &mut subscription {
+                    subscription.refresh(&consumer, budget, false)?;
+                }
+            },
             message = next_consumer_message(&mut stream, receive_budget.map(|budget| {
                 u64::try_from(budget.saturating_sub(receive_started.elapsed()).as_millis())
                     .unwrap_or(u64::MAX)
@@ -4007,10 +4038,18 @@ fn run_consumer_perf_test(
     }
     let consumer: BaseConsumer<crate::perf_metrics::NativePerfMetrics> =
         config.create_with_context(metrics.clone())?;
+    let mut subscription = args
+        .include
+        .as_deref()
+        .map(|pattern| crate::java_subscription::JavaSubscription::new(pattern, &config))
+        .transpose()?;
     if let Some(topic) = args.topic.as_deref() {
         consumer.subscribe(&[topic])?;
-    } else if let Some(include) = args.include.as_deref() {
-        consumer.subscribe(&[&consumer_include_pattern(include)])?;
+    } else if let Some(subscription) = &mut subscription
+        && args.num_records() > 0
+        && args.timeout > 0
+    {
+        subscription.refresh(&consumer, Duration::from_millis(args.timeout), true)?;
     }
 
     let start = Instant::now();
@@ -4026,6 +4065,12 @@ fn run_consumer_perf_test(
     while stats.records < args.num_records()
         && last_record.elapsed() <= Duration::from_millis(args.timeout)
     {
+        if let Some(subscription) = &mut subscription {
+            let budget = Duration::from_millis(args.timeout).saturating_sub(last_record.elapsed());
+            if !budget.is_zero() {
+                subscription.refresh(&consumer, budget, false)?;
+            }
+        }
         let message = consumer.poll(Duration::from_millis(100));
         let now = Instant::now();
         let currently_assigned = consumer.assignment()?.count() > 0;
@@ -5011,10 +5056,6 @@ fn write_share_json(record: &krafka::consumer::ConsumerRecord) -> Result<()> {
             .map(|value| String::from_utf8_lossy(value).into_owned()),
         headers,
     })
-}
-
-fn consumer_include_pattern(include: &str) -> String {
-    format!("^({include})$")
 }
 
 fn should_consume_more(max_messages: Option<i32>, received: i64) -> bool {
@@ -8873,7 +8914,7 @@ struct RegexValidationRow<'a> {
 }
 
 fn validate_group_regex(format: OutputFormat, regex: &str) -> Result<()> {
-    let validation = Regex::new(regex);
+    let validation = JavaPattern::new(regex);
     let row = RegexValidationRow {
         regex,
         valid: validation.is_ok(),
@@ -14032,38 +14073,34 @@ async fn offsets(
         .transpose()?;
     let topic_filter = args.topic.as_deref().map(topic_pattern).transpose()?;
     let selected = parse_partitions(args.partitions.as_deref())?;
-    let targets = metadata
-        .topics()
-        .iter()
-        .filter(|topic| !args.exclude_internal_topics || !topic.name().starts_with("__"))
-        .flat_map(|topic| {
-            let topic_name = topic.name();
-            let topic_filter = &topic_filter;
-            let patterns = &patterns;
-            let selected = &selected;
-            topic
-                .partitions()
-                .iter()
-                .filter(move |partition| {
-                    patterns.as_ref().map_or_else(
-                        || {
-                            topic_filter
-                                .as_ref()
-                                .is_none_or(|pattern| pattern.is_match(topic_name))
-                                && selected
-                                    .as_ref()
-                                    .is_none_or(|ids| ids.contains(&partition.id()))
-                        },
-                        |patterns| {
-                            patterns
-                                .iter()
-                                .any(|pattern| pattern.matches(topic_name, partition.id()))
-                        },
-                    )
-                })
-                .map(move |partition| (topic_name.to_owned(), partition.id()))
-        })
-        .collect::<Vec<_>>();
+    let mut targets = Vec::new();
+    for topic in metadata.topics() {
+        if args.exclude_internal_topics && topic.name().starts_with("__") {
+            continue;
+        }
+        for partition in topic.partitions() {
+            let matched = if let Some(patterns) = &patterns {
+                let mut matched = false;
+                for pattern in patterns {
+                    if pattern.matches(topic.name(), partition.id())? {
+                        matched = true;
+                        break;
+                    }
+                }
+                matched
+            } else {
+                topic_filter
+                    .as_ref()
+                    .map_or(Ok(true), |pattern| pattern.is_match(topic.name()))?
+                    && selected
+                        .as_ref()
+                        .is_none_or(|ids| ids.contains(&partition.id()))
+            };
+            if matched {
+                targets.push((topic.name().to_owned(), partition.id()));
+            }
+        }
+    }
     if targets.is_empty() {
         return Err(Error::Usage(
             "no topic-partitions matched the supplied filters".into(),
@@ -14175,16 +14212,16 @@ fn offsets_client_config(config: &rdkafka::ClientConfig) -> rdkafka::ClientConfi
 }
 
 struct TopicPartitionPattern {
-    topic: Regex,
+    topic: JavaPattern,
     start: Option<i32>,
     end: Option<i32>,
 }
 
 impl TopicPartitionPattern {
-    fn matches(&self, topic: &str, partition: i32) -> bool {
-        self.topic.is_match(topic)
+    fn matches(&self, topic: &str, partition: i32) -> Result<bool> {
+        Ok(self.topic.is_match(topic)?
             && self.start.is_none_or(|start| partition >= start)
-            && self.end.is_none_or(|end| partition < end)
+            && self.end.is_none_or(|end| partition < end))
     }
 }
 
@@ -17643,7 +17680,9 @@ mod tests {
         let patterns = parse_topic_partition_patterns("events:1-3,audit:5-")
             .expect("valid topic-partition patterns");
 
-        assert!(patterns[0].matches("events", 2) && patterns[1].matches("audit", 8));
+        assert!(
+            patterns[0].matches("events", 2).unwrap() && patterns[1].matches("audit", 8).unwrap()
+        );
     }
 
     #[test]
@@ -17658,7 +17697,9 @@ mod tests {
     fn topic_partition_pattern_should_drop_java_trailing_empty_rules() {
         let patterns = parse_topic_partition_patterns("events:0,").expect("trailing comma");
 
-        assert!(patterns[0].matches("events", 0) && !patterns[0].matches("audit", 0));
+        assert!(
+            patterns[0].matches("events", 0).unwrap() && !patterns[0].matches("audit", 0).unwrap()
+        );
     }
 
     #[test]
@@ -17707,16 +17748,14 @@ mod tests {
     #[test]
     fn topic_pattern_should_use_java_style_full_match() {
         let pattern = topic_pattern("events-.*").expect("valid expression");
-        assert!(pattern.is_match("events-orders"));
-        assert!(!pattern.is_match("archived-events-orders"));
+        assert!(pattern.is_match("events-orders").unwrap());
+        assert!(!pattern.is_match("archived-events-orders").unwrap());
     }
 
     #[test]
-    fn consumer_include_should_be_anchored_without_rust_regex_validation() {
-        assert_eq!(
-            consumer_include_pattern("integration-jso{,1}n"),
-            "^(integration-jso{,1}n)$"
-        );
+    fn consumer_include_should_use_java_patterns_not_posix_ere() {
+        assert!(JavaPattern::new("(?=integration-json).*whoops").is_ok());
+        assert!(JavaPattern::new("integration-jso{,1}n").is_err());
     }
 
     #[test]
@@ -19892,17 +19931,18 @@ mod tests {
     #[test]
     fn replica_topic_filter_matches_the_entire_normalized_topic() {
         let exact = replica_topic_filter("events").expect("pattern");
-        assert!(exact.is_match("events"));
-        assert!(!exact.is_match("archived-events"));
-        assert!(!exact.is_match("events-archive"));
+        assert!(exact.is_match("events").unwrap());
+        assert!(!exact.is_match("archived-events").unwrap());
+        assert!(!exact.is_match("events-archive").unwrap());
         let union = replica_topic_filter("\t \"' events , orders '\" \r\n").expect("quoted union");
-        assert!(union.is_match("events"));
-        assert!(union.is_match("orders"));
-        assert!(!union.is_match("old-orders"));
+        assert!(union.is_match("events").unwrap());
+        assert!(union.is_match("orders").unwrap());
+        assert!(!union.is_match("old-orders").unwrap());
         assert!(
             !replica_topic_filter("(?m)events")
                 .expect("flags")
                 .is_match("events\nother")
+                .unwrap()
         );
         assert!(replica_topic_filter("[").is_err());
     }
@@ -20450,9 +20490,9 @@ mod tests {
         );
         // open-start form "-3" remains valid (partitions < 3)
         let open = parse_topic_partition_patterns("events:-3").expect("open start");
-        assert!(open[0].matches("events", 0));
-        assert!(open[0].matches("events", 2));
-        assert!(!open[0].matches("events", 3));
+        assert!(open[0].matches("events", 0).unwrap());
+        assert!(open[0].matches("events", 2).unwrap());
+        assert!(!open[0].matches("events", 3).unwrap());
     }
 
     #[test]
