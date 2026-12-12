@@ -213,6 +213,11 @@ jobs:
           curl --fail --location --retry 3 \
             https://archive.apache.org/dist/kafka/4.3.1/kafka_2.13-4.3.1.tgz \
             --output "$RUNNER_TEMP/kafka-oracle.tgz"
+          curl --fail --location --retry 3 \
+            https://archive.apache.org/dist/kafka/4.3.1/kafka_2.13-4.3.1.tgz.sha512 \
+            --output "$RUNNER_TEMP/kafka-oracle.sha512"
+          python3 scripts/verify-apache-sha512.py --self-test
+          python3 scripts/verify-apache-sha512.py "$RUNNER_TEMP/kafka-oracle.tgz" "$RUNNER_TEMP/kafka-oracle.sha512"
           tar -xzf "$RUNNER_TEMP/kafka-oracle.tgz" -C .kafka
       - name: Verify official decoders and three bootstrap modes
         run: python3 tests/fixtures/verify_offline.py --kafka-home .kafka/kafka_2.13-4.3.1 --binary target/debug/kafka --startup
@@ -268,6 +273,33 @@ jobs:
           KAFKA_OPERATIONS_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.3.1
         run: cargo test --locked --features bundled --test kafka_share_offsets_integration -- --ignored --nocapture
 
+  kafka-44-native-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      KAFKA_OPERATIONS_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.4.0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: Swatinem/rust-cache@v2.9.1
+      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev pkg-config
+      - run: cargo build --locked --features bundled
+      - name: Download and verify official Kafka 4.4 oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .kafka
+          curl --fail --location --retry 3 https://archive.apache.org/dist/kafka/4.4.0/kafka_2.13-4.4.0.tgz --output "$RUNNER_TEMP/kafka44.tgz"
+          curl --fail --location --retry 3 https://archive.apache.org/dist/kafka/4.4.0/kafka_2.13-4.4.0.tgz.sha512 --output "$RUNNER_TEMP/kafka44.sha512"
+          python3 scripts/verify-apache-sha512.py "$RUNNER_TEMP/kafka44.tgz" "$RUNNER_TEMP/kafka44.sha512"
+          tar -xzf "$RUNNER_TEMP/kafka44.tgz" -C .kafka
+      - name: Verify complete Streams topology graph and resumed processing
+        run: cargo test --locked --features bundled --test kafka_streams_topology_v1_integration -- --ignored --nocapture
+
   kafka-controller-integration:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -309,10 +341,16 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev pkg-config
       - name: Download Apache Kafka 3.6.2
         run: |
+          set -euo pipefail
           mkdir -p .kafka
           curl --fail --location --retry 3 \
             https://archive.apache.org/dist/kafka/3.6.2/kafka_2.13-3.6.2.tgz \
-            | tar -xz -C .kafka
+            --output "$RUNNER_TEMP/kafka36.tgz"
+          curl --fail --location --retry 3 \
+            https://archive.apache.org/dist/kafka/3.6.2/kafka_2.13-3.6.2.tgz.sha512 \
+            --output "$RUNNER_TEMP/kafka36.sha512"
+          python3 scripts/verify-apache-sha512.py "$RUNNER_TEMP/kafka36.tgz" "$RUNNER_TEMP/kafka36.sha512"
+          tar -xzf "$RUNNER_TEMP/kafka36.tgz" -C .kafka
       - run: cargo test --locked --features bundled --test kafka_3_integration -- --ignored --nocapture
       - name: Compare legacy magic 0 and 1 files with official Kafka
         run: python3 tests/fixtures/verify_legacy.py --kafka-home "$KAFKA_36_HOME" --binary target/debug/kafka
