@@ -114,6 +114,8 @@ jobs:
         run: cargo test --locked --features bundled --test kafka_full_integration -- --ignored --nocapture --test-threads=1
       - name: Focused depth integration (testcontainers)
         run: cargo test --locked --features bundled --test kafka_4_depth_integration -- --ignored --nocapture --test-threads=1
+      - name: Share asynchronous completion and authorization
+        run: cargo test --locked --features bundled --test kafka_share_completion_integration -- --ignored --nocapture
 
   kafka-auth-integration:
     runs-on: ubuntu-latest
