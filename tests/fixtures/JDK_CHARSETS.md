@@ -56,3 +56,57 @@ First-increment checks: all eight console-deserializer tests passed, including
 the pre-existing 515-case official class oracle and the new 112,104-case charset
 oracle. `cargo clippy --locked --features bundled --all-targets -- -D warnings`
 and `cargo fmt --check` both exited 0. These are local results, not remote CI.
+
+## Multibyte increment
+
+The following 41 canonical decoders execute natively from frozen token tables:
+Big5, Big5-HKSCS, EUC-JP, EUC-KR, GB18030, GB2312, GBK, JIS_X0212-1990,
+Shift_JIS, windows-31j, x-Big5-HKSCS-2001, x-Big5-Solaris, x-euc-jp-linux,
+x-EUC-TW, x-eucJP-Open, x-IBM1381, x-IBM1383, x-IBM29626C, x-IBM300,
+x-IBM33722, x-IBM834, x-IBM942, x-IBM942C, x-IBM943, x-IBM943C, x-IBM948,
+x-IBM949, x-IBM949C, x-IBM950, x-IBM964, x-IBM970, x-JIS0208, x-Johab,
+x-MS932_0213, x-MS950-HKSCS, x-MS950-HKSCS-XP, x-mswin-936, x-PCK,
+x-SJIS_0213, x-windows-949 and x-windows-950.
+
+`GenerateJdkMultibyte.java` queries public CharsetDecoder REPORT outcomes:
+valid token UTF-16 output, incomplete prefixes and exact malformed/unmappable
+consumption lengths. Equal continuation nodes are deduplicated. GB18030's
+1,587,600 four-byte pointers are exhaustively queried and represented by 224
+contiguous ranges. JIS0213 combining outputs remain multi-unit strings.
+The Rust interpreter consumes the frozen byte transitions, retaining raw UTF-16
+units until final Java-compatible UTF-8 output; no Java/Python runtime is used.
+Approximately 2.1 MiB of checked-in gzip/base64 assets are loaded lazily per
+encoding, with an 8 MiB decompression bound and fixed catalog-derived bounds.
+
+Regenerate all 41 assets with the pinned JDK:
+
+```sh
+java -Xmx256m -XX:ActiveProcessorCount=2 \
+  tests/fixtures/GenerateJdkMultibyte.java src/charset_data
+```
+
+`jdk_multibyte_manifest.json` records the generator SHA-256 and each asset's
+SHA-256, node/string/range counts and decompressed size. The generator and
+interpreter carry the project's Apache-2.0 license; assets are generated public
+API mapping facts, without copied JDK implementation code.
+
+Actual Kafka StringDeserializer differential acceptance: **4,782,045 cases,
+zero differences**, covering all 156 canonical decoders now implemented in
+the catalog. This includes all two-byte combinations for each multibyte
+charset, every GB18030 four-byte pointer, complete tested EUC extension planes,
+aliases, truncated tokens and deterministic malformed/random inputs. Expected
+values come from the actual Kafka class, independently of the generated tables.
+The finite run does not claim arbitrary JDK version/provider equivalence.
+
+Names must match the frozen JDK canonical/alias table, ignoring ASCII case but
+without trimming. WHATWG-only labels and unknown names are rejected before
+encoding_rs fallback; encoding_rs is never the authority for Java aliases.
+The remaining 15 stateful decoders, ISCII91 and JISAutoDetect are still pending
+native completion at this increment, rather than permanent SDK restrictions.
+
+The independent `CharsetNameOracle.java` base64-frames names, so invalid tab and
+newline names are tested unchanged against the actual Kafka class. All **906**
+known/unknown name cases passed, including leading/trailing whitespace,
+`replacement`, `x-user-defined` and `iso-8859-8-i` rejection. A non-ignored gate
+test also checks accepted aliases and rejected WHATWG-only labels.
+Multibyte-increment strict all-targets bundled clippy and fmt both exited 0.

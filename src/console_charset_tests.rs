@@ -6,6 +6,44 @@ use std::{
     process::{Command, Stdio},
 };
 
+fn multibyte_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
+    for first in 0..=255 {
+        for second in 0..=255 {
+            cases.push((name.into(), vec![first, second]));
+        }
+    }
+    if name == "GB18030" {
+        for first in 0x81..=0xfe {
+            for second in 0x30..=0x39 {
+                for third in 0x81..=0xfe {
+                    for fourth in 0x30..=0x39 {
+                        cases.push((name.into(), vec![first, second, third, fourth]));
+                    }
+                }
+            }
+        }
+    }
+    if matches!(
+        name,
+        "EUC-JP" | "x-euc-jp-linux" | "x-eucJP-Open" | "x-IBM29626C" | "x-IBM33722"
+    ) {
+        for second in 0xa1..=0xfe {
+            for third in 0xa1..=0xfe {
+                cases.push((name.into(), vec![0x8f, second, third]));
+            }
+        }
+    }
+    if matches!(name, "x-EUC-TW" | "x-IBM964") {
+        for plane in 0xa1..=0xb0 {
+            for third in 0xa1..=0xfe {
+                for fourth in 0xa1..=0xfe {
+                    cases.push((name.into(), vec![0x8e, plane, third, fourth]));
+                }
+            }
+        }
+    }
+}
+
 fn cases() -> Vec<(String, Vec<u8>)> {
     let mut cases = Vec::new();
     for charset in catalog() {
@@ -16,6 +54,7 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             cases.push((name.clone(), vec![0, 65, 0x80, 0xff]));
         }
         match charset.kind.as_str() {
+            "multibyte" => multibyte_cases(&charset.name, &mut cases),
             "single_byte" => {
                 for byte in 0..=255 {
                     cases.push((charset.name.clone(), vec![byte]));
@@ -104,12 +143,12 @@ fn cases() -> Vec<(String, Vec<u8>)> {
     cases
 }
 
-fn official_output(requests: Vec<u8>) -> String {
+fn official_output(requests: Vec<u8>, class: &str) -> String {
     let home = std::env::var("KAFKA_OPERATIONS_TEST_HOME").expect("official Kafka home required");
     let directory = tempfile::tempdir().unwrap();
     let classpath = format!("{}:{home}/libs/*", directory.path().display());
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/ConsoleDeserializerOracle.java");
+        .join(format!("tests/fixtures/{class}.java"));
     assert!(
         Command::new("javac")
             .args([
@@ -132,7 +171,7 @@ fn official_output(requests: Vec<u8>) -> String {
             "-XX:ActiveProcessorCount=2",
             "-cp",
             &classpath,
-            "ConsoleDeserializerOracle",
+            class,
         ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -164,7 +203,7 @@ fn actual_kafka_builtin_charset_oracle() {
         )
         .unwrap();
     }
-    let output = official_output(requests);
+    let output = official_output(requests, "ConsoleDeserializerOracle");
     assert_eq!(output.lines().count(), cases.len());
     let mut differences = Vec::new();
     for ((name, bytes), expected) in cases.iter().zip(output.lines()) {
@@ -218,4 +257,76 @@ fn native_singlebyte_utf32_cesu8_regressions() {
         "🙂"
     );
     assert_eq!(decode(lookup("CESU-8").unwrap(), &[0xe0, 0xa0]), "\u{fffd}");
+}
+
+#[test]
+#[ignore = "requires official Kafka jars and Java/javac"]
+fn actual_charset_names_are_java_aliases_not_whatwg_labels() {
+    let unknown = [
+        "replacement",
+        " UTF-8",
+        "UTF-8 ",
+        "\tUTF-8",
+        "utf-8\n",
+        "x-user-defined",
+        "iso-8859-8-i",
+        "csiso2022kr-unknown",
+        "",
+        "not-a-charset",
+    ];
+    let known = catalog()
+        .iter()
+        .filter(|charset| lookup(&charset.name).is_some())
+        .flat_map(|charset| {
+            std::iter::once(charset.name.as_str()).chain(charset.aliases.iter().map(String::as_str))
+        });
+    let names = unknown.iter().copied().chain(known).collect::<Vec<_>>();
+    let mut requests = Vec::new();
+    for name in &names {
+        writeln!(requests, "{}", STANDARD.encode(name)).unwrap();
+    }
+    let output = official_output(requests, "CharsetNameOracle");
+    assert_eq!(names.len(), output.lines().count());
+    for (name, expected) in names.iter().zip(output.lines()) {
+        let actual = super::super::TextEncoding::parse(name).map_or_else(
+            |_| "ERROR".into(),
+            |encoding| STANDARD.encode(encoding.decode(b"A")),
+        );
+        assert_eq!(actual, expected, "label {name:?}");
+    }
+    for name in unknown {
+        assert!(
+            super::super::TextEncoding::parse(name).is_err(),
+            "label {name:?}"
+        );
+    }
+    eprintln!(
+        "actual Kafka Java alias/WHATWG rejection oracle passed {} labels",
+        names.len()
+    );
+}
+
+#[test]
+fn java_names_require_exact_aliases_without_label_trimming() {
+    for name in [
+        "replacement",
+        " UTF-8",
+        "UTF-8 ",
+        "\tUTF-8",
+        "utf-8\n",
+        "x-user-defined",
+        "iso-8859-8-i",
+        "",
+    ] {
+        assert!(super::super::TextEncoding::parse(name).is_err(), "{name:?}");
+    }
+    for name in [
+        "UTF8",
+        "unicode-1-1-utf-8",
+        "Cp037",
+        "UTF_32LE_BOM",
+        "MS950_HKSCS",
+    ] {
+        assert!(super::super::TextEncoding::parse(name).is_ok(), "{name:?}");
+    }
 }

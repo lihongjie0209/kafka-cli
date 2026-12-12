@@ -3,6 +3,9 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
+#[path = "console_charset_multibyte.rs"]
+mod multibyte;
+
 #[cfg(test)]
 #[path = "console_charset_tests.rs"]
 mod tests;
@@ -46,15 +49,29 @@ fn catalog() -> &'static [Charset] {
 
 pub(super) fn lookup(name: &str) -> Option<usize> {
     catalog().iter().position(|charset| {
-        matches!(
+        (matches!(
             charset.kind.as_str(),
             "single_byte" | "utf32" | "cesu8" | "unicode"
-        ) && (charset.name.eq_ignore_ascii_case(name)
-            || charset
-                .aliases
-                .iter()
-                .any(|alias| alias.eq_ignore_ascii_case(name)))
+        ) || multibyte::supports(&charset.name))
+            && (charset.name.eq_ignore_ascii_case(name)
+                || charset
+                    .aliases
+                    .iter()
+                    .any(|alias| alias.eq_ignore_ascii_case(name)))
     })
+}
+
+pub(super) fn canonical(name: &str) -> Option<&'static str> {
+    catalog()
+        .iter()
+        .find(|charset| {
+            charset.name.eq_ignore_ascii_case(name)
+                || charset
+                    .aliases
+                    .iter()
+                    .any(|alias| alias.eq_ignore_ascii_case(name))
+        })
+        .map(|charset| charset.name.as_str())
 }
 
 pub(super) fn decode(index: usize, bytes: &[u8]) -> String {
@@ -66,6 +83,7 @@ pub(super) fn decode(index: usize, bytes: &[u8]) -> String {
             .collect(),
         "utf32" => decode_utf32(&charset.name, bytes),
         "cesu8" => decode_cesu8(bytes),
+        "multibyte" => multibyte::decode(&charset.name, bytes),
         "unicode" => match charset.name.as_str() {
             "UTF-8" => super::java_utf8(bytes),
             "UTF-16" => super::TextEncoding::Utf16.decode(bytes),

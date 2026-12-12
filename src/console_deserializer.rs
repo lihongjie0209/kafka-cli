@@ -25,6 +25,9 @@ impl TextEncoding {
         if let Some(index) = charset::lookup(name) {
             return Ok(Self::Jdk(index));
         }
+        let name = charset::canonical(name).ok_or_else(|| {
+            Error::Config(format!("unknown deserializer character encoding: {name}"))
+        })?;
         let normalized = name.replace(['-', '_'], "").to_ascii_uppercase();
         Ok(match normalized.as_str() {
             "UTF8" => Self::Utf8,

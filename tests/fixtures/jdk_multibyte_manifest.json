@@ -1,0 +1,337 @@
+{
+  "java_runtime": "Temurin OpenJDK 21.0.11+10-LTS",
+  "generator": "tests/fixtures/GenerateJdkMultibyte.java",
+  "generator_sha256": "8aa6fd47880755539c820efa4661fd195ceff687dd38cb8d1b502a46edc1b3b5",
+  "source": "public CharsetDecoder.decode REPORT results; not JDK implementation source",
+  "format": "JCS2 gzip+base64, big-endian u32 fields",
+  "charsets": [
+    {
+      "charset": "Big5-HKSCS",
+      "sha256": "afe989079b565304ac25eec6ae950a6c12252059411c11b700c13759564a2f8e",
+      "nodes": 122,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 124948
+    },
+    {
+      "charset": "Big5",
+      "sha256": "398603330db2e8880e1d34b28be7ce12c5ff8c0c0434e2aa6824df888919f69d",
+      "nodes": 90,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 92180
+    },
+    {
+      "charset": "EUC-JP",
+      "sha256": "ad17715f62dfbc8d7021b7c57b3846a7e55ba45a61afc4ed40928bf579f7cf26",
+      "nodes": 150,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 153620
+    },
+    {
+      "charset": "EUC-KR",
+      "sha256": "9dd463edadef555ea81474d0c044f6ea1393b18c445bfaeefe2e1f5dd641f115",
+      "nodes": 91,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 93204
+    },
+    {
+      "charset": "GB18030",
+      "sha256": "a72a2670bf96b867cd423df6ed585a341fa02e0724fb75b5cd375aa297992b87",
+      "nodes": 127,
+      "pool_strings": 0,
+      "gb_ranges": 224,
+      "uncompressed_bytes": 132756
+    },
+    {
+      "charset": "GB2312",
+      "sha256": "400cadf2a66a5944c67d3f83616a991377bbd4402c820cc57ce9bcd7a82c8529",
+      "nodes": 83,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 85012
+    },
+    {
+      "charset": "GBK",
+      "sha256": "0a8e130324a9922a61af87c5113aa4eabde876a0992c6c6144879a1084240580",
+      "nodes": 128,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 131092
+    },
+    {
+      "charset": "JIS_X0212-1990",
+      "sha256": "40dfce27a2302c3ebdde34c7f81acc372aa8de9461b72a4f0dc8d3bc96336925",
+      "nodes": 70,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 71700
+    },
+    {
+      "charset": "Shift_JIS",
+      "sha256": "92ceaec944fc47fe42dcdca0ff19d1c209fe18c78b7542efedbb1e632e934ae8",
+      "nodes": 41,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 42004
+    },
+    {
+      "charset": "windows-31j",
+      "sha256": "613a944e328d70cfe87e6a1f605aa64229a771f4b38dbb42f56fceccfdf814c0",
+      "nodes": 57,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 58388
+    },
+    {
+      "charset": "x-Big5-HKSCS-2001",
+      "sha256": "9a242e881543c7c1a4a5e812b49398197a6b52097d65348d544d2554328e7e58",
+      "nodes": 121,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 123924
+    },
+    {
+      "charset": "x-Big5-Solaris",
+      "sha256": "eeb0bcf3f838efd253a32e4fc7ef5d4a5e30a18da59e9b8dd022080e63eadb3d",
+      "nodes": 90,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 92180
+    },
+    {
+      "charset": "x-EUC-TW",
+      "sha256": "4cb8a38d31c7dd372ae5fef61d523b76574efcc2a85dd7e20a751c7a35cd5115",
+      "nodes": 617,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 631828
+    },
+    {
+      "charset": "x-IBM1381",
+      "sha256": "88de5bb8459086deb921233413499a6eb7206c74fb6635fb93db1c12768beb77",
+      "nodes": 104,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 106516
+    },
+    {
+      "charset": "x-IBM1383",
+      "sha256": "5512ccc3cb9ac09ea57f39df74062c1485f632ab1f5d1b7025391ef1f8f415db",
+      "nodes": 96,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 98324
+    },
+    {
+      "charset": "x-IBM29626C",
+      "sha256": "2235fcead452f2c3f66abdc8b7f50e701ac41c7d8e6f5799b43b2b58efc48843",
+      "nodes": 165,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 168980
+    },
+    {
+      "charset": "x-IBM300",
+      "sha256": "89c31bf2fd36a5897126f05517577498736f27fdc74de33aa2acb827178172d9",
+      "nodes": 66,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 67604
+    },
+    {
+      "charset": "x-IBM33722",
+      "sha256": "a80b07d1b9880f1b500592b8cd9bfb35ac6d2dde90afdc7a37286bc526d05eeb",
+      "nodes": 162,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 165908
+    },
+    {
+      "charset": "x-IBM834",
+      "sha256": "63787e495df1ba4f35d7d849fe4960285730e36f67ce227bccbd6dd161bc9fad",
+      "nodes": 133,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 136212
+    },
+    {
+      "charset": "x-IBM942",
+      "sha256": "e727f694dbd25ee87799051e6b19b31615064ad84e928fb729911cde52eea632",
+      "nodes": 54,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 55316
+    },
+    {
+      "charset": "x-IBM942C",
+      "sha256": "abf00b03d40915aa13b5eebc158c45ed688f08c92a62fa9b5b86e36727d40c94",
+      "nodes": 54,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 55316
+    },
+    {
+      "charset": "x-IBM943",
+      "sha256": "472798b596df42c8aedc2e5ed3e3193f0a6df9328745f977e9e945d72ae9d83b",
+      "nodes": 57,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 58388
+    },
+    {
+      "charset": "x-IBM943C",
+      "sha256": "2f7b7f13498c5c541df3d96e4a564e24df52eb0991d04334eadd0008f0a745f8",
+      "nodes": 57,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 58388
+    },
+    {
+      "charset": "x-IBM948",
+      "sha256": "95f121f19a7dbce60fd578663bfbe2c5ef1a5c96ebb848a47860ef600c242bad",
+      "nodes": 115,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 117780
+    },
+    {
+      "charset": "x-IBM949",
+      "sha256": "d7025cd63f9a0ebb5ea4103f6b5002af943345da70dc5b770e313db324d3d2f2",
+      "nodes": 111,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 113684
+    },
+    {
+      "charset": "x-IBM949C",
+      "sha256": "d02c247d861755c0ba664fcfb0f8d3d3204481ed0c695e4a3395a6a5790f52fb",
+      "nodes": 111,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 113684
+    },
+    {
+      "charset": "x-IBM950",
+      "sha256": "7376fe6b5e107bfc357fa2fb8e10db1e78265b269d83c7893d7bec59842d6fa4",
+      "nodes": 128,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 131092
+    },
+    {
+      "charset": "x-IBM964",
+      "sha256": "8658ee5b200e0d0a87a95df10ff63405178c8ada5e139fd77e677bf3a0f5e10e",
+      "nodes": 229,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 234516
+    },
+    {
+      "charset": "x-IBM970",
+      "sha256": "6218ffa0cab9d39cad16f6219f7219eff4bf44ac230b70ed485877c88633c616",
+      "nodes": 93,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 95252
+    },
+    {
+      "charset": "x-JIS0208",
+      "sha256": "c44a46e1afb1c35a59fe0b3438e37b1b74e9786871b93aa9b1e0c4502c5efefd",
+      "nodes": 79,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 80916
+    },
+    {
+      "charset": "x-Johab",
+      "sha256": "9ccbc9da82c90c16cc369eb871e7295dbcee823b1d789ad0d82a95c3ceaa58d9",
+      "nodes": 114,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 116756
+    },
+    {
+      "charset": "x-MS932_0213",
+      "sha256": "13c7f1e6fb5761f34e3c9b3e1749eff5e5029a0be93ec07c4620e32a0e4c552d",
+      "nodes": 62,
+      "pool_strings": 25,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 63708
+    },
+    {
+      "charset": "x-MS950-HKSCS-XP",
+      "sha256": "2e9f88c61f033e42e83d96ab464f33c2754108efe9812251ae16b47a387d15c3",
+      "nodes": 128,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 131092
+    },
+    {
+      "charset": "x-MS950-HKSCS",
+      "sha256": "c7d198c6f538643cfebe52b8970851f7fd53257330a56d2b925114aa46c32030",
+      "nodes": 128,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 131092
+    },
+    {
+      "charset": "x-PCK",
+      "sha256": "642a02d10642b7fb5fe942f1a76b9e7dbdc79aef68f6fcedd4023c66f01ffd75",
+      "nodes": 47,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 48148
+    },
+    {
+      "charset": "x-SJIS_0213",
+      "sha256": "f25ba9bada098c6a5e7356dc0c0a301d56a797762e635373e3e97396455c897c",
+      "nodes": 62,
+      "pool_strings": 25,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 63708
+    },
+    {
+      "charset": "x-euc-jp-linux",
+      "sha256": "d6df64de1ed3934499a5e038a3da35f0011e37b845f7ec0806c3d41fda18f71c",
+      "nodes": 82,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 83988
+    },
+    {
+      "charset": "x-eucJP-Open",
+      "sha256": "8c12a4fce3dddd5f71d058b7f69801e21af987d957b9e163aa73b370931d3baf",
+      "nodes": 157,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 160788
+    },
+    {
+      "charset": "x-mswin-936",
+      "sha256": "764e1bec2f2a9f4b5c5dcec46581548266444cd1bed2005ed794c0bb8b125e87",
+      "nodes": 128,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 131092
+    },
+    {
+      "charset": "x-windows-949",
+      "sha256": "9ff8ebe869c083feb56ebfc9dba2feafcb48d0044ace5fb22b5ca189c4568650",
+      "nodes": 128,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 131092
+    },
+    {
+      "charset": "x-windows-950",
+      "sha256": "3b78db445fe779f981f247a231446b28396d8290be626bb6042ff94ad3b6f92c",
+      "nodes": 128,
+      "pool_strings": 0,
+      "gb_ranges": 0,
+      "uncompressed_bytes": 131092
+    }
+  ]
+}
