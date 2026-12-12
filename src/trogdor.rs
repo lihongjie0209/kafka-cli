@@ -84,13 +84,13 @@ enum ClientAction {
     ShowTask {
         #[arg(long, short = 'i')]
         id: String,
-        #[arg(long, short = 'S')]
+        #[arg(long = "show-status", short = 'S')]
         show_status: bool,
     },
     ShowTasks {
         #[arg(long, short = 'i', conflicts_with = "id_pattern")]
         id: Vec<String>,
-        #[arg(long)]
+        #[arg(long = "id-pattern")]
         id_pattern: Option<String>,
         #[arg(long, short = 's', value_parser = ["PENDING", "RUNNING", "STOPPING", "DONE"])]
         state: Option<String>,
@@ -503,4 +503,84 @@ fn write_response(
         }
         table.to_string()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct Root {
+        #[command(flatten)]
+        args: Args,
+    }
+
+    #[test]
+    fn real_worker_id_is_an_i64_and_mutations_default_to_preview() {
+        let root = Root::try_parse_from([
+            "test",
+            "agent-client",
+            "stopWorker",
+            "--workerId",
+            "-9223372036854775808",
+            "--target",
+            "[::1]:8888",
+        ])
+        .unwrap();
+        assert!(!root.args.execute);
+        let Mode::AgentClient(client) = root.args.mode else {
+            panic!("agent client");
+        };
+        assert!(matches!(
+            client.action,
+            AgentAction::StopWorker {
+                worker_id: i64::MIN
+            }
+        ));
+        assert_eq!(target(&client.endpoint).unwrap(), "[::1]:8888");
+    }
+
+    #[test]
+    fn target_credentials_paths_and_unbracketed_ipv6_are_refused() {
+        for address in [
+            "user:pass@host:80",
+            "host:80/path",
+            "host:0",
+            "::1:8888",
+            "host:80?x",
+        ] {
+            assert!(
+                target(&Endpoint {
+                    target: Some(address.into()),
+                    json: false
+                })
+                .is_err()
+            );
+        }
+        assert_eq!(encode("a/b?#+ 中"), "a%2Fb%3F%23%2B%20%E4%B8%AD");
+    }
+
+    #[test]
+    fn task_json_comments_do_not_change_string_content() {
+        let input = r#"{/*comment*/"url":"http://host/*literal*/",//line
+            "durationMs":5}"#;
+        let value = spec(input).unwrap();
+        assert_eq!(value["url"], "http://host/*literal*/");
+        assert_eq!(value["durationMs"], 5);
+        assert!(spec("{/*unfinished").is_err());
+    }
+
+    #[test]
+    fn omitted_and_filtered_empty_task_maps_preserve_original_json() {
+        for value in [
+            json!({}),
+            json!({"tasks":{"native-one":{"state":"RUNNING"}}}),
+        ] {
+            let filtered =
+                filter_tasks(http::Json(value), Some(&JavaPattern::new("other").unwrap())).unwrap();
+            assert_eq!(filtered.0, json!({}));
+        }
+        assert!(filter_tasks(http::Json(json!({"tasks":[]})), None).is_err());
+    }
 }
