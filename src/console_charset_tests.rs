@@ -1,0 +1,221 @@
+//! Actual official Kafka `StringDeserializer` oracle for native JDK charsets.
+use super::{catalog, decode, lookup};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use std::{
+    io::Write as _,
+    process::{Command, Stdio},
+};
+
+fn cases() -> Vec<(String, Vec<u8>)> {
+    let mut cases = Vec::new();
+    for charset in catalog() {
+        if lookup(&charset.name).is_none() {
+            continue;
+        }
+        for name in std::iter::once(&charset.name).chain(&charset.aliases) {
+            cases.push((name.clone(), vec![0, 65, 0x80, 0xff]));
+        }
+        match charset.kind.as_str() {
+            "single_byte" => {
+                for byte in 0..=255 {
+                    cases.push((charset.name.clone(), vec![byte]));
+                }
+                cases.push((charset.name.clone(), (0..=255).collect()));
+            }
+            "utf32" => {
+                for codepoint in [
+                    0,
+                    65,
+                    0xfeff,
+                    0xfffe,
+                    0xd7ff,
+                    0xd800,
+                    0xdbff,
+                    0xdc00,
+                    0xdfff,
+                    0xe000,
+                    0xffff,
+                    0x10000,
+                    0x1f642,
+                    0x0010_ffff,
+                    0x0011_0000,
+                    u32::MAX,
+                ] {
+                    for bytes in [codepoint.to_be_bytes(), codepoint.to_le_bytes()] {
+                        for width in 0..=4 {
+                            cases.push((charset.name.clone(), bytes[..width].to_vec()));
+                        }
+                    }
+                }
+                for bytes in [
+                    vec![0, 0, 0xd8, 0, 0, 0, 0xdc, 0],
+                    vec![0, 0, 0xfe, 0xff, 0, 0, 0, 65],
+                    vec![0xff, 0xfe, 0, 0, 65, 0, 0, 0],
+                ] {
+                    cases.push((charset.name.clone(), bytes));
+                }
+            }
+            "unicode" => {
+                for bytes in [
+                    vec![0xfe, 0xff, 0, 65],
+                    vec![0xff, 0xfe, 65, 0],
+                    vec![0xd8, 0, 0, 65],
+                    vec![0, 0xdc, 65, 0],
+                    vec![0xed, 0xa0, 0x80],
+                    vec![0xf0, 0x9f, 0x99, 0x82],
+                ] {
+                    cases.push((charset.name.clone(), bytes));
+                }
+            }
+            "cesu8" => {
+                for high in 0..=255 {
+                    for low in 0..=255 {
+                        cases.push((charset.name.clone(), vec![high, low]));
+                    }
+                }
+                for bytes in [
+                    vec![0xed, 0xa0, 0x80],
+                    vec![0xed, 0xb0, 0x80],
+                    vec![0xed, 0xa0, 0xbd, 0xed, 0xb9, 0x82],
+                    "🙂".as_bytes().to_vec(),
+                ] {
+                    cases.push((charset.name.clone(), bytes));
+                }
+            }
+            _ => unreachable!(),
+        }
+        if charset.kind != "single_byte" {
+            let mut seed = 0x15ab_cafe_1234_5678_u64;
+            for width in 0..=12 {
+                for _ in 0..128 {
+                    let bytes = (0..width)
+                        .map(|_| {
+                            seed ^= seed << 13;
+                            seed ^= seed >> 7;
+                            seed ^= seed << 17;
+                            seed.to_le_bytes()[0]
+                        })
+                        .collect();
+                    cases.push((charset.name.clone(), bytes));
+                }
+            }
+        }
+    }
+    cases
+}
+
+fn official_output(requests: Vec<u8>) -> String {
+    let home = std::env::var("KAFKA_OPERATIONS_TEST_HOME").expect("official Kafka home required");
+    let directory = tempfile::tempdir().unwrap();
+    let classpath = format!("{}:{home}/libs/*", directory.path().display());
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/ConsoleDeserializerOracle.java");
+    assert!(
+        Command::new("javac")
+            .args([
+                "-J-Xmx128m",
+                "-J-XX:ActiveProcessorCount=2",
+                "-proc:none",
+                "-cp",
+                &classpath,
+                "-d"
+            ])
+            .arg(directory.path())
+            .arg(source)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut child = Command::new("java")
+        .args([
+            "-Xmx128m",
+            "-XX:ActiveProcessorCount=2",
+            "-cp",
+            &classpath,
+            "ConsoleDeserializerOracle",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let writer = std::thread::spawn(move || stdin.write_all(&requests).unwrap());
+    let output = child.wait_with_output().unwrap();
+    writer.join().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+#[ignore = "requires official Kafka jars and Java/javac; native runtime has no JVM"]
+fn actual_kafka_builtin_charset_oracle() {
+    let cases = cases();
+    let mut requests = Vec::new();
+    for (name, bytes) in &cases {
+        writeln!(
+            requests,
+            "StringDeserializer\t{name}\t{}\tvalue",
+            STANDARD.encode(bytes)
+        )
+        .unwrap();
+    }
+    let output = official_output(requests);
+    assert_eq!(output.lines().count(), cases.len());
+    let mut differences = Vec::new();
+    for ((name, bytes), expected) in cases.iter().zip(output.lines()) {
+        let actual = STANDARD.encode(decode(lookup(name).unwrap(), bytes));
+        if actual != expected {
+            differences.push(format!(
+                "{name}/{} native={actual} java={expected}",
+                STANDARD.encode(bytes)
+            ));
+        }
+    }
+    assert!(
+        differences.is_empty(),
+        "{} differences of {} cases:\n{}",
+        differences.len(),
+        cases.len(),
+        differences
+            .iter()
+            .take(40)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    eprintln!(
+        "actual Kafka charset oracle passed {} cases across {} native canonical charsets",
+        cases.len(),
+        catalog()
+            .iter()
+            .filter(|c| lookup(&c.name).is_some())
+            .count()
+    );
+}
+
+#[test]
+fn native_singlebyte_utf32_cesu8_regressions() {
+    assert_eq!(catalog().len(), 173);
+    assert_eq!(decode(lookup("Cp037").unwrap(), &[0xc1, 0xc2, 0xc3]), "ABC");
+    assert_eq!(
+        decode(
+            lookup("UTF-32").unwrap(),
+            &[0xff, 0xfe, 0, 0, 0x42, 0xf6, 1, 0]
+        ),
+        "🙂"
+    );
+    assert_eq!(decode(lookup("UTF-32BE").unwrap(), &[0, 0, 0xd8, 0]), "?");
+    assert_eq!(
+        decode(
+            lookup("CESU-8").unwrap(),
+            &[0xed, 0xa0, 0xbd, 0xed, 0xb9, 0x82]
+        ),
+        "🙂"
+    );
+    assert_eq!(decode(lookup("CESU-8").unwrap(), &[0xe0, 0xa0]), "\u{fffd}");
+}

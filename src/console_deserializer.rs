@@ -3,8 +3,12 @@ use std::collections::BTreeMap;
 
 use crate::error::{Error, Result};
 
+#[path = "console_charset.rs"]
+mod charset;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextEncoding {
+    Jdk(usize),
     Utf8,
     Latin1,
     Ascii,
@@ -18,6 +22,9 @@ pub enum TextEncoding {
 
 impl TextEncoding {
     fn parse(name: &str) -> Result<Self> {
+        if let Some(index) = charset::lookup(name) {
+            return Ok(Self::Jdk(index));
+        }
         let normalized = name.replace(['-', '_'], "").to_ascii_uppercase();
         Ok(match normalized.as_str() {
             "UTF8" => Self::Utf8,
@@ -38,6 +45,7 @@ impl TextEncoding {
 
     fn decode(self, bytes: &[u8]) -> String {
         match self {
+            Self::Jdk(index) => charset::decode(index, bytes),
             Self::Latin1 => bytes.iter().map(|&byte| char::from(byte)).collect(),
             Self::Ascii => bytes
                 .iter()
