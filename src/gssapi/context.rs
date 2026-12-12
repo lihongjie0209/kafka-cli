@@ -320,7 +320,7 @@ impl OwnedContext {
             return Err(Error::InvalidOffer);
         }
         let plaintext = plain.copy()?;
-        let response = Zeroizing::new(no_layer_response(&plaintext, "")?);
+        let response = Zeroizing::new(kafka_no_layer_response(&plaintext)?);
         let input = ffi::Buffer {
             length: response.len(),
             value: response.as_ptr().cast_mut().cast(),
@@ -348,6 +348,19 @@ impl OwnedContext {
             token: output.copy()?,
             final_client_response: true,
         })
+    }
+}
+
+fn kafka_no_layer_response(offer: &[u8]) -> Result<Vec<u8>> {
+    // OpenJDK GssKrb5Server.doHandshake1 advertises recvMaxBufSize even when
+    // allQop is auth-only (1). The buffer is irrelevant when NO SASL security
+    // layer is selected. Accept that established server behavior ONLY here;
+    // keep strict RFC4752 codec validation for other callers. Exact length,
+    // supported layer bits, authenticated GSS unwrap and protection checks stay.
+    if offer.len() == 4 && offer[0] == 1 {
+        no_layer_response(&[1, 0, 0, 0], "")
+    } else {
+        no_layer_response(offer, "")
     }
 }
 
@@ -494,6 +507,37 @@ async fn receive<T>(
 mod tests {
     use super::super::{Credential, Credentials, Generation, MemoryCache};
     use super::*;
+    #[test]
+    fn jdk_auth_only_unused_server_buffer_does_not_enable_a_layer() {
+        assert_eq!(
+            kafka_no_layer_response(&[1, 1, 0, 0]).unwrap(),
+            [1, 0, 0, 0]
+        );
+        assert_eq!(
+            kafka_no_layer_response(&[1, 0xff, 0xff, 0xff]).unwrap(),
+            [1, 0, 0, 0]
+        );
+        assert_eq!(
+            kafka_no_layer_response(&[7, 1, 0, 0]).unwrap(),
+            [1, 0, 0, 0]
+        );
+        assert_eq!(
+            no_layer_response(&[1, 1, 0, 0], ""),
+            Err(Error::InvalidOffer)
+        );
+        for invalid in [
+            &[1, 1, 0][..],
+            &[1, 1, 0, 0, 0],
+            &[9, 1, 0, 0],
+            &[0, 1, 0, 0],
+        ] {
+            assert_eq!(kafka_no_layer_response(invalid), Err(Error::InvalidOffer));
+        }
+        assert_eq!(
+            kafka_no_layer_response(&[2, 1, 0, 0]),
+            Err(Error::NoSupportedLayer)
+        );
+    }
 
     fn sentinel_owner(pool: &Executor) -> Owner {
         // Test-only null credential/context: verifies Rust lease/queue/state
