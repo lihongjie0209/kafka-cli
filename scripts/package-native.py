@@ -23,6 +23,7 @@ REQUIRED = (
     "vendor/java-properties/LICENSE", "vendor/java-properties/KAFKA_CLI_PATCH.md",
     "vendor/java-properties/unicode-surrogates.patch", "vendor/krafka/tls-memory.patch",
     "Cargo.toml", "Cargo.lock", "LICENSE", "NOTICE", "src/offline_schemas.json",
+    "src/gssapi/renew.c", "src/gssapi/renew.h", "examples/gssapi_acceptance_probe.rs",
     "src/perf_locale_data.json.gz", "src/perf_locale_data.LICENSE",
     "src/jdk_charsets.json", "tests/fixtures/JDK_CHARSETS.md",
     "tests/fixtures/NOTICE.offline", "tests/fixtures/APACHE-2.0.txt",

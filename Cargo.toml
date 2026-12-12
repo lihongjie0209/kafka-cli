@@ -11,7 +11,7 @@ readme = "README.md"
 
 [features]
 default = []
-native-gssapi = ["rdkafka/gssapi-vendored"]
+native-gssapi = ["rdkafka/gssapi-vendored", "dep:cc"]
 bundled = [
     "dep:openssl-src",
     "rdkafka/cmake-build",
@@ -74,6 +74,7 @@ uuid = { version = "1.18", features = ["v4"] }
 zeroize = "1.8"
 
 [build-dependencies]
+cc = { version = "1", optional = true }
 # Unifies with openssl-sys's existing vendored build. no-module makes the legacy
 # store provider static; it is loaded only inside private reader LibCtx values.
 openssl-src = { version = "300", features = ["legacy"], optional = true }

@@ -40,6 +40,19 @@ where
 }
 
 fn main() {
+    // Forward the exact same MIT include/root metadata to direct dependants.
+    // No extra Kerberos dependency or dynamic library instance is introduced.
+    for name in ["ROOT", "INCLUDE", "LIB"] {
+        let variable = format!("DEP_SASL2_KRB5_{}", name);
+        println!("cargo:rerun-if-env-changed={}", variable);
+        if let Some(value) = env::var_os(&variable) {
+            println!(
+                "cargo:krb5_{}={}",
+                name.to_ascii_lowercase(),
+                value.to_string_lossy()
+            );
+        }
+    }
     // Local native patches must invalidate the archive as well as Rust bindings.
     println!("cargo:rerun-if-changed=librdkafka");
     if env::var("CARGO_FEATURE_DYNAMIC_LINKING").is_ok() {
