@@ -98,6 +98,42 @@ fn all_client_types_refresh_without_application_poll_and_keep_context_opaque() {
     context_unchanged(consumer.client());
 }
 
+#[test]
+fn native_background_refresh_repeats_after_expiry_window_without_application_poll() {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let first = Arc::new(Mutex::new(None::<Instant>));
+    let scheduled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let observed = scheduled.clone();
+    let mut config = configured(move |_: &OAuthTokenRequest| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        let elapsed = {
+            let mut first = first.lock().unwrap();
+            first.get_or_insert_with(Instant::now).elapsed()
+        };
+        if elapsed >= Duration::from_secs(1) {
+            observed.store(true, Ordering::Release);
+        }
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis();
+        Ok(OAuthBearerToken::new(
+            "synthetic-native-refresh-token",
+            "fixture",
+            i64::try_from(now).unwrap() + 1500,
+        ))
+    });
+    config.set("bootstrap.servers", listener.local_addr().unwrap().to_string());
+    let admin: AdminClient<Context> = config.create_with_context(Context).unwrap();
+    // No metadata request, consumer/producer poll, or application event callback.
+    // This must include a subsequent scheduled refresh, not only initialization.
+    wait_for(|| scheduled.load(Ordering::Acquire));
+    assert!(calls.load(Ordering::SeqCst) >= 2);
+    context_unchanged(admin.inner());
+}
+
 struct DropProbe(Arc<AtomicUsize>);
 impl Drop for DropProbe {
     fn drop(&mut self) {
