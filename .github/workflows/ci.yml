@@ -115,6 +115,30 @@ jobs:
       - name: Focused depth integration (testcontainers)
         run: cargo test --locked --features bundled --test kafka_4_depth_integration -- --ignored --nocapture --test-threads=1
 
+  kafka-auth-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        features: [native, bundled]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2.9.1
+        with:
+          key: auth-${{ matrix.features }}
+      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev librdkafka-dev pkg-config openssl jq ripgrep
+      - name: Run complete authentication matrix
+        shell: bash
+        run: |
+          set -euo pipefail
+          features=()
+          if [[ '${{ matrix.features }}' == bundled ]]; then
+            features=(--features bundled)
+          fi
+          cargo test --locked "${features[@]}" --test kafka_auth_integration -- --ignored --nocapture
+
   kafka-multi-integration:
     runs-on: ubuntu-latest
     timeout-minutes: 20
