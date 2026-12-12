@@ -16432,19 +16432,8 @@ fn read_election_targets(path: &Path) -> Result<Vec<(String, i32)>> {
         .collect()
 }
 
-#[derive(Debug, Serialize)]
-struct LogDirRow {
-    broker: i32,
-    log_dir: String,
-    error: Option<String>,
-    total_bytes: i64,
-    usable_bytes: i64,
-    topic: String,
-    partition: i32,
-    size: i64,
-    offset_lag: i64,
-    is_future: bool,
-}
+#[path = "log_dirs_tool.rs"]
+mod log_dirs_tool;
 
 async fn log_dirs(
     bootstrap: &str,
@@ -16472,35 +16461,8 @@ async fn log_dirs(
     } else {
         None
     };
-    let directories = client.describe_log_dirs(topic_filter).await?;
+    let rows = log_dirs_tool::describe(&client, &broker_filter, topic_filter).await?;
     drop(client);
-    let rows = directories
-        .into_iter()
-        .filter(|directory| {
-            broker_filter.is_empty() || broker_filter.contains(&directory.broker_id)
-        })
-        .flat_map(|directory| {
-            directory.topics.into_iter().flat_map(move |topic| {
-                let log_dir = directory.log_dir.clone();
-                let error = directory.error.clone();
-                topic
-                    .partitions
-                    .into_iter()
-                    .map(move |partition| LogDirRow {
-                        broker: directory.broker_id,
-                        log_dir: log_dir.clone(),
-                        error: error.clone(),
-                        total_bytes: directory.total_bytes,
-                        usable_bytes: directory.usable_bytes,
-                        topic: topic.name.clone(),
-                        partition: partition.partition_index,
-                        size: partition.partition_size,
-                        offset_lag: partition.offset_lag,
-                        is_future: partition.is_future_key,
-                    })
-            })
-        })
-        .collect::<Vec<_>>();
     output::write_value(format, "log-dirs", &rows, |rows| {
         output::table(
             [
@@ -16517,11 +16479,15 @@ async fn log_dirs(
                 [
                     row.broker.to_string(),
                     row.log_dir.clone(),
-                    row.topic.clone(),
-                    row.partition.to_string(),
-                    row.size.to_string(),
-                    row.offset_lag.to_string(),
-                    row.is_future.to_string(),
+                    row.topic.clone().unwrap_or_else(|| "-".into()),
+                    row.partition
+                        .map_or_else(|| "-".into(), |value| value.to_string()),
+                    row.size
+                        .map_or_else(|| "-".into(), |value| value.to_string()),
+                    row.offset_lag
+                        .map_or_else(|| "-".into(), |value| value.to_string()),
+                    row.is_future
+                        .map_or_else(|| "-".into(), |value| value.to_string()),
                     row.error.as_deref().unwrap_or("-").to_owned(),
                 ]
             }),
