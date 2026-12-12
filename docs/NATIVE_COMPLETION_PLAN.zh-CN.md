@@ -1,0 +1,46 @@
+# 原生替代能力补全计划（v0.2.1 后）
+
+## 完成标准
+
+本计划替代“既定队列完成即整体完成”的旧口径。成本高、SDK 缺接口、
+暂未测试均不是排除理由。运行时只允许本项目二进制及 Rust/C 原生库；
+Java、Python、keytool 仅用于独立测试 oracle，不得由产品调用代执行。
+以仓库固定 Kafka 源码以及 3.6.2、4.3.1、4.4.0 发行包为明确兼容基线；
+未来尚未存在的协议版本不作无限兼容承诺，未知输入必须明确拒绝。
+
+## 实施队列
+
+| ID | 必须完成的能力 | 验收要求 | 初始状态 |
+|---|---|---|---|
+| N01 | JKS 多私钥与显式 alias | Java 生成多身份库；选定身份真实 mTLS、无 alias 歧义拒绝、错误 alias 无秘密泄漏 | 开发中 |
+| N02 | PKCS12/JCEKS | 官方生成、正确/错误密码、信任/身份四路径互操作；格式/长度检查及秘密清理 | 待实现 |
+| N03 | inline/encrypted PEM 全路径 | librdkafka 与 Rust 协议同配置真实 TLS/mTLS；不写明文私钥临时文件 | 待实现 |
+| N04 | OAuth/Kerberos 统一原生鉴权 | 明确认证/凭据续期接口，真实服务正负路径；不得运行 Java 或外部命令替代产品 | 待实现 |
+| N05 | console 内置反序列化器 | 官方标量、UUID、字节/集合类型逐项；key/value/headers、配置覆盖、非法长度、null 差分 | 开发中 |
+| N06 | 非 UTF-8 编码 | Java Charset 基线逐项比对，BOM/畸形/替换语义及配置优先级；不冒称 WHATWG=Java | 待实现 |
+| N07 | Java 正则语义 | 盘点各执行引擎，补原生兼容层；反向引用、断言、flags、错误诊断与官方差分 | 待实现 |
+| N08 | locale/完整日期历法 | 显式 locale、周规则、历史历法/时区与 Java oracle；不得静默按 US 输出 | 待实现 |
+| N09 | storage 4.4 | 生产 metadata31..33/feature defaults/deps、reader、真启动、controller 初始化；实验34单列 | 开发中 |
+| N10 | 原生 metadata shell | metadata image/snapshot 加载、路径与交互命令，官方 shell 差分，无 JVM 运行依赖 | 待实现 |
+| N11 | Connect internal topics | 官方 create/worker-config、分区/RF/配置、存在与错误结果真实读回 | 开发中 |
+| N12 | Connect plugin path 原生辅助 | 官方动作逐项分析；文件/JAR/manifest/class 元数据可原生处理的动作实现并验收 | 待实现 |
+| N13 | 原生 JMX 客户端 | JMX/RMI 发现/属性查询/认证及有界协议错误，真实 JVM 只作为被管理端/oracle | 待实现 |
+| N14 | 故障/权限验证缺口 | coordinator/rebalance、混合错误、远端故障等按具体有限场景补测，不把已有路径称未实现 | 待验收 |
+
+每项交付必须包含：产品执行路径、正常/错误单元测试、独立互操作或真实集成证据、
+兼容矩阵更新。解析成功、空列表、dry-run、退出码0或 CI 文件存在均不构成完整验收。
+保持 Rust1.88；musl 在 CI 构建，不在本地构建；本轮不自动发布新版本。
+
+## 允许排除的条件
+
+仅允许基于具体动作的证据排除：必须执行任意第三方 JVM 字节码、读取本进程
+不存在的 JVM 内部状态，或 Kafka 服务端没有/明确拒绝所需 API。
+Connect/Broker/MirrorMaker/Trogdor 的原版 JVM 运行时、通用 run-class、任意 JAR
+插件执行及 Java 内部 sensors 不伪装成原生等价物；其原生可实现的管理/离线辅助
+动作仍需逐项完成，不能整体用“独立产品”排除。
+
+## 状态纪律
+
+未完成项持续保留在本表；实现与运行验收分别记录。每个子队列结束后应主动
+汇报并继续后续项。最终只有本表可实现项均验收或出现有证据的真实边界，
+才能宣告用户要求完成；版本发布和旧队列完结不等于整体完成。
