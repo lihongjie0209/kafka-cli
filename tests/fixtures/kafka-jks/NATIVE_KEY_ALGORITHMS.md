@@ -49,11 +49,10 @@ security level, global provider or process environment is changed. TLS1.3
 ciphers retain their separate OpenSSL policy.
 
 Both builds passed the frozen key matrix (21 positives /20 refusals), Ed448
-server matrix (4/8) and DSA server matrix (4/8). Native ordinary authentication
-(7/80 plus token lifecycle) and mTLS (4/32) regressions passed. Bundled ordinary
-authentication (7/80 plus token lifecycle) passed; bundled mTLS regression was
-still running when this product note was written. Its final result is recorded
-in the evidence follow-up.
+server matrix (4/8) and DSA server matrix (4/8). Both ordinary authentication
+(7/80 plus token lifecycle) and mTLS (4/32) regressions passed in each build.
+Their logs are `/tmp/kafka-native-key-auth-{native,bundled}-regression.log` and
+`/tmp/kafka-native-key-mtls-{native,bundled}-regression.log`.
 
 Frozen acceptance artifacts:
 
@@ -73,9 +72,15 @@ Frozen acceptance artifacts:
 Private-key fingerprints here belong to disposable synthetic test identities;
 the product exposes no private-key fingerprint command. Frozen binaries precede
 subsequent test/documentation-only changes. The final lib checks and strict
-Clippy evidence are distinct from the network artifact hashes. All-targets
-Clippy remained blocked by the independently owned `java_pattern` oracle's two
-known findings; it is not reported as passing. No local musl or publication.
+Clippy evidence are distinct from the network artifact hashes. Product commit
+`1f17961ac3fbcb7d1857b4a1f07ceee4f05df01c` initially inherited two independently
+owned `java_pattern` oracle findings. After merging their fixes from master,
+revision `8741d677c05120aaf43087e74ee0435803b87e15` passed strict all-targets
+Clippy and full lib tests in both default/native and bundled builds: 444 passed,
+5 ignored each. Logs `/tmp/kafka-native-key-merged-{native,bundled}-alltargets.log`
+and `/tmp/kafka-native-key-merged-{native,bundled}-lib.log`. This merged-tree
+validation is distinct from the earlier frozen network binaries. All owned
+fixture containers were removed. No local musl or publication.
 
 The same binaries pass offline store initialization (14/11 each) and bundled
 isolated-filesystem acceptance without shared libcrypto, libssl, legacy.so,
