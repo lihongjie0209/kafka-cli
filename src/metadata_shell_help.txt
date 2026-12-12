@@ -1,0 +1,15 @@
+Welcome to the Apache Kafka metadata shell.
+
+usage:  {cat,cd,exit,find,help,ls,pwd,tree} ...
+
+positional arguments:
+  {cat,cd,exit,find,help,ls,pwd,tree}
+    cat                  Show the contents of metadata files.
+    cd                   Set the current working directory.
+    exit                 Exit the metadata shell.
+    find                 Search for nodes in the directory hierarchy.
+    help                 Display this help message.
+    ls                   List metadata nodes.
+    pwd                  Print the current working directory.
+    tree                 Show the contents  of  metadata  nodes  in  a tree
+                         structure.

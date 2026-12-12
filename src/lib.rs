@@ -14,6 +14,7 @@ mod ffi;
 mod java_pattern;
 mod java_subscription;
 mod jks;
+pub mod metadata_shell;
 pub mod output;
 #[doc(hidden)]
 pub mod perf_date;

@@ -602,7 +602,7 @@ fn effective_metadata_level(release: Option<&str>, features: &[String]) -> Resul
     }
 }
 
-fn metadata_release(level: i16) -> Result<&'static str> {
+pub(crate) fn metadata_release(level: i16) -> Result<&'static str> {
     const RELEASES: [&str; 28] = [
         "3.3-IV3", "3.4-IV0", "3.5-IV0", "3.5-IV1", "3.5-IV2", "3.6-IV0", "3.6-IV1", "3.6-IV2",
         "3.7-IV0", "3.7-IV1", "3.7-IV2", "3.7-IV3", "3.7-IV4", "3.8-IV0", "3.9-IV0", "4.0-IV0",

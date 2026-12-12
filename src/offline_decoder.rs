@@ -317,7 +317,7 @@ fn decode_body(reader: &mut Reader<'_>, schema: &Value, version: i16) -> Result<
     Ok(json!({"type":schema["name"],"version":version,"data":value}))
 }
 
-pub(super) fn decode(group: &str, key: Option<&[u8]>, value: Option<&[u8]>) -> Result<Value> {
+pub fn decode(group: &str, key: Option<&[u8]>, value: Option<&[u8]>) -> Result<Value> {
     let schemas = schemas()?[group]
         .as_array()
         .ok_or_else(|| invalid("unknown decoder"))?;
@@ -404,7 +404,7 @@ pub(super) fn validate_control_version(key: Option<&[u8]>, value: Option<&[u8]>)
     Ok(())
 }
 
-pub(super) fn validate_control(key: Option<&[u8]>, value: Option<&[u8]>) -> Result<Value> {
+pub fn validate_control(key: Option<&[u8]>, value: Option<&[u8]>) -> Result<Value> {
     validate_control_version(key, value)?;
     let key = key.ok_or_else(|| invalid("control record missing key"))?;
     let value = value.ok_or_else(|| invalid("control record missing value"))?;

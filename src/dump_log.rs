@@ -13,7 +13,7 @@ use krafka::protocol::{Compression, LazyRecordBatch};
 #[path = "legacy_log.rs"]
 mod legacy_log;
 #[path = "offline_decoder.rs"]
-mod offline_decoder;
+pub(crate) mod offline_decoder;
 #[path = "dump_log_decoder.rs"]
 mod payload_decoder;
 
@@ -344,7 +344,7 @@ fn print_legacy_batch(
 
 /// Kafka's Java writer uses the Xerial Snappy stream wrapper for magic v2 too.
 /// Validate the original CRC before converting that wrapper for krafka's raw codec.
-fn decode_batch(bytes: &[u8]) -> Result<LazyRecordBatch> {
+pub(crate) fn decode_batch(bytes: &[u8]) -> Result<LazyRecordBatch> {
     const MAX_DECOMPRESSED: usize = 64 * 1024 * 1024;
     let invalid = |message: &str| Error::Config(message.to_owned());
     if bytes.len() < 61 || bytes[22] & 7 != 2 || !bytes[61..].starts_with(b"\x82SNAPPY\0") {

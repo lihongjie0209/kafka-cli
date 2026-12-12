@@ -86,6 +86,7 @@ fn compatibility_command(executable: &str) -> Option<&'static str> {
         "kafka-replica-verification" => Some("replica-verification"),
         "kafka-dump-log" => Some("dump-log"),
         "kafka-storage" => Some("storage"),
+        "kafka-metadata-shell" => Some("metadata-shell"),
         "kafka-consumer-groups" => Some("groups"),
         "kafka-groups" => Some("all-groups"),
         "kafka-share-groups" => Some("share-groups"),
@@ -404,6 +405,8 @@ pub enum Command {
     DumpLog(DumpLogArgs),
     /// Format and inspect `KRaft` storage directories.
     Storage(StorageArgs),
+    /// Query a metadata snapshot through a native filesystem-like shell.
+    MetadataShell(MetadataShellArgs),
     /// Inspect and manage consumer groups.
     Groups(GroupsArgs),
     /// List groups of every Kafka group type.
@@ -1062,6 +1065,20 @@ pub struct DumpLogArgs {
     /// Decode share group state records using the built-in native decoder.
     #[arg(long = "share-group-state-decoder")]
     pub share_group_state_decoder: bool,
+}
+
+/// Read a metadata snapshot through a native filesystem-like image.
+#[derive(Debug, Args)]
+pub struct MetadataShellArgs {
+    /// Metadata snapshot checkpoint file.
+    #[arg(long, short = 's')]
+    pub snapshot: PathBuf,
+    /// Query a node directly (native convenience alias: --path).
+    #[arg(long, alias = "path", conflicts_with = "command")]
+    pub node: Option<String>,
+    /// Shell command and its path arguments; omit for an interactive session.
+    #[arg(trailing_var_arg = true)]
+    pub command: Vec<String>,
 }
 
 /// Options for Kafka's storage tool.

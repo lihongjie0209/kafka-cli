@@ -1,0 +1,15 @@
+{
+  "oracle": "Apache Kafka 4.4.0 Commands(true) shell-only handlers; no JLine terminal decoration",
+  "source_kind": "official-executable-oracle",
+  "commands": [
+    "pwd",
+    "cd /image/{features,topics}",
+    "pwd",
+    "cd ../../..",
+    "pwd",
+    "cd /image/features/metadataVersion",
+    "cd /missing",
+    "pwd"
+  ],
+  "output": "/\n/image/topics\n/\ncd: /image/features/metadataVersion: not a directory.\ncd: /missing: no such directory.\n/\n"
+}
