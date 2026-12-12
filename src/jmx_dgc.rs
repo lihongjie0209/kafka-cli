@@ -154,31 +154,6 @@ fn lease_interval(value: &serial::Value) -> Result<Duration> {
     Ok(Duration::from_millis((millis / 2).max(1)))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn actual_grant_is_required_and_controls_renewal() {
-        use std::{collections::BTreeMap, rc::Rc};
-        let grant = |millis| serial::Value::Object {
-            class: "java.rmi.dgc.Lease".into(),
-            fields: BTreeMap::from([(
-                "value".into(),
-                Rc::new(serial::Value::Scalar(serde_json::json!(millis))),
-            )]),
-            annotations: Vec::new(),
-        };
-        assert_eq!(
-            lease_interval(&grant(1000)).unwrap(),
-            Duration::from_millis(500)
-        );
-        assert!(lease_interval(&grant(0)).is_err());
-        assert!(lease_interval(&grant(-1)).is_err());
-        assert!(lease_interval(&serial::Value::Null).is_err());
-    }
-}
-
 type State = Arc<(Mutex<bool>, Condvar)>;
 
 /// A live reference owns a real server-granted lease and independent renewal.
@@ -296,5 +271,30 @@ impl Drop for Lease {
     fn drop(&mut self) {
         // Always stop the renewal thread. Explicit callers report clean errors.
         let _ = self.stop(false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn actual_grant_is_required_and_controls_renewal() {
+        use std::{collections::BTreeMap, rc::Rc};
+        let grant = |millis| serial::Value::Object {
+            class: "java.rmi.dgc.Lease".into(),
+            fields: BTreeMap::from([(
+                "value".into(),
+                Rc::new(serial::Value::Scalar(serde_json::json!(millis))),
+            )]),
+            annotations: Vec::new(),
+        };
+        assert_eq!(
+            lease_interval(&grant(1000)).unwrap(),
+            Duration::from_millis(500)
+        );
+        assert!(lease_interval(&grant(0)).is_err());
+        assert!(lease_interval(&grant(-1)).is_err());
+        assert!(lease_interval(&serial::Value::Null).is_err());
     }
 }
