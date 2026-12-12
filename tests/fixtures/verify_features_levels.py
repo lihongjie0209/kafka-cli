@@ -44,6 +44,8 @@ def main():
             ("upgrade", ["upgrade", "--feature", "streams.version=1"], 1),
             ("disable", ["disable", "--feature", "streams.version"], 0),
             ("restore", ["upgrade", "--feature", "streams.version=1"], 1),
+            ("unsafe-downgrade", ["downgrade", "--feature", "streams.version=0", "--unsafe"], 0),
+            ("unsafe-restore", ["upgrade", "--feature", "streams.version=1"], 1),
         ]:
             fixture.cli(label, "-b", fixture.endpoint, "features", *action)
             deadline = time.monotonic() + 20
