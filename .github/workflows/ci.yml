@@ -299,6 +299,8 @@ jobs:
           tar -xzf "$RUNNER_TEMP/kafka44.tgz" -C .kafka
       - name: Verify complete Streams topology graph and resumed processing
         run: cargo test --locked --features bundled --test kafka_streams_topology_v1_integration -- --ignored --nocapture
+      - name: Verify extended Share reset export and absent-group initialization
+        run: cargo test --locked --features bundled --test kafka_share_extended_integration -- --ignored --nocapture
 
   kafka-controller-integration:
     runs-on: ubuntu-latest
