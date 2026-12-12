@@ -120,6 +120,10 @@ fn compatibility_command(executable: &str) -> Option<&'static str> {
     reason = "Kafka script action aliases are centralized to keep rewrite precedence explicit"
 )]
 fn rewrite_legacy_action(args: &mut Vec<OsString>, command: &str) {
+    if command == "trogdor" && args.len() == 2 {
+        args.push(OsString::from("--help"));
+        return;
+    }
     let deprecated_configs: &[&str] = match command {
         "produce" => &["--producer.config"],
         "consume" => &["--consumer.config"],
