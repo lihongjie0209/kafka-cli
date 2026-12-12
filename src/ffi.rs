@@ -2230,13 +2230,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn offset_deletion_never_retries_success_or_authorization() {
+    fn offset_deletion_retries_only_typed_top_level_transients() {
         use sys::rd_kafka_resp_err_t::{
-            RD_KAFKA_RESP_ERR_CLUSTER_AUTHORIZATION_FAILED,
+            RD_KAFKA_RESP_ERR__TRANSPORT, RD_KAFKA_RESP_ERR_CLUSTER_AUTHORIZATION_FAILED,
+            RD_KAFKA_RESP_ERR_COORDINATOR_LOAD_IN_PROGRESS,
+            RD_KAFKA_RESP_ERR_COORDINATOR_NOT_AVAILABLE,
             RD_KAFKA_RESP_ERR_GROUP_AUTHORIZATION_FAILED, RD_KAFKA_RESP_ERR_NO_ERROR,
-            RD_KAFKA_RESP_ERR_SASL_AUTHENTICATION_FAILED,
+            RD_KAFKA_RESP_ERR_NOT_COORDINATOR, RD_KAFKA_RESP_ERR_SASL_AUTHENTICATION_FAILED,
             RD_KAFKA_RESP_ERR_TOPIC_AUTHORIZATION_FAILED,
         };
+        for code in [
+            RD_KAFKA_RESP_ERR__TRANSPORT,
+            RD_KAFKA_RESP_ERR_NOT_COORDINATOR,
+            RD_KAFKA_RESP_ERR_COORDINATOR_NOT_AVAILABLE,
+            RD_KAFKA_RESP_ERR_COORDINATOR_LOAD_IN_PROGRESS,
+        ] {
+            assert!(retryable_offset_deletion_top_error(code), "{code:?}");
+        }
         for code in [
             RD_KAFKA_RESP_ERR_NO_ERROR,
             RD_KAFKA_RESP_ERR_GROUP_AUTHORIZATION_FAILED,
