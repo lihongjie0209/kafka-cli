@@ -26,7 +26,7 @@ root=Path(tempfile.mkdtemp(prefix="kafka-decoder-version-matrix-"))
 binary=args.binary.resolve()
 classpath=str(root)+os.pathsep+str(args.kafka_home.resolve()/"libs"/"*")
 fixtures=Path(__file__).resolve().parent
-flags={"cluster":"--cluster-metadata-decoder","offsets":"--offsets-decoder","transaction":"--transaction-log-decoder","remote":"--remote-log-metadata-decoder","control":"--cluster-metadata-decoder"}
+flags={"cluster":"--cluster-metadata-decoder","offsets":"--offsets-decoder","transaction":"--transaction-log-decoder","remote":"--remote-log-metadata-decoder","control":"--cluster-metadata-decoder","share":"--share-group-state-decoder"}
 
 def run(command):
     result=subprocess.run(list(map(str,command)),text=True,capture_output=True,timeout=60)
@@ -37,7 +37,7 @@ def run(command):
 def decoded(output,group):
     line=next(line for line in output.splitlines() if line.startswith("offset:") and "{" in line)
     value=json.loads(line[line.index("{"):])
-    if group in ("offsets","transaction"):
+    if group in ("offsets","transaction","share"):
         return {"key":value["key"]["data"],"value":None if value["value"] is None else value["value"]["data"]}
     return {"data":value["data"]}
 
@@ -47,20 +47,41 @@ try:
     corpus_path=root/"corpus.json"
     print(run(["java","-Xmx256m","-cp",classpath,"DecoderMatrixOracle",fixtures.parent.parent/"src"/"offline_schemas.json",corpus_path]),end="",flush=True)
     corpus=json.loads(corpus_path.read_text())
+    corpus["oracle_artifacts"]={path.name:hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted((args.kafka_home.resolve()/"libs").glob("kafka-*-4.3.1.jar"))
+        if path.name in {"kafka-clients-4.3.1.jar","kafka-group-coordinator-4.3.1.jar","kafka-share-coordinator-4.3.1.jar","kafka-tools-4.3.1.jar","kafka-tools-api-4.3.1.jar"}}
+    corpus_path.write_text(json.dumps(corpus,indent=2)+"\n")
     path=root/"00000000000000000000.log"
     failures=[]
+    checks=0
+    share_official_checks=0
     for fixture in [*corpus["fixtures"],*corpus.get("schema_only_fixtures",[])]:
         label=f"{fixture['group']}:{fixture['name']}:v{fixture['version']}"
-        for variant in ("normal","truncated","unknown",*(("invalid_legacy_version",) if "invalid_legacy_version" in fixture else ())):
+        variants=["normal","truncated","unknown"]
+        variants.extend(key for key in ("invalid_legacy_version","tombstone","unknown_key","truncated_key","missing_key","trailing_value","huge_key_length","huge_array") if key in fixture)
+        for variant in variants:
+            checks+=1
             path.write_bytes(base64.b64decode(fixture[variant]))
             result=subprocess.run([str(binary),"dump-log","--files",str(path),flags[fixture["group"]]],text=True,capture_output=True,timeout=30)
-            if variant == "normal":
+            if variant in ("normal","tombstone"):
                 if result.returncode:
                     failures.append({"case":label,"variant":variant,"error":result.stderr})
                     continue
                 actual=decoded(result.stdout,fixture["group"])
-                if actual != fixture["expected"]:
-                    failures.append({"case":label,"variant":variant,"actual":actual,"expected":fixture["expected"]})
+                expected=fixture["expected"] if variant == "normal" else {"key":fixture["expected"]["key"],"value":None}
+                if actual != expected:
+                    failures.append({"case":label,"variant":variant,"actual":actual,"expected":expected})
+                if fixture["name"].startswith("Share"):
+                    official=run(["java","-Xmx256m","-cp",classpath,"org.apache.kafka.tools.DumpLogSegments","--files",path,flags[fixture["group"]]])
+                    line=next(line for line in official.splitlines() if " payload: " in line)
+                    key,value=line.split(" key: ",1)[1].split(" payload: ",1)
+                    key=json.loads(key)["data"]
+                    value=None if value.strip() in ("NULL","null","<DELETE>") else json.loads(value)["data"]
+                    assert {"key":key,"value":value}==expected,(label,variant,official,expected)
+                    safe_label=label.replace(":","-")
+                    (root/f"{safe_label}-{variant}-official.txt").write_text(official)
+                    (root/f"{safe_label}-{variant}-native.txt").write_text(result.stdout+result.stderr)
+                    share_official_checks+=1
             elif result.returncode == 0 or "panicked at" in result.stderr:
                 failures.append({"case":label,"variant":variant,"stdout":result.stdout,"stderr":result.stderr})
         print("CHECK",label,flush=True)
@@ -84,6 +105,7 @@ try:
         shutil.copyfile(corpus_path,args.export_corpus)
     print(f"PASS {len(corpus['fixtures'])} official record/version cases × normal/truncated/unknown",flush=True)
     print(f"PASS {len(corpus.get('schema_only_fixtures',[]))} pinned-source-schema cases (not official binary differential)",flush=True)
+    print(f"PASS {checks} native cases; {share_official_checks} Share original DumpLogSegments normal/tombstone comparisons",flush=True)
     print("Not present in oracle:",corpus["not_in_oracle"],flush=True)
 finally:
     if args.keep:

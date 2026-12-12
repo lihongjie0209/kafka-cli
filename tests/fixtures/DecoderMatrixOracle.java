@@ -17,6 +17,7 @@ public class DecoderMatrixOracle {
         "cluster","org.apache.kafka.common.metadata.",
         "offsets","org.apache.kafka.coordinator.group.generated.",
         "transaction","org.apache.kafka.coordinator.transaction.generated.",
+        "share","org.apache.kafka.coordinator.share.generated.",
         "remote","org.apache.kafka.server.log.remote.metadata.storage.generated.",
         "control","org.apache.kafka.common.message.");
 
@@ -103,10 +104,10 @@ public class DecoderMatrixOracle {
         corpus.put("generator","DecoderMatrixOracle.java");
         corpus.put("schema_source_commit","89ccd6a1260130e1a5ea83a0aa98a7d397482ace");
         ArrayNode fixtures = corpus.putArray("fixtures"), skipped=corpus.putArray("not_in_oracle"),schemaOnly=corpus.putArray("schema_only_fixtures");
-        for (String group:List.of("cluster","offsets","transaction","remote","control")) {
+        for (String group:List.of("cluster","offsets","transaction","remote","control","share")) {
             for (JsonNode schema:schemas.path(group)) {
                 String name = schema.path("name").asText();
-                if (name.startsWith("Share") || schema.path("type").asText().equals("coordinator-key")) continue;
+                if (schema.path("type").asText().equals("coordinator-key")) continue;
                 Class<?> messageClass;
                 try { messageClass = Class.forName(PACKAGES.get(group)+name); }
                 catch (ClassNotFoundException e) {
@@ -128,7 +129,7 @@ public class DecoderMatrixOracle {
                 for (short version=sample.lowestSupportedVersion();version<=sample.highestSupportedVersion();version++) {
                     if (!version(schema.path("validVersions").asText(),version)) continue;
                     List<String> variants = new ArrayList<>(List.of("rich"));
-                    if (name.equals("ConsumerGroupMemberMetadataValue") || name.equals("StreamsGroupMemberMetadataValue")) variants.add("defaults");
+                    if (name.equals("ConsumerGroupMemberMetadataValue") || name.equals("StreamsGroupMemberMetadataValue") || name.startsWith("Share")) variants.add("defaults");
                     if (name.equals("ClientQuotaRecord")) variants.addAll(List.of("NaN","Infinity","-Infinity"));
                     for (String variant:variants) {
                     ApiMessage message = (ApiMessage)messageClass.getConstructor().newInstance();
@@ -165,6 +166,24 @@ public class DecoderMatrixOracle {
                     fixture.put("normal",Base64.getEncoder().encodeToString(batch(key,normal,control)));
                     fixture.put("truncated",Base64.getEncoder().encodeToString(batch(key,truncated,control)));
                     fixture.put("unknown",Base64.getEncoder().encodeToString(batch(key,unknown,control)));
+                    if (name.startsWith("Share")) {
+                        fixture.put("oracle", "Kafka 4.3.1 generated serializer and JsonConverter");
+                        fixture.put("tombstone",Base64.getEncoder().encodeToString(batch(key,null,false)));
+                        fixture.put("unknown_key",Base64.getEncoder().encodeToString(batch(prefixed(32767,Arrays.copyOfRange(key,2,key.length)),normal,false)));
+                        fixture.put("truncated_key",Base64.getEncoder().encodeToString(batch(Arrays.copyOf(key,key.length-1),normal,false)));
+                        fixture.put("missing_key",Base64.getEncoder().encodeToString(batch(null,normal,false)));
+                        fixture.put("trailing_value",Base64.getEncoder().encodeToString(batch(key,Arrays.copyOf(normal,normal.length+1),false)));
+                        fixture.put("huge_key_length",Base64.getEncoder().encodeToString(batch(prefixed(kind,new byte[]{0x7f,(byte)0xff}),normal,false)));
+                        if (group.equals("share") && variant.equals("defaults")) {
+                            byte[] valueBody=body(message,version);
+                            if (valueBody[valueBody.length-2] != 1 || valueBody[valueBody.length-1] != 0)
+                                throw new IllegalArgumentException("expected empty StateBatches and tagged fields");
+                            byte[] huge=Arrays.copyOf(valueBody,valueBody.length+4);
+                            Arrays.fill(huge,valueBody.length-2,valueBody.length+2,(byte)0xff);
+                            huge[valueBody.length+2]=0x0f; huge[valueBody.length+3]=0;
+                            fixture.put("huge_array",Base64.getEncoder().encodeToString(batch(key,prefixed(version,huge),false)));
+                        }
+                    }
                     if (group.equals("offsets") && kind==0) {
                         byte[] oldBody=body(message,version),wrong=Arrays.copyOf(oldBody,oldBody.length+8);
                         ByteBuffer.wrap(wrong).putLong(oldBody.length,-1L);

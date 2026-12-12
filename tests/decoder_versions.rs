@@ -23,12 +23,26 @@ fn available_official_versions_match_fields_and_reject_truncation_and_unknown_ve
             "offsets" => "--offsets-decoder",
             "transaction" => "--transaction-log-decoder",
             "remote" => "--remote-log-metadata-decoder",
+            "share" => "--share-group-state-decoder",
             _ => panic!("unexpected fixture group"),
         };
         let mut variants = vec!["normal", "truncated", "unknown"];
         if fixture["invalid_legacy_version"].is_string() {
             variants.push("invalid_legacy_version");
         }
+        variants.extend(
+            [
+                "tombstone",
+                "unknown_key",
+                "truncated_key",
+                "missing_key",
+                "trailing_value",
+                "huge_key_length",
+                "huge_array",
+            ]
+            .into_iter()
+            .filter(|variant| fixture[*variant].is_string()),
+        );
         for variant in variants {
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(fixture[variant].as_str().unwrap())
@@ -42,7 +56,7 @@ fn available_official_versions_match_fields_and_reject_truncation_and_unknown_ve
             let label = format!("{} v{} {variant}", fixture["name"], fixture["version"]);
             let error = String::from_utf8_lossy(&output.stderr);
             assert!(!error.contains("panicked at"), "{label}: {error}");
-            if variant != "normal" {
+            if variant != "normal" && variant != "tombstone" {
                 assert!(!output.status.success(), "accepted {label}");
                 if variant == "unknown" || variant == "invalid_legacy_version" {
                     assert!(error.contains("unsupported"), "{label}: {error}");
@@ -56,12 +70,17 @@ fn available_official_versions_match_fields_and_reject_truncation_and_unknown_ve
                 .find(|line| line.starts_with("offset:") && line.contains('{'))
                 .unwrap();
             let decoded: Value = serde_json::from_str(&line[line.find('{').unwrap()..]).unwrap();
-            let actual = if group == "offsets" || group == "transaction" {
+            let actual = if group == "offsets" || group == "transaction" || group == "share" {
                 json!({"key":decoded["key"]["data"],"value":decoded["value"]["data"]})
             } else {
                 json!({"data":decoded["data"]})
             };
-            assert_eq!(actual, fixture["expected"], "{label}");
+            let expected = if variant == "tombstone" {
+                json!({"key":fixture["expected"]["key"],"value":null})
+            } else {
+                fixture["expected"].clone()
+            };
+            assert_eq!(actual, expected, "{label}");
         }
     }
 }

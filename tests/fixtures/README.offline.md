@@ -113,11 +113,14 @@ Decoder record/version matrix
 -----------------------------
 
 `DecoderMatrixOracle.java` uses official Kafka 4.3.1 generated message serializers
-and JsonConverters, intersected with the pinned Apache schemas, to generate 78
+and JsonConverters, intersected with the pinned Apache schemas, to generate 94
 record/version cases. They include populated nested arrays and tagged structs,
 nullable defaults, quota float64 including NaN/Infinity, legacy offset records,
-and LeaderChange v0/v1. Share record families are excluded from this followup
-scope. For each normal case it also emits a schema-truncated payload and version
+and LeaderChange v0/v1. This includes all eight Share value types available in
+the pinned schemas and 4.3.1 jars: six group-coordinator values under the offsets
+decoder, and ShareSnapshot/ShareUpdate under the share-state decoder. Each Share
+type has populated and default cases, generated key fields and tombstones.
+For each normal case it also emits a schema-truncated payload and version
 32767 payload inside a new batch with a valid outer CRC, so these negatives must
 reach the dedicated decoder rather than merely fail batch validation.
 
@@ -131,6 +134,34 @@ Run `python3 tests/fixtures/verify_decoder_matrix.py --kafka-home KAFKA_4_3_1
 --binary NATIVE_BINARY --keep --export-corpus PATH`. Add `--actual-log LOG_PATH`
 to compare every decoded field object from a real KRaft log with official
 DumpLogSegments. The committed `decoder_version_official_corpus.json` is consumed
-by `tests/decoder_versions.rs` with an empty PATH: 78 official cases plus one
-schema-only case, 238 normal/truncated/unknown/legacy-version checks. No external
+by `tests/decoder_versions.rs` with an empty PATH: 94 official cases plus one
+schema-only case, 384 normal/truncated/unknown/legacy-version/Share checks. No external
 runtime is required for these ordinary Rust tests or production decoding.
+
+Share matrix acceptance (2026-12-12)
+-----------------------------------
+
+The Share followup compares 32 populated/default/tombstone outputs with the
+original Kafka 4.3.1 DumpLogSegments as well as its generated serializers and
+JsonConverters. It checks every decoded key/value field, including nested state
+batches, UUIDs, membership, assignment and defaults. The corpus records oracle
+jar basenames and SHA256 values without machine-specific paths. Java/Python
+are test tools only; the ordinary binary tests run with an empty PATH.
+
+Share negatives rebuild valid outer CRCs around truncated/unknown values,
+unknown/truncated/missing keys, trailing value bytes, oversized key string
+lengths and oversized compact StateBatches arrays. These are defensive mutated
+inputs, not claims that the official writer creates invalid data or that Java
+uses identical error/exit semantics. Native errors must be bounded and not panic.
+
+The 94 JAR-oracle cases and the one source-derived UnregisterControllerRecord
+remain separate arrays; no missing future class is promoted to official oracle
+coverage. All eight Share types currently have an actual 4.3.1 class; this does
+not claim future versions or all possible field combinations are covered.
+
+Local verification used a newly built bundled glibc Rust binary: the differential
+completed 384 native checks and 32 original Share output comparisons successfully.
+Evidence log basename: `kafka-share-decoder-final.log`; retained fixture directory
+basename: `kafka-decoder-version-matrix-nxhk7ex5`. The run log records the binary
+SHA256. No CI execution, broker-runtime Share consumption/acknowledgement changes,
+musl build or release is claimed by this offline fixture.
