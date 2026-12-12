@@ -384,6 +384,8 @@ jobs:
         run: cargo test --locked --features bundled --test kafka_native_regex_locale_integration -- --ignored --nocapture
       - name: Verify built-in formatters with actual consumption and acknowledgements
         run: cargo test --locked --features bundled --test kafka_console_formatters_integration -- --ignored --nocapture
+      - name: Verify finite group faults and per-item authorization side effects
+        run: cargo test --locked --features bundled --test kafka_group_faults_integration -- --ignored --nocapture --test-threads=1
 
   kafka-controller-integration:
     runs-on: ubuntu-24.04
