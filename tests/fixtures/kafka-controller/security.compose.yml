@@ -7,3 +7,6 @@ services:
   controller2: *secure
   controller3: *secure
   controller4: *secure
+  broker5:
+    environment:
+      CONTROLLER_SECURITY: ${CONTROLLER_SECURITY:?set CONTROLLER_SECURITY}

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Controller-only TLS/SASL matrix; no broker processes or broker Metadata.
+# Controller TLS/SASL matrix plus independent supplemental broker credentials.
 set -euo pipefail
 binary=$(realpath "${1:?usage: test-controller-security.sh KAFKA_BINARY}")
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -10,7 +10,7 @@ compose=(docker compose -p "kafka-cli-controller-security-$$" -f "$root/tests/fi
 cleanup() {
     result=$?
     if ((result)); then "${compose[@]}" logs --no-color 2>&1 | sed -e 's/controller-secure-password/[REDACTED]/g' -e 's/controller-internal-password/[REDACTED]/g' >&2 || true; fi
-    "${compose[@]}" down --volumes --remove-orphans
+    "${compose[@]}" --profile auth down --volumes --remove-orphans
     rm -rf -- "$fixture"
     exit "$result"
 }
@@ -47,6 +47,41 @@ for mode in SSL SASL_PLAINTEXT SASL_SSL; do
         if cli metadata-quorum --bootstrap-controller 127.0.0.1:19193,127.0.0.1:19293,127.0.0.1:19393 describe --status > "$fixture/status.json" 2>/dev/null; then ready=true; break; fi
         sleep 2
     done
+    if [[ "$mode" == SASL_PLAINTEXT ]]; then
+        properties PLAIN
+        printf '%s\n' 'SCRAM-SHA-256=[iterations=4096,password=broker-isolated-password]' > "$fixture/broker-credential.properties"
+        cli configs --bootstrap-controller 127.0.0.1:19193 alter --entity-type users --entity-name broker-user --add-config-file "$fixture/broker-credential.properties" --execute >/dev/null
+        "${compose[@]}" --profile auth up --detach broker5
+        printf '%s\n' 'security.protocol=SASL_PLAINTEXT' 'sasl.mechanism=SCRAM-SHA-256' 'sasl.username=broker-user' 'sasl.password=broker-isolated-password' > "$fixture/broker.properties"
+        broker_cli() { timeout 25 "$binary" --timeout-ms 5000 --command-config "$fixture/broker.properties" --bootstrap-server 127.0.0.1:19592 --output json "$@"; }
+        ready=false
+        for ((attempt=0; attempt<60; attempt++)); do
+            if broker_cli topics list >/dev/null 2>&1; then ready=true; break; fi
+            sleep 1
+        done
+        [[ "$ready" == true ]]
+        broker_cli topics create --topic isolated-controller-broker --replica-assignment 5 >/dev/null
+        printf '%s\n' '{"version":1,"topics":[{"topic":"isolated-controller-broker"}]}' > "$fixture/topics.json"
+        printf '%s\n' '{"version":1,"partitions":[{"topic":"isolated-controller-broker","partition":0,"replicas":[5]}]}' > "$fixture/assignment.json"
+        hybrid() { cli reassign --bootstrap-controller 127.0.0.1:19193 --broker-bootstrap-server 127.0.0.1:19592 "$@"; }
+        hybrid --broker-command-config "$fixture/broker.properties" generate --topics-to-move-json-file "$fixture/topics.json" --broker-list 5 | jq -e '.data.partitions[0].replicas == [5]' >/dev/null
+        hybrid --broker-command-config "$fixture/broker.properties" verify --reassignment-json-file "$fixture/assignment.json" --preserve-throttles | jq -e 'all(.data[]; .complete)' >/dev/null
+        cp "$fixture/broker.properties" "$fixture/wrong-broker.properties"
+        sed -i 's/broker-isolated-password/wrong-broker-password/' "$fixture/wrong-broker.properties"
+        for broker_config in "$fixture/wrong-broker.properties" "$config" omitted; do
+            args=()
+            [[ "$broker_config" == omitted ]] || args=(--broker-command-config "$broker_config")
+            status=0
+            hybrid "${args[@]}" execute --reassignment-json-file "$fixture/assignment.json" --throttle 512 --execute > "$fixture/broker-negative.log" 2>&1 || status=$?
+            ((status != 0 && status != 124))
+            if rg -q 'broker-isolated-password|wrong-broker-password|controller-secure-password' "$fixture/broker-negative.log"; then echo 'FAIL broker credential secret leaked' >&2; exit 1; fi
+            broker_cli configs describe --entity-type brokers --entity-name 5 | jq -e 'all(.data[]; .name != "leader.replication.throttled.rate")' >/dev/null
+            hybrid --broker-command-config "$fixture/broker.properties" verify --reassignment-json-file "$fixture/assignment.json" --preserve-throttles | jq -e 'all(.data[]; .replicas == [5] and .complete)' >/dev/null
+            cli reassign --bootstrap-controller 127.0.0.1:19193 list | jq -e '.data == []' >/dev/null
+        done
+        echo 'PASS separate controller PLAIN/broker SCRAM credentials; wrong, reused-controller and omitted broker config refused without mutations'
+        "${compose[@]}" --profile auth stop broker5
+    fi
     [[ "$ready" == true ]] || { echo "FAIL $mode readiness" >&2; exit 1; }
     mechanisms=(PLAIN SCRAM-SHA-256 SCRAM-SHA-512)
     [[ "$mode" != SSL ]] || mechanisms=(PLAIN)
@@ -71,6 +106,6 @@ for mode in SSL SASL_PLAINTEXT SASL_SSL; do
     done
     "${compose[@]}" logs --no-color > "$fixture/controllers.log"
     if rg -q 'disabled api with key 3 \(Metadata\)' "$fixture/controllers.log"; then echo 'Unexpected broker Metadata on controller listener' >&2; exit 1; fi
-    "${compose[@]}" down --volumes --remove-orphans
+    "${compose[@]}" --profile auth down --volumes --remove-orphans
 done
-echo 'Controller TLS/SASL listener matrix passed without broker processes.'
+echo 'Controller TLS/SASL listener matrix and supplemental broker credential isolation passed.'

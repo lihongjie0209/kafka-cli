@@ -113,3 +113,18 @@ directory results even when no other future exists.
 All commands used the independent `/tmp/kafka-controller-followup-target` target
 directory. Local evidence: `/tmp/broker-input-fixture5.log`,
 `/tmp/broker-input-regression2.log`, `/tmp/broker-input-clippy7.log`.
+
+## Credential isolation follow-up
+
+`scripts/test-controller-security.sh` now also starts one broker in the
+SASL_PLAINTEXT controller case. Controller authentication is PLAIN/admin;
+broker authentication is SCRAM-SHA-256/broker-user with a different password.
+The same-cluster generate and verify path succeeds. Execute with a wrong broker
+password, the controller properties file reused as broker properties, or no
+broker properties file exits nonzero without changing broker throttles,
+assignment `[5]` or the controller's empty active reassignment set. None of
+the tested secrets appears in failure output.
+
+The full existing SSL, SASL_PLAINTEXT and SASL_SSL matrix, all PLAIN/SCRAM
+variants and wrong-password/wrong-CA cases passed again on 2026-12-12.
+Evidence: `/tmp/controller-isolation.log`. All fixture containers were removed.
