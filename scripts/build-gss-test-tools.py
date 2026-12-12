@@ -12,6 +12,9 @@ from pathlib import Path
 import shutil
 import subprocess
 
+if not __debug__:
+    raise RuntimeError("GSS tool provenance verification requires Python assertions enabled")
+
 ROOT = Path(__file__).resolve().parents[1]
 LIBRARIES = ("gssapi_krb5", "krb5", "k5crypto", "com_err", "krb5support")
 

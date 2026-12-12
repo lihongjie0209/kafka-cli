@@ -7,6 +7,9 @@ import subprocess
 import tarfile
 import tempfile
 
+if not __debug__:
+    raise RuntimeError("GSS source verification requires Python assertions enabled")
+
 ROOT = Path(__file__).resolve().parents[1]
 VENDOR = ROOT / "vendor/krb5-src"
 FINGERPRINT = "C4493CB739F4A89F9852CBC20CBA08575F8372DF"

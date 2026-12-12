@@ -10,6 +10,9 @@ import subprocess
 import sys
 import tempfile
 
+if not __debug__:
+    raise RuntimeError("static GSS verification requires Python assertions enabled")
+
 ROOT = Path(__file__).resolve().parents[2]
 MIT_LIBRARIES = ("gssapi_krb5", "krb5", "k5crypto", "com_err", "krb5support")
 

@@ -2,14 +2,33 @@ FROM rust:1.88-bookworm AS builder
 
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends \
-       build-essential cmake libcurl4-openssl-dev pkg-config \
+       build-essential cmake libcurl4-openssl-dev pkg-config python3 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /build
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.lock build.rs LICENSE NOTICE README.md ./
 COPY src ./src
-RUN cargo build --release --locked --features bundled
+COPY examples ./examples
+COPY vendor ./vendor
+COPY scripts ./scripts
+COPY licenses ./licenses
+COPY docs ./docs
+COPY tests/fixtures ./tests/fixtures
+RUN cargo build --release --locked --features bundled,native-gssapi
+RUN package_version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')" \
+    && package_target="$(rustc -vV | sed -n 's/^host: //p')" \
+    && python3 scripts/package-native.py binary --version "$package_version" \
+       --target "$package_target" --features bundled,native-gssapi \
+       --binary target/release/kafka --output /build/native-package.tar.gz \
+    && mkdir /image \
+    && tar -xzf /build/native-package.tar.gz -C /image --strip-components=1 \
+    && sh /image/install-aliases.sh /image/kafka
 
 FROM debian:bookworm-slim
-COPY --from=builder /build/target/release/kafka /usr/local/bin/kafka
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends ca-certificates libgcc-s1 zlib1g \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=builder /image/ /opt/kafka-cli/
+RUN ln -s /opt/kafka-cli/kafka /usr/local/bin/kafka
+ENV PATH="/opt/kafka-cli:${PATH}"
 ENTRYPOINT ["/usr/local/bin/kafka"]

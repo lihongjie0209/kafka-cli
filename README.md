@@ -5,8 +5,8 @@ the common Apache Kafka client and administration scripts behind one binary.
 
 Current native implementation and acceptance status is tracked in
 [the development matrix](docs/NATIVE_COMPLETION_STATUS.zh-CN.md).
-Several native authentication, charset and fault-validation tasks are still in
-progress; the current development tree is not identical to the latest release.
+OAuth assertion and Kerberos credential-lifetime acceptance remain in progress;
+the current development tree is not identical to the latest release.
 
 ## Build
 
@@ -20,6 +20,18 @@ OpenSSL/zlib libraries; its librdkafka curl feature is disabled. `--features bun
 vendored OpenSSL. A glibc build can still require other system shared libraries;
 `bundled` does not mean a completely static executable. `Dockerfile.release`
 contains the release build environment.
+
+Native Kerberos is an explicit build feature:
+
+```shell
+cargo build --release --locked --features bundled,native-gssapi
+```
+
+It compiles the vendored MIT/Cyrus libraries into the executable; it does not
+invoke `kinit` or require Java. Existing realm configuration may still be read
+by MIT. Builds without this feature reject GSSAPI before client creation.
+The Docker build uses the full native feature set and keeps the generated
+license inventory; the glibc image is not a fully static/musl artifact.
 
 Registry publication is disabled while local dependency patches are required.
 Delivery consists of native binary and complete source archives; `cargo install`

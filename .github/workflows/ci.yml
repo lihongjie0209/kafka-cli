@@ -26,6 +26,10 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      - name: Test GSS build-record selection without compiling a target
+        run: |
+          python3 -m unittest discover -s tests -p test_gss_cargo_build.py -v
+          python3 -m unittest discover -s tests -p test_delivery_configuration.py -v
 
   bundled-release:
     runs-on: ubuntu-24.04
@@ -34,7 +38,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.88
       - uses: Swatinem/rust-cache@v2.9.1
       - run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev pkg-config
-      - run: cargo build --release --locked --features bundled
+      - run: cargo build --release --locked --features bundled,native-gssapi
 
   musl-release:
     runs-on: ubuntu-24.04
@@ -72,11 +76,23 @@ jobs:
           tar --extract --xz --file "$archive_file" \
             --directory "$install_dir" --strip-components=1
           echo "$install_dir" >> "$GITHUB_PATH"
-      - uses: taiki-e/install-action@cargo-zigbuild
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild@0.23.0
+      - name: Supply cross answers requiring subsequent target runtime verification
+        run: |
+          echo 'krb5_cv_attr_constructor_destructor=yes,yes' >> "$GITHUB_ENV"
+          echo 'ac_cv_printf_positional=yes' >> "$GITHUB_ENV"
+          echo 'ac_cv_gssapi_supports_spnego=yes' >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2.9.1
         with:
           key: ${{ matrix.target }}
-      - run: cargo zigbuild --release --locked --target ${{ matrix.target }} --features bundled
+      - name: Build the full native musl binary and retain selected dependency records
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo zigbuild --release --locked --target '${{ matrix.target }}' \
+            --features bundled,native-gssapi --message-format=json | tee gss-build.jsonl
       - name: Verify static musl binary
         run: file target/${{ matrix.target }}/release/kafka | tee binary-type.txt
       - name: Install ARM64 user-mode emulator
@@ -100,12 +116,25 @@ jobs:
           else
             bash scripts/test-keystore-offline.sh "$binary"
           fi
+      - name: Verify target GSS archives plugin table and cross runtime answers
+        shell: bash
+        run: |
+          set -euo pipefail
+          runner=()
+          if [[ '${{ matrix.target }}' == aarch64-unknown-linux-musl ]]; then
+            runner=(--runner qemu-aarch64-static)
+          fi
+          python3 scripts/verify-gss-cargo-build.py --messages gss-build.jsonl \
+            --target '${{ matrix.target }}' --binary 'target/${{ matrix.target }}/release/kafka' \
+            --proof 'target/gss-proof-${{ matrix.target }}/proof.json' --static --require-bundled "${runner[@]}"
       - uses: actions/upload-artifact@v7
         with:
           name: kafka-${{ matrix.target }}
           path: |
             target/${{ matrix.target }}/release/kafka
             binary-type.txt
+            target/gss-proof-${{ matrix.target }}/
+            gss-build.jsonl
           if-no-files-found: error
 
   kafka-4-integration:
@@ -152,7 +181,7 @@ jobs:
             features=(--features bundled)
           fi
           cargo test --locked "${features[@]}" \
-            --test oauth_provider_sdk --test gssapi_provider_sdk \
+            --test oauth_provider_sdk --test oauth_refresh_sdk --test gssapi_provider_sdk \
             --test jaas_secret_rejection --test oauth_http_transport_integration
       - name: Run complete authentication matrix
         shell: bash

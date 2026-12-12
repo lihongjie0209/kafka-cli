@@ -61,14 +61,30 @@ jobs:
           tar --extract --xz --file "$archive_file" \
             --directory "$install_dir" --strip-components=1
           echo "$install_dir" >> "$GITHUB_PATH"
-      - uses: taiki-e/install-action@cargo-zigbuild
+      - uses: taiki-e/install-action@v2
         if: endsWith(matrix.target, '-musl')
+        with:
+          tool: cargo-zigbuild@0.23.0
+      - name: Supply cross answers requiring target runtime verification
+        if: endsWith(matrix.target, '-musl')
+        run: |
+          echo 'krb5_cv_attr_constructor_destructor=yes,yes' >> "$GITHUB_ENV"
+          echo 'ac_cv_printf_positional=yes' >> "$GITHUB_ENV"
+          echo 'ac_cv_gssapi_supports_spnego=yes' >> "$GITHUB_ENV"
       - name: Build glibc release
         if: matrix.target == 'x86_64-unknown-linux-gnu'
-        run: cargo build --release --locked --features bundled --target ${{ matrix.target }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --features bundled,native-gssapi \
+            --target '${{ matrix.target }}' --message-format=json | tee gss-build.jsonl
       - name: Build musl release
         if: endsWith(matrix.target, '-musl')
-        run: cargo zigbuild --release --locked --features bundled --target ${{ matrix.target }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo zigbuild --release --locked --features bundled,native-gssapi \
+            --target '${{ matrix.target }}' --message-format=json | tee gss-build.jsonl
       - name: Smoke test package binary
         shell: bash
         run: |
@@ -91,6 +107,20 @@ jobs:
           else
             bash scripts/test-keystore-offline.sh "$binary"
           fi
+      - name: Verify selected GSS libraries plugin table and target runtime cache answers
+        shell: bash
+        run: |
+          set -euo pipefail
+          options=()
+          if [[ '${{ matrix.target }}' == *-musl ]]; then
+            options+=(--static)
+          fi
+          if [[ '${{ matrix.target }}' == aarch64-unknown-linux-musl ]]; then
+            options+=(--runner qemu-aarch64-static)
+          fi
+          python3 scripts/verify-gss-cargo-build.py --messages gss-build.jsonl \
+            --target '${{ matrix.target }}' --binary 'target/${{ matrix.target }}/release/kafka' \
+            --proof 'target/gss-proof-${{ matrix.target }}/proof.json' --require-bundled "${options[@]}"
       - name: Verify musl has no dynamic loader or shared dependencies
         if: endsWith(matrix.target, '-musl')
         shell: bash
@@ -124,7 +154,7 @@ jobs:
             runner=(--runner qemu-aarch64-static)
           fi
           python3 scripts/package-native.py binary --version "${GITHUB_REF_NAME#v}" \
-            --target '${{ matrix.target }}' --features bundled \
+            --target '${{ matrix.target }}' --features bundled,native-gssapi \
             --binary 'target/${{ matrix.target }}/release/kafka' \
             --output "$package.tar.gz" "${runner[@]}"
       - name: Verify extracted package and compatibility aliases
@@ -157,7 +187,7 @@ jobs:
       - name: Create complete source archive
         run: python3 scripts/package-native.py source --version "${GITHUB_REF_NAME#v}" --output "kafka-cli-${GITHUB_REF_NAME}-source.tar.gz"
       - name: Build extracted source using declared Rust version
-        run: python3 scripts/package-native.py verify-source "kafka-cli-${GITHUB_REF_NAME}-source.tar.gz" --toolchain 1.88 --features bundled
+        run: python3 scripts/package-native.py verify-source "kafka-cli-${GITHUB_REF_NAME}-source.tar.gz" --toolchain 1.88 --features bundled,native-gssapi
       - uses: actions/upload-artifact@v7
         with:
           name: package-source
