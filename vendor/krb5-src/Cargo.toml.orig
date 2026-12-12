@@ -1,0 +1,26 @@
+[package]
+name = "krb5-src"
+authors = ["Materialize, Inc."]
+readme = "README.md"
+description = "Build system integration for libkrb5, MIT's Kerberos implementation."
+documentation = "https://docs.rs/krb5-src"
+repository = "https://github.com/MaterializeInc/rust-krb5-src"
+license = "Apache-2.0"
+categories = ["external-ffi-bindings"]
+version = "0.3.4"
+edition = "2018"
+# Dummy `links` value so that we can pass DEP_* environment variables to our
+# dependents.
+# See: https://github.com/rust-lang/cargo/issues/7846
+links = "krb5-src"
+
+[dependencies]
+openssl-sys = { version = "0.9.55", optional = true }
+
+[build-dependencies]
+duct = "0.13.3"
+
+[features]
+binaries = []
+nls = []
+openssl-vendored = ["openssl-sys/vendored"]

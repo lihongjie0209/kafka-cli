@@ -11,6 +11,7 @@ readme = "README.md"
 
 [features]
 default = []
+native-gssapi = ["rdkafka/gssapi-vendored"]
 bundled = [
     "dep:openssl-src",
     "rdkafka/cmake-build",
@@ -100,3 +101,5 @@ rdkafka-sys = { path = "vendor/rdkafka-sys" }
 rdkafka = { path = "vendor/rdkafka" }
 java-properties = { path = "vendor/java-properties" }
 java_regex = { path = "vendor/java-regex" }
+krb5-src = { path = "vendor/krb5-src" }
+sasl2-sys = { path = "vendor/sasl2-sys" }
