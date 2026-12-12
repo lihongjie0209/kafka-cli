@@ -2075,7 +2075,52 @@ pub fn delete_group_offsets(
         ));
     }
     let request = DeleteGroupOffsets(request);
-    let mut requests = [request.0];
+    let budget = std::time::Duration::from_millis(
+        u64::try_from(timeout_ms)
+            .map_err(|_| Error::Usage("timeout must be nonnegative".into()))?,
+    );
+    let started = std::time::Instant::now();
+    loop {
+        let remaining = budget.saturating_sub(started.elapsed());
+        if remaining.is_zero() {
+            return Err(Error::Config(
+                "group offset deletion deadline exhausted".into(),
+            ));
+        }
+        let remaining_ms = i32::try_from(remaining.as_millis()).unwrap_or(i32::MAX);
+        let event = delete_group_offsets_event(client, request.0, remaining_ms)?;
+        match group_offset_deletion_result(&event)? {
+            Ok(rows) => return Ok(rows),
+            Err((code, message)) => {
+                if !retryable_offset_deletion_top_error(code) {
+                    return Err(Error::Config(message));
+                }
+                std::thread::sleep(
+                    budget
+                        .saturating_sub(started.elapsed())
+                        .min(std::time::Duration::from_millis(50)),
+                );
+            }
+        }
+    }
+}
+
+const fn retryable_offset_deletion_top_error(code: sys::rd_kafka_resp_err_t) -> bool {
+    matches!(
+        code,
+        sys::rd_kafka_resp_err_t::RD_KAFKA_RESP_ERR__TRANSPORT
+            | sys::rd_kafka_resp_err_t::RD_KAFKA_RESP_ERR_NOT_COORDINATOR
+            | sys::rd_kafka_resp_err_t::RD_KAFKA_RESP_ERR_COORDINATOR_NOT_AVAILABLE
+            | sys::rd_kafka_resp_err_t::RD_KAFKA_RESP_ERR_COORDINATOR_LOAD_IN_PROGRESS
+    )
+}
+
+fn delete_group_offsets_event(
+    client: *mut sys::rd_kafka_t,
+    request: *mut sys::rd_kafka_DeleteConsumerGroupOffsets_t,
+    timeout_ms: i32,
+) -> Result<Event> {
+    let mut requests = [request];
     let queue = queue(client)?;
     let options = options(
         client,
@@ -2091,7 +2136,26 @@ pub fn delete_group_offsets(
             queue.0,
         );
     }
-    let event = poll(&queue, timeout_ms)?;
+    // Keep the typed top-level result: shared poll() converts it to text.
+    let event = unsafe { sys::rd_kafka_queue_poll(queue.0, timeout_ms) };
+    if event.is_null() {
+        return Err(Error::Config(
+            "group offset deletion deadline exhausted".into(),
+        ));
+    }
+    Ok(Event(event))
+}
+
+type OffsetDeletionResult =
+    std::result::Result<Vec<GroupOffsetDeletion>, (sys::rd_kafka_resp_err_t, String)>;
+
+fn group_offset_deletion_result(event: &Event) -> Result<OffsetDeletionResult> {
+    let code = unsafe { sys::rd_kafka_event_error(event.0) };
+    if code != sys::rd_kafka_resp_err_t::RD_KAFKA_RESP_ERR_NO_ERROR {
+        return Ok(Err((code, unsafe {
+            c_string(sys::rd_kafka_event_error_string(event.0))
+        })));
+    }
     let result = unsafe { sys::rd_kafka_event_DeleteConsumerGroupOffsets_result(event.0) };
     if result.is_null() {
         return Err(Error::Config(
@@ -2114,9 +2178,15 @@ pub fn delete_group_offsets(
         }
         let error = unsafe { sys::rd_kafka_group_result_error(group) };
         if !error.is_null() {
-            return Err(Error::Config(unsafe {
-                c_string(sys::rd_kafka_error_string(error))
-            }));
+            let code = unsafe { sys::rd_kafka_error_code(error) };
+            let message = unsafe { c_string(sys::rd_kafka_error_string(error)) };
+            let partitions = unsafe { sys::rd_kafka_group_result_partitions(group) };
+            if partitions.is_null() || unsafe { (*partitions).cnt } == 0 {
+                return Ok(Err((code, message)));
+            }
+            // A result containing partition outcomes may already include
+            // successful mutations. Never replay that partial batch.
+            return Err(Error::Config(message));
         }
         let partitions = unsafe { sys::rd_kafka_group_result_partitions(group) };
         if partitions.is_null() {
@@ -2136,7 +2206,7 @@ pub fn delete_group_offsets(
             });
         }
     }
-    Ok(rows)
+    Ok(Ok(rows))
 }
 
 fn c_buffer(buffer: &[c_char]) -> String {
@@ -2158,6 +2228,25 @@ unsafe fn c_string(pointer: *const c_char) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offset_deletion_never_retries_success_or_authorization() {
+        use sys::rd_kafka_resp_err_t::{
+            RD_KAFKA_RESP_ERR_CLUSTER_AUTHORIZATION_FAILED,
+            RD_KAFKA_RESP_ERR_GROUP_AUTHORIZATION_FAILED, RD_KAFKA_RESP_ERR_NO_ERROR,
+            RD_KAFKA_RESP_ERR_SASL_AUTHENTICATION_FAILED,
+            RD_KAFKA_RESP_ERR_TOPIC_AUTHORIZATION_FAILED,
+        };
+        for code in [
+            RD_KAFKA_RESP_ERR_NO_ERROR,
+            RD_KAFKA_RESP_ERR_GROUP_AUTHORIZATION_FAILED,
+            RD_KAFKA_RESP_ERR_TOPIC_AUTHORIZATION_FAILED,
+            RD_KAFKA_RESP_ERR_CLUSTER_AUTHORIZATION_FAILED,
+            RD_KAFKA_RESP_ERR_SASL_AUTHENTICATION_FAILED,
+        ] {
+            assert!(!retryable_offset_deletion_top_error(code), "{code:?}");
+        }
+    }
 
     #[test]
     fn election_success_code_should_not_be_reported_as_an_error() {
