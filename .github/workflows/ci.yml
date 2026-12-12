@@ -210,3 +210,5 @@ jobs:
             https://archive.apache.org/dist/kafka/3.6.2/kafka_2.13-3.6.2.tgz \
             | tar -xz -C .kafka
       - run: cargo test --locked --features bundled --test kafka_3_integration -- --ignored --nocapture
+      - name: Compare legacy magic 0 and 1 files with official Kafka
+        run: python3 tests/fixtures/verify_legacy.py --kafka-home "$KAFKA_36_HOME" --binary target/debug/kafka
