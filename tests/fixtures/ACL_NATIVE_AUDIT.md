@@ -81,3 +81,35 @@ The v3-only request rejection is also tested against a mock advertising only
 DescribeAcls v2: exactly ApiVersions is observed, with no ACL or Metadata request.
 These tests do not claim a complete older-server matrix or two-phase transaction
 execution; ACL CRUD and operation authorization are separate capabilities.
+
+## Extended authorization acceptance (independent follow-up)
+
+`/tmp/acl-extended4.log` records a zero-exit Kafka 4.3.1 run of the extended
+`scripts/test-acl.sh`; its two containers and dynamically allocated ports were
+released. This follow-up changes fixture/audit files only.
+
+- Prefix WRITE grant authorizes two matching topics but refuses an unrelated
+  topic. Literal topic DENY overrides prefix ALLOW without affecting the other
+  matching topic; deleting that deny restores delivery.
+- A deny for host `192.0.2.1` does not affect the actual loopback client; a deny
+  for `127.0.0.1` overrides its allow. Removing the matching-host deny restores
+  writes. MATCH ACL listing returns the prefix binding, host and permission.
+- Successful delivery is followed by consuming the persisted message from the
+  broker. Negative cases require an actual authorization error and reject both
+  exit 0 and an external timeout.
+- The original `kafka-acls.sh` alias works with controller bootstrap. Producer
+  and consumer shortcut combinations with deny remain rejected with usage exit
+  2, matching the fixed Java source; no deny-role extension is implemented.
+- Admin creates a real token owned by a different principal. An unrelated bob
+  initially cannot see it; USER DescribeTokens grant makes it visible and
+  revocation hides it again. A token-resource Describe grant independently
+  reveals it; matching DENY hides it, removal restores it, and revocation hides
+  it again. This checks the service's filtered visibility, not a fabricated
+  authorization exception for DescribeTokens.
+- Creating a token on behalf of another principal fails without CreateTokens,
+  succeeds with the USER grant, and fails again with explicit DENY despite the
+  allow. Token responses containing HMACs stay in private temporary files and
+  are never printed by the fixture.
+
+The operations above use the Rust CLI for both ACL changes and real token or
+produce/consume operations. No Java/Python feature implementation is involved.
