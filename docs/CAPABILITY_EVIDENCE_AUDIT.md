@@ -95,6 +95,7 @@ ACL empty authorization 假成功已有协议校验修复，不在未修复清�
 | E29 | [有界US日期](../tests/fixtures/PERF_DATE_COMPAT.md)：`d2cda24`（开发`124611f`），Y/w/W/F/G/L固定Locale.US周规则，33,280真实Java差分/八时区/year10000；前1583含BCE/混合历法拒绝，前1900地域时区拒绝、固定UTC/GMT可用；非任意locale/CLDR/所有tzdata或全Java时间范围 |
 | E30 | [Share4.4扩展](../tests/fixtures/SHARE_GROUP_OFFSETS_44.md)：`f11ae47`（开发`e42b3e4`），六组追加目标/双向CSV roundtrip、真实Classic commit8导出后初始化absent Share，preview不创建、execute读回8/首次仅offset8；缺offset原生严格拒绝vsJava默认0/clamp差异保留；coordinator/KIP848/多topic/权限仅留有限验证边界，不新增任务 |
 | E31 | [Features独立验收](../tests/fixtures/FEATURES_CATALOG_AUDIT.md)：产品`16953f0`，fixture`c9268a3`/`cac9506`；78双版本FeatureCommand差分+8负例，12项真实safe/unsafe downgrade、upgrade、disable、恢复/拒绝后Java finalized读回；metadata30→29服务端拒绝不变，4.3实验31与4.4生产31..33/实验34分列，不承诺metadata普遍可逆 |
+| E32 | [最终本地交付](NATIVE_DELIVERY_39c281f.md)：source`39c281f`，690 tracked/497 vendor全量匹配、native/bundled解包metadata包内路径验证；实际Rust1.88 native check/debug，33aliases及191包/412许可项过；不是新release/bundled/musl或全版本运行证明 |
 
 原审计只读复核还找到既有运行日志。以下为日志文件名和 SHA256，不提交日志/机器路径，
 不声称它们由冻结点 master 新构建生成：
@@ -282,5 +283,6 @@ DeleteRecords、log-dirs、topic-pagination、Streams/transactions recovery、cl
 3. 对新增CI，仅确认配置提交：G1 `4951425`、G3 `ec8d169`、
    G4 `adf131b`/`b176f3b`、G5 `26a549f`、JKS `704be88`、
    transactions `c115af3`、Streams `981cdf7`、经典reset `e9db915`、Share offsets `e4e5f86`、4.4 topology/archive核验 `d248793`、4.4 Share `5afa59c`；本审计没有本轮远程run结果。
-4. v0.1.2 release仍为旧代码。父工作区负责当前master最终回归、远程CI与后续正式发布；
-   已有真实本地fixture不等于新发布包、所有平台或版本全通过。
+4. 本轮产品实现与本地验收已收口：486普通测试、严格Clippy/fmt、E32交付检查通过。
+   v0.1.2 release仍为旧代码；按要求不等待远程CI，未本地musl/发布新版本，
+   已有真实本地fixture不等于所有平台或版本全通过。

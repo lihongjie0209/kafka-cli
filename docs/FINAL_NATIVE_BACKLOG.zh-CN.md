@@ -1,7 +1,7 @@
 # 原生能力最后一轮交付队列
 
-基准：master `5afa59c`（2026-12-12）。本次仅更新文档状态，引用固定提交的真实本地证据，
-不重复运行产品验收，不以CI配置或codec存在推断通过。所有任务完成或形成有证据的明确限制之后才收口；
+基准：产品代码`a57cc57`，源码归档`39c281f`（2026-12-12）。本轮规划实现与本地验收已完成，
+各项以固定提交的真实证据为准，不以CI配置或codec存在推断通过；
 SDK缺接口不是放弃理由。运行时为Rust二进制，Java/Python及broker插件仅作测试资产，
 musl只在CI构建。产品代码冻结后普通回归486 passed/0 failed/47 ignored（406 lib），v0.1.2仍是旧代码。
 
@@ -17,17 +17,17 @@ musl只在CI构建。产品代码冻结后普通回归486 passed/0 failed/47 ign
 | tiered offsets | V（单broker/fs插件） `7232b93` | [tiered](../tests/fixtures/TIERED_OFFSETS.md)：160条真实上传、本地段驱逐、Rust record0 remote read、六spec与GetOffsetShell一致；不外推云插件鉴权/remote故障/多broker迁移 |
 | 显式broker选择 | V（原生扩展契约） `a89a16e` | 真实broker1返回实际API、missing999明确拒绝，不再空成功；[同一多brokerfixture](../tests/fixtures/UNCLEAN_ELECTION.md)验证 |
 | 原生统计残差 | V（实际SDK numeric快照） `ec01937` | [native指标](../tests/fixtures/PERF_NATIVE_AUDIT.md)：真实producer208/consumer314 numeric字段及各200条消息，保留native名称/原始单位/缺失与异步采样语义；字段数非固定契约，不伪造Java-only sensors |
-| 最终收口 | T，由父工作区整合 | 全量普通测试/专项/Clippy/fmt与回归数字、实际CI run、平台归档/启动/许可检查及发布；新增CI仅配置已合入，文档不宣称远程已跑/全平台通过 |
+| 最终收口 | 本地完成；远程CI结果另列 | 486普通测试/406 lib通过、严格Clippy/fmt通过；[最终交付](NATIVE_DELIVERY_39c281f.md)实际Rust1.88 native check/debug、690源码文件与包内路径、33aliases和412许可项均过；按要求不等待远程CI，未在本地构建musl、未发布新版本 |
 
 V只覆盖证据指定版本、状态和构建，T为实现或验收尚未闭环；两份详细矩阵见
 [能力证据审计](CAPABILITY_EVIDENCE_AUDIT.md)与
 [兼容报告](KAFKA_COMPATIBILITY_REPORT.zh-CN.md)。
 父工作区checkpoint `a21000b`已有484 passed/0 failed/45 ignored（405 lib）及严格Clippy exit0；
-后续`f11ae47`新增ignored wrapper，且features最终树未冻结，不是当前最终回归数。
+该历史checkpoint早于`f11ae47`及features冻结，不是当前最终回归数；最终普通回归为上述486/47。
 CI4.4 job仅由`d248793`/`5afa59c`接线；checksum脚本四测试/实际4.4包SHA验证已本地通过，远程run未据此宣称。
 不能把有限V相加成100%功能完成率，或将静态schema/空列表/exit0当mutation成功。
 故障fixture只操作专属资源且检查清理；Java插件/内部sensors、服务端API限制和既定范围外入口分别记录。
 
 已交付项不再以旧“不支持/残差JSON/同步async/仅协议”描述；
-历史变更表仍保留其当时事实。Groups/features队列已完成其规划范围；归档/MSRV随后由父整合，
-不为文档收口提前标全完成。
+历史变更表仍保留其当时事实。本轮Groups/features/交付队列已完成其规划范围；
+远程CI通过、真实ARM全功能、新release及任意版本/插件等价不属于已证明结论，不能以本地完成冒充。

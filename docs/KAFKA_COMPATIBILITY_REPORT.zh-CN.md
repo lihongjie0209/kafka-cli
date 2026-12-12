@@ -24,7 +24,7 @@ J 为 JVM-only 差异；协议/schema支持不等于真实运行验收。§11保
 | Share / performance | 真async/多broker部分结果；`72bb81e`真实fetch/socket；`ec01937`实际native numeric快照208/314字段；`d2cda24`（开发`124611f`）固定Locale.US日期33,280 Java差分/八时区 | 不等价任意locale/全历法/所有tzdata；Java-only sensors不伪造；Share native connection指标不冒充librdkafka指标 |
 | Storage / dump-log | 真checkpoint/官方reader/启动/SCRAM/quorum/mapping；`93136ab`帮助修正；`e215791`94官方+1 source-derived/384 checks；`883d490`/`695b143`四类内置key/value decoder及77官方cases | 有限release/schema/字节组合；raw数组/显式null显示不同；任意Java类不加载，source-derived不冒充JAR oracle |
 | tiered / unclean / broker选择 | `7232b93`实际offload/local eviction/remote read六spec差分；`0ed4ba5`/`17acef6`RF2 unclean真LEO2→1/leader2/ISR[2]；`a89a16e`missing broker拒绝 | 指定4.3.1 fixture，非全部云存储/安全/故障组合 |
-| CI / 发布 | 当前master配置包含上述专项fixture和三平台交付检查 | 配置已合入不等于本轮CI已跑；旧v0.1.2不含新代码，后续发布和最终回归待整合 |
+| CI / 发布 | 专项fixture及三平台交付检查已配置，本地native交付已验 | 486普通测试通过；远程CI结果不由本地推断；旧v0.1.2不含新代码，未发布新版本 |
 
 librdkafka未暴露C接口不构成永久不可实现：本项目已通过Rust公开协议补齐多项。
 服务端endpoint/API限制必须与客户端缺口分开。任意Java类加载、JVM内部sensors为永久差异；
@@ -36,7 +36,7 @@ Connect/Broker启动器、run-class、JMX、Trogdor与完整metadata-shell属于
 本项目当前是一个可用的 Rust Kafka 管理与数据 CLI，但还不能称为 Apache Kafka 全部 Bash 工具的完整复刻。
 
 - Apache Kafka 对比基准：`trunk`（本机浅克隆 `/root/code/kafka` 当前为 `89ccd6a`；报告历史段落中的旧提交哈希仍可能指向当时审计点）。
-- 本项目实现基准：master `5afa59c`；逐动作证据索引见独立审计，不以新增入口名称推断验收。
+- 本项目产品代码基准：`a57cc57`；源码归档基准`39c281f`，逐动作证据索引见独立审计，不以入口名称推断验收。
 - Kafka 原版 `bin/` 目录有 44 个 `.sh` 入口；本项目识别其中 **33** 个兼容名称，入口覆盖率为 **33/44（75.0%）**。这个数字只表示入口名称，不表示选项或行为已完全兼容。
 - 33个入口按动作分别列已验证、实现未验证、可实现缺口、服务端限制和JVM-only差异；不继续使用旧17/16入口评级推算完成率。11个原版入口在范围外，不宣称100%兼容。
 - 已覆盖的核心领域包括 Topic、Consumer/Share/Streams Group、配置、ACL、分区迁移、console/verifiable/perf 工具、replica verification、dump-log、KRaft storage format/info，以及 cluster/transactions/quorum 等管理路径。
@@ -602,7 +602,7 @@ JCEKS/PKCS12、任意算法、GSSAPI/自定义Java插件不能由此推断已支
 | 状态恢复 | `kafka_transactions_recovery_integration.rs`、`kafka_streams_recovery_integration.rs`、`kafka_classic_streams_reset_integration.rs`、`kafka_streams_topology_v1_integration.rs` |
 
 以上文件位于 [tests](../tests)；ignored wrapper存在不等于已执行。
-真实本地通过场景、版本、构建与复现步骤以§4链接及独立审计E1–E31为准。
+真实本地通过场景、版本、构建与复现步骤以§4链接及独立审计E1–E32为准。
 多broker、mTLS、SASL、token、原版差分、异常帧已存在指定实测，
 不能再笼统写“集成只有单broker/未测鉴权/没有官方差分”。
 仍未覆盖完整版本×动作×权限组合、真实ARM64全功能、任意locale/全历法、
@@ -623,14 +623,18 @@ DeleteRecords `4951425`、log dirs `ec8d169`、Share选项 `adf131b`/`b176f3b`�
 经典reset `e9db915`、Share offsets `e4e5f86`、4.4 topology/官方archive核验 `d248793`、4.4 Share `5afa59c`。Apache checksum脚本四测试及实际4.4包SHA验证已本地通过；先前replica/perf等配置也不因此成为当前提交已执行证据。
 
 §11保留旧提交/旧CI记录，仅证明其当时范围，不能证明新master的全部专项通过。
-主工作区最终回归与CI结果稍后整合。v0.1.2 release仍为旧代码，新增功能不能按
+主工作区普通回归486 passed/0 failed/47 ignored、严格Clippy/fmt均通过。
+[最终本地交付](NATIVE_DELIVERY_39c281f.md)绑定source `39c281f`：Rust1.88 native检查/实际debug构建、
+690 tracked文件、包内依赖、33aliases及191包/412许可项通过；归档sidecar父工作区也已独立复核。
+这是native debug而非新release/bundled/musl证明。远程CI按要求触发后不等待结果。
+v0.1.2 release仍为旧代码，新增功能不能按
 “已发布包可用”交付；本次不打tag、不发布、不在本地构建musl。
 正式glibc/x86_64 musl/aarch64 musl包、别名/许可/源码完整性及旧环境启动需各自实际验收；
 交叉编译/QEMU smoke不等于真实ARM64全功能运行。
 
 ## 9. 建议的后续优先级
 
-1. 整合当前master最终回归、CI实际run与正式发布证据，保持本地验收/配置/发布三者分开。
+1. 本轮实现、本地回归及native归档验收已完成；远程CI后续批量处理，正式发布须另行验收，保持三者分开。
 2. G7/Share corpus/四类内置decoder及4.4完整图、tiered、unclean已按有限证据收口。
    features独立oracle/实际level变更及4.4 Share扩展已有独立有限V，不得由storage映射或schema推断未来版本完成。
 3. Java regex、任意locale/完整历法和任意插件继续明确边界；本轮不扩产品范围。
