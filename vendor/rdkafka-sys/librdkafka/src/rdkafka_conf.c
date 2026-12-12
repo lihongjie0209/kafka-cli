@@ -398,7 +398,45 @@ static void rd_kafka_conf_oauth_opaque_copy(int scope,
                 dst->sasl.oauthbearer.token_refresh_cb = NULL;
 }
 
+static void rd_kafka_conf_gssapi_destroy(int scope, void *pconf) {
+        rd_kafka_conf_t *conf = pconf;
+        void *opaque;
+        void (*destroy)(void *);
+        if (scope != _RK_GLOBAL)
+                return;
+        opaque = conf->sasl.gssapi.opaque;
+        destroy = conf->sasl.gssapi.destroy;
+        memset(&conf->sasl.gssapi, 0, sizeof(conf->sasl.gssapi));
+        if (opaque && destroy)
+                destroy(opaque);
+}
+
+static void rd_kafka_conf_gssapi_copy(int scope, void *pdst,
+                                     const void *psrc, void *dstptr,
+                                     const void *srcptr, size_t filter_cnt,
+                                     const char **filter) {
+        rd_kafka_conf_t *dst = pdst;
+        const rd_kafka_conf_t *src = psrc;
+        (void)dstptr; (void)srcptr; (void)filter_cnt; (void)filter;
+        if (scope != _RK_GLOBAL)
+                return;
+        rd_kafka_conf_gssapi_destroy(scope, dst);
+        dst->sasl.gssapi = src->sasl.gssapi;
+        dst->sasl.gssapi.opaque = src->sasl.gssapi.opaque && src->sasl.gssapi.clone
+            ? src->sasl.gssapi.clone(src->sasl.gssapi.opaque) : NULL;
+        if (!dst->sasl.gssapi.opaque)
+                dst->sasl.gssapi.acquire = NULL;
+        dst->sasl.gssapi_native_credentials = src->sasl.gssapi_native_credentials;
+}
+
 static const struct rd_kafka_property rd_kafka_properties[] = {
+    {_RK_GLOBAL | _RK_HIDDEN | _RK_SENSITIVE, "gssapi_credential_provider",
+     _RK_C_INTERNAL, _RK(sasl.gssapi.opaque),
+     "Owned explicit GSS credential provider.",
+     .copy = rd_kafka_conf_gssapi_copy, .dtor = rd_kafka_conf_gssapi_destroy},
+    {_RK_GLOBAL | _RK_HIDDEN, "gssapi_native_credentials", _RK_C_BOOL,
+     _RK(sasl.gssapi_native_credentials), "Require explicit GSS credentials.",
+     0, 1, 0},
     /* Global properties */
     {_RK_GLOBAL, "builtin.features", _RK_C_S2F, _RK(builtin_features),
      "Indicates the builtin features for this build of librdkafka. "
@@ -2916,6 +2954,10 @@ static void rd_kafka_anyconf_copy(int scope,
         if (scope == _RK_GLOBAL) {
                 rd_kafka_conf_t *d = dst;
                 const rd_kafka_conf_t *s = src;
+                /* Filtering provider metadata must not restore kinit/default
+                 * credential selection on a duplicated configuration. */
+                if (s->sasl.gssapi_native_credentials)
+                        d->sasl.gssapi_native_credentials = rd_true;
                 /* Filtering owned opaque state also removes its callback,
                  * never falling back to unrelated general opaque data. */
                 if (s->sasl.oauthbearer.token_refresh_cb_opaque_clone &&
@@ -3118,6 +3160,34 @@ void *rd_kafka_conf_get_oauthbearer_token_refresh_cb_opaque(
             conf->sasl.oauthbearer.token_refresh_cb_opaque_destroy != destroy)
                 return NULL;
         return conf->sasl.oauthbearer.token_refresh_cb_opaque;
+}
+
+rd_kafka_resp_err_t rd_kafka_conf_set_gssapi_credential_provider(
+    rd_kafka_conf_t *conf, rd_kafka_gssapi_acquire_cb_t acquire,
+    rd_kafka_gssapi_release_cb_t release, void *opaque,
+    void *(*clone)(void *), void (*destroy)(void *)) {
+        if (!conf || ((acquire || release || opaque || clone || destroy) &&
+                      !(acquire && release && opaque && clone && destroy)))
+                return RD_KAFKA_RESP_ERR__INVALID_ARG;
+        rd_kafka_conf_gssapi_destroy(_RK_GLOBAL, conf);
+        conf->sasl.gssapi_native_credentials = rd_true;
+        conf->sasl.gssapi.acquire = acquire;
+        conf->sasl.gssapi.release = release;
+        conf->sasl.gssapi.opaque = opaque;
+        conf->sasl.gssapi.clone = clone;
+        conf->sasl.gssapi.destroy = destroy;
+        return RD_KAFKA_RESP_ERR_NO_ERROR;
+}
+
+void *rd_kafka_conf_get_gssapi_credential_provider_opaque(
+    const rd_kafka_conf_t *conf, rd_kafka_gssapi_acquire_cb_t acquire,
+    rd_kafka_gssapi_release_cb_t release,
+    void *(*clone)(void *), void (*destroy)(void *)) {
+        if (!conf || conf->sasl.gssapi.acquire != acquire ||
+            conf->sasl.gssapi.release != release ||
+            conf->sasl.gssapi.clone != clone || conf->sasl.gssapi.destroy != destroy)
+                return NULL;
+        return conf->sasl.gssapi.opaque;
 }
 
 void rd_kafka_conf_set_socket_cb(

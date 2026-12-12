@@ -83,6 +83,23 @@ copies obtained through explicit accessors.
 
 # Configured OAuth refresh provider
 
+## Explicit GSS credential lease API (integration in progress)
+
+The additive `gssapi` module defines a per-client factory, bounded acquisition
+request and owning native-credential lease. Its unsafe constructor requires a
+credential from the exact GSS library linked to Cyrus and a thread-safe owner
+that pins the generation. The native callback-specific metadata does not
+replace general ClientContext opaque data. Native SASL disposal precedes lease
+release; configurations duplicate provider state with independent cancellation.
+Explicit provider mode does not fall back to an external kinit command or
+default credentials when its state is cleared, filtered or unavailable.
+
+Provider errors are erased and replaced by static authentication diagnostics.
+External providers remain responsible for avoiding secret-bearing prints and
+panic hooks. Acquisition deadlines bound waiting, not arbitrary blocking native
+GSS calls. Root KDC authentication, optional static build and cross-architecture
+acceptance remain separate checks; API/ownership tests are not login evidence.
+
 The additive `oauth` module supplies a provider independent of ClientContext.
 The general native opaque pointer retains its existing meaning. Each native
 client owns an independent cancellation state; native configuration duplication

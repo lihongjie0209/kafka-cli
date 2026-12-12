@@ -35,7 +35,7 @@ use rdkafka_sys::types::*;
 
 use crate::client::ClientContext;
 use crate::error::{IsError, KafkaError, KafkaResult};
-use crate::log::{DEBUG, INFO, WARN, log_enabled};
+use crate::log::{log_enabled, DEBUG, INFO, WARN};
 use crate::util::{ErrBuf, KafkaDrop, NativePtr};
 
 const SENSITIVE_CONFIG_KEYS: &[&str] = &[
@@ -202,6 +202,7 @@ impl RDKafkaLogLevel {
 pub struct NativeClientConfig {
     ptr: NativePtr<RDKafkaConf>,
     pub(crate) oauth_provider: Option<Arc<crate::oauth::ProviderState>>,
+    pub(crate) gssapi_provider: Option<Arc<crate::gssapi::ProviderState>>,
 }
 
 unsafe impl KafkaDrop for RDKafkaConf {
@@ -215,6 +216,7 @@ impl NativeClientConfig {
         NativeClientConfig {
             ptr: NativePtr::from_ptr(ptr).unwrap(),
             oauth_provider: unsafe { crate::oauth::recover(ptr) },
+            gssapi_provider: unsafe { crate::gssapi::recover(ptr) },
         }
     }
 
@@ -319,6 +321,9 @@ impl Clone for NativeClientConfig {
         if copy.oauth_provider.is_none() {
             copy.oauth_provider = self.oauth_provider.clone();
         }
+        if copy.gssapi_provider.is_none() {
+            copy.gssapi_provider = self.gssapi_provider.clone();
+        }
         copy
     }
 }
@@ -328,6 +333,7 @@ impl Clone for NativeClientConfig {
 pub struct ClientConfig {
     conf_map: HashMap<String, String>,
     oauth_provider: Option<Arc<crate::oauth::ProviderState>>,
+    gssapi_provider: Option<Arc<crate::gssapi::ProviderState>>,
     /// The librdkafka logging level. Refer to [`RDKafkaLogLevel`] for the list
     /// of available levels.
     pub log_level: RDKafkaLogLevel,
@@ -381,6 +387,7 @@ impl ClientConfig {
         ClientConfig {
             conf_map: HashMap::new(),
             oauth_provider: None,
+            gssapi_provider: None,
             log_level: log_level_from_global_config(),
         }
     }
@@ -454,7 +461,21 @@ impl ClientConfig {
             conf.set(key, value)?;
         }
         conf.oauth_provider = self.oauth_provider.clone();
+        conf.gssapi_provider = self.gssapi_provider.clone();
         Ok(conf)
+    }
+
+    /// Attach an explicit GSS credential factory. Each native client creates
+    /// an independent lazy session and cancellation state. Acquisition waits
+    /// use `max_wait`; blocking underlying GSS calls are not forcibly aborted.
+    /// Zero waits fail closed. Public configuration getters are unchanged.
+    pub fn set_gssapi_credential_provider(
+        &mut self,
+        factory: Arc<dyn crate::gssapi::GssapiCredentialFactory>,
+        max_wait: std::time::Duration,
+    ) -> &mut Self {
+        self.gssapi_provider = Some(crate::gssapi::ProviderState::new(factory, max_wait));
+        self
     }
 
     /// Attach a per-configuration OAuth provider, shared by clones of this

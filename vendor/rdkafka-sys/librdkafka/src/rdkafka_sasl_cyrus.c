@@ -68,6 +68,8 @@ typedef struct rd_kafka_sasl_cyrus_handle_s {
 typedef struct rd_kafka_sasl_cyrus_state_s {
         sasl_conn_t *conn;
         sasl_callback_t callbacks[16];
+        void *gssapi_lease;
+        rd_kafka_gssapi_release_cb_t gssapi_release;
 } rd_kafka_sasl_cyrus_state_t;
 
 
@@ -489,6 +491,9 @@ static void rd_kafka_sasl_cyrus_close(struct rd_kafka_transport_s *rktrans) {
                 sasl_dispose(&state->conn);
                 mtx_unlock(&rktrans->rktrans_rkb->rkb_rk->rk_conf.sasl.lock);
         }
+        /* The credential must outlive every native SASL/GSS context. */
+        if (state->gssapi_lease && state->gssapi_release)
+                state->gssapi_release(state->gssapi_lease);
         rd_free(state);
         rktrans->rktrans_sasl.state = NULL;
 }
@@ -555,6 +560,36 @@ static int rd_kafka_sasl_cyrus_client_new(rd_kafka_transport_t *rktrans,
                 return -1;
         }
 
+        if (!strcmp(rk->rk_conf.sasl.mechanisms, "GSSAPI") &&
+            rk->rk_conf.sasl.gssapi_native_credentials) {
+                void *credential;
+                if (!rk->rk_conf.sasl.gssapi.acquire ||
+                    !rk->rk_conf.sasl.gssapi.release) {
+                        rd_snprintf(errstr, errstr_size,
+                                    "Explicit GSS credential provider missing");
+                        return -1;
+                }
+                state->gssapi_release = rk->rk_conf.sasl.gssapi.release;
+                /* Acquisition is outside the global SASL mutex. */
+                credential = rk->rk_conf.sasl.gssapi.acquire(
+                    rk, hostname, rk->rk_conf.sasl.service_name,
+                    rk->rk_conf.sasl.gssapi.opaque, &state->gssapi_lease,
+                    errstr, errstr_size);
+                if (!credential || !state->gssapi_lease) {
+                        rd_snprintf(errstr, errstr_size,
+                                    "Explicit GSS credential acquisition failed");
+                        return -1;
+                }
+                mtx_lock(&rk->rk_conf.sasl.lock);
+                r = sasl_setprop(state->conn, SASL_GSS_CREDS, credential);
+                mtx_unlock(&rk->rk_conf.sasl.lock);
+                if (r != SASL_OK) {
+                        rd_snprintf(errstr, errstr_size,
+                                    "Explicit GSS credential installation failed");
+                        return -1;
+                }
+        }
+
         if (rk->rk_conf.debug & RD_KAFKA_DBG_SECURITY) {
                 const char *avail_mechs;
                 sasl_listmech(state->conn, NULL, NULL, " ", NULL, &avail_mechs,
@@ -603,6 +638,9 @@ static int rd_kafka_sasl_cyrus_client_new(rd_kafka_transport_t *rktrans,
  */
 static rd_bool_t rd_kafka_sasl_cyrus_ready(rd_kafka_t *rk) {
         rd_kafka_sasl_cyrus_handle_t *handle = rk->rk_sasl.handle;
+        if (!strcmp(rk->rk_conf.sasl.mechanisms, "GSSAPI") &&
+            rk->rk_conf.sasl.gssapi_native_credentials)
+                return rk->rk_conf.sasl.gssapi.acquire != NULL;
         if (!rk->rk_conf.sasl.relogin_min_time)
                 return rd_true;
         if (!handle)
@@ -617,6 +655,15 @@ static rd_bool_t rd_kafka_sasl_cyrus_ready(rd_kafka_t *rk) {
 static int
 rd_kafka_sasl_cyrus_init(rd_kafka_t *rk, char *errstr, size_t errstr_size) {
         rd_kafka_sasl_cyrus_handle_t *handle;
+
+        if (!strcmp(rk->rk_conf.sasl.mechanisms, "GSSAPI") &&
+            rk->rk_conf.sasl.gssapi_native_credentials) {
+                if (rk->rk_conf.sasl.gssapi.acquire)
+                        return 0;
+                rd_snprintf(errstr, errstr_size,
+                            "Explicit GSS credential provider missing");
+                return -1;
+        }
 
         if (!rk->rk_conf.sasl.relogin_min_time || !rk->rk_conf.sasl.kinit_cmd ||
             strcmp(rk->rk_conf.sasl.mechanisms, "GSSAPI"))
@@ -659,6 +706,15 @@ static int rd_kafka_sasl_cyrus_conf_validate(rd_kafka_t *rk,
 
         if (strcmp(rk->rk_conf.sasl.mechanisms, "GSSAPI"))
                 return 0;
+
+        if (rk->rk_conf.sasl.gssapi_native_credentials) {
+                if (rk->rk_conf.sasl.gssapi.acquire &&
+                    rk->rk_conf.sasl.gssapi.release)
+                        return 0;
+                rd_snprintf(errstr, errstr_size,
+                            "Explicit GSS credential provider missing");
+                return -1;
+        }
 
         if (rk->rk_conf.sasl.relogin_min_time && rk->rk_conf.sasl.kinit_cmd) {
                 char *cmd;

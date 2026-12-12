@@ -229,11 +229,15 @@ pub struct Client<C: ClientContext = DefaultClientContext> {
     // Native client is declared first and destroyed before this Arc, so
     // background OAuth callbacks cannot outlive their borrowed opaque pointer.
     _oauth_provider: Option<Arc<crate::oauth::ProviderState>>,
+    _gssapi_provider: Option<Arc<crate::gssapi::ProviderState>>,
 }
 
 impl<C: ClientContext> Drop for Client<C> {
     fn drop(&mut self) {
         if let Some(provider) = &self._oauth_provider {
+            provider.cancel();
+        }
+        if let Some(provider) = &self._gssapi_provider {
             provider.cancel();
         }
         // Fields then drop in declaration order: native destroy joins callback
@@ -287,6 +291,32 @@ impl<C: ClientContext> Client<C> {
             }
         }
 
+        let gssapi_provider = native_config
+            .gssapi_provider
+            .take()
+            .map(|provider| provider.fork());
+        if let Some(provider) = &gssapi_provider {
+            let opaque = Arc::into_raw(provider.clone()).cast_mut().cast();
+            let result = unsafe {
+                rdsys::rd_kafka_conf_set_gssapi_credential_provider(
+                    native_config.ptr(),
+                    Some(crate::gssapi::acquire_callback),
+                    Some(crate::gssapi::release_lease),
+                    opaque,
+                    Some(crate::gssapi::clone_state),
+                    Some(crate::gssapi::destroy_state),
+                )
+            };
+            if result != rdsys::rd_kafka_resp_err_t::RD_KAFKA_RESP_ERR_NO_ERROR {
+                unsafe {
+                    crate::gssapi::destroy_state(opaque);
+                }
+                return Err(KafkaError::ClientCreation(
+                    "GSS credential provider unavailable".into(),
+                ));
+            }
+        }
+
         let client_ptr = unsafe {
             rdsys::rd_kafka_new(
                 rd_kafka_type,
@@ -332,6 +362,7 @@ impl<C: ClientContext> Client<C> {
             native,
             context,
             _oauth_provider: oauth_provider,
+            _gssapi_provider: gssapi_provider,
         })
     }
 

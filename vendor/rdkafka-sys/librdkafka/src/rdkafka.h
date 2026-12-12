@@ -2312,6 +2312,31 @@ RD_EXPORT void *rd_kafka_conf_get_oauthbearer_token_refresh_cb_opaque(
     void (*callback)(rd_kafka_t *, const char *, void *),
     void *(*clone)(void *), void (*destroy)(void *));
 
+/** Acquire an explicit GSS credential and an owning per-connection lease.
+ * Return the credential handle itself (not its address). The release hook is
+ * called after sasl_dispose(), including authentication failure paths.
+ * Hooks must not unwind across the C ABI. */
+typedef void *(*rd_kafka_gssapi_acquire_cb_t)(
+    rd_kafka_t *, const char *hostname, const char *service_name,
+    void *opaque, void **lease, char *errstr, size_t errstr_size);
+typedef void (*rd_kafka_gssapi_release_cb_t)(void *lease);
+
+/** Transfer owned explicit credential-provider metadata to a configuration.
+ * All hooks/opaque must be non-NULL, or all NULL to clear. Invalid combinations
+ * return INVALID_ARG without taking ownership. Once selected, this mode never
+ * falls back to kinit/default credentials, even if duplication filters it out.
+ */
+RD_EXPORT rd_kafka_resp_err_t rd_kafka_conf_set_gssapi_credential_provider(
+    rd_kafka_conf_t *conf, rd_kafka_gssapi_acquire_cb_t acquire,
+    rd_kafka_gssapi_release_cb_t release, void *opaque,
+    void *(*clone)(void *), void (*destroy)(void *));
+
+/** Borrow provider metadata only when every callback identity matches. */
+RD_EXPORT void *rd_kafka_conf_get_gssapi_credential_provider_opaque(
+    const rd_kafka_conf_t *conf, rd_kafka_gssapi_acquire_cb_t acquire,
+    rd_kafka_gssapi_release_cb_t release,
+    void *(*clone)(void *), void (*destroy)(void *));
+
 /**
  * @brief Enable/disable creation of a queue specific to SASL events
  *        and callbacks.

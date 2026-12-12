@@ -196,7 +196,8 @@ typedef enum {
 
 /* Increase in steps of 64 as needed.
  * This must be larger than sizeof(rd_kafka_[topic_]conf_t) */
-#define RD_KAFKA_CONF_PROPS_IDX_MAX (64 * 35)
+/* Include the explicit GSS provider metadata in the offset-indexed bitmap. */
+#define RD_KAFKA_CONF_PROPS_IDX_MAX (64 * 37)
 
 /**
  * @struct rd_kafka_anyconf_t
@@ -388,6 +389,14 @@ struct rd_kafka_conf_s {
                         void *(*token_refresh_cb_opaque_clone)(void *opaque);
                         void (*token_refresh_cb_opaque_destroy)(void *opaque);
                 } oauthbearer;
+                struct {
+                        rd_kafka_gssapi_acquire_cb_t acquire;
+                        rd_kafka_gssapi_release_cb_t release;
+                        void *opaque;
+                        void *(*clone)(void *);
+                        void (*destroy)(void *);
+                } gssapi;
+                rd_bool_t gssapi_native_credentials;
         } sasl;
 
         char *plugin_paths;

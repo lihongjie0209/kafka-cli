@@ -888,7 +888,36 @@ extern "C" {
         destroy: Option<unsafe extern "C" fn(*mut c_void)>,
     ) -> *mut c_void;
 }
+/// Acquire an explicit same-library GSS handle and an owning connection lease.
+pub type rd_kafka_gssapi_acquire_cb_t = Option<
+    unsafe extern "C" fn(
+        *mut rd_kafka_t,
+        *const c_char,
+        *const c_char,
+        *mut c_void,
+        *mut *mut c_void,
+        *mut c_char,
+        usize,
+    ) -> *mut c_void,
+>;
+/// Release a credential lease after native SASL context disposal.
+pub type rd_kafka_gssapi_release_cb_t = Option<unsafe extern "C" fn(*mut c_void)>;
 extern "C" {
+    pub fn rd_kafka_conf_set_gssapi_credential_provider(
+        conf: *mut rd_kafka_conf_t,
+        acquire: rd_kafka_gssapi_acquire_cb_t,
+        release: rd_kafka_gssapi_release_cb_t,
+        opaque: *mut c_void,
+        clone: Option<unsafe extern "C" fn(*mut c_void) -> *mut c_void>,
+        destroy: Option<unsafe extern "C" fn(*mut c_void)>,
+    ) -> rd_kafka_resp_err_t;
+    pub fn rd_kafka_conf_get_gssapi_credential_provider_opaque(
+        conf: *const rd_kafka_conf_t,
+        acquire: rd_kafka_gssapi_acquire_cb_t,
+        release: rd_kafka_gssapi_release_cb_t,
+        clone: Option<unsafe extern "C" fn(*mut c_void) -> *mut c_void>,
+        destroy: Option<unsafe extern "C" fn(*mut c_void)>,
+    ) -> *mut c_void;
     pub fn rd_kafka_conf_set_socket_cb(
         conf: *mut rd_kafka_conf_t,
         socket_cb: Option<
