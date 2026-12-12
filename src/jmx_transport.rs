@@ -79,7 +79,7 @@ pub fn build(path: Option<&Path>) -> Result<Transport> {
             .enable_all()
             .build()?,
     );
-    let connector = runtime.block_on(krafka::auth::tls::build_tls_connector(&config))?;
+    let connector = runtime.block_on(krafka::auth::tls::build_transport_connector(&config))?;
     let sni = config.sni_hostname().map(str::to_owned);
     Ok(Transport {
         connector: Arc::new(move |host, port, timeout, tls| {
@@ -98,7 +98,7 @@ pub fn build(path: Option<&Path>) -> Result<Transport> {
                 .block_on(async {
                     tokio::time::timeout(
                         timeout,
-                        krafka::auth::tls::connect_tls(stream, host, sni.as_deref(), &connector),
+                    krafka::auth::tls::connect_transport(stream, host, sni.as_deref(), &connector),
                     )
                     .await
                 })
