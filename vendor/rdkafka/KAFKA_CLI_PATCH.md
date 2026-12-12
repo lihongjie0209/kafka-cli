@@ -83,6 +83,18 @@ copies obtained through explicit accessors.
 
 # Configured OAuth refresh provider
 
+## DescribeConfigs resource errors
+
+The upstream DescribeConfigs future discarded each ConfigResource error and
+returned an empty successful resource on authorization rejection. Check the
+native resource error before decoding entries and preserve it in the existing
+ConfigResourceResult::Err variant. Public signatures and successful rows stay
+unchanged. This was independently observed with a real Kafka4.4 GSS identity:
+Java ConfigCommand rejected DESCRIBE_CONFIGS, the authorizer recorded the same
+denial, and the unpatched native CLI printed an empty successful table. The
+existing CLI already propagates per-resource Err values; no command exit-code
+policy change is needed. Real fixed-binary acceptance is tracked separately.
+
 ## Explicit GSS credential lease API (integration in progress)
 
 The additive `gssapi` module defines a per-client factory, bounded acquisition
