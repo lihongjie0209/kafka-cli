@@ -3,6 +3,13 @@ use controller_gss_context_prototype::gssapi::{Error, Lease};
 use std::ffi::{CString, c_char, c_void};
 use std::path::Path;
 use std::ptr;
+use zeroize::Zeroize;
+
+#[repr(C)]
+struct Buffer {
+    length: usize,
+    value: *mut c_void,
+}
 
 #[repr(C)]
 struct Oid {
@@ -20,6 +27,22 @@ struct Store {
     elements: *mut Pair,
 }
 unsafe extern "C" {
+    fn gss_inquire_cred(
+        minor: *mut u32,
+        cred: *mut c_void,
+        name: *mut *mut c_void,
+        lifetime: *mut u32,
+        usage: *mut i32,
+        mechs: *mut *mut c_void,
+    ) -> u32;
+    fn gss_display_name(
+        minor: *mut u32,
+        name: *mut c_void,
+        output: *mut Buffer,
+        kind: *mut *mut c_void,
+    ) -> u32;
+    fn gss_release_name(minor: *mut u32, name: *mut *mut c_void) -> u32;
+    fn gss_release_buffer(minor: *mut u32, output: *mut Buffer) -> u32;
     fn gss_store_cred_into(
         minor: *mut u32,
         credential: *mut c_void,
@@ -31,6 +54,64 @@ unsafe extern "C" {
         stored: *mut *mut c_void,
         actual_usage: *mut i32,
     ) -> u32;
+}
+
+pub fn identity_lifetime(lease: &Lease, expected: &str) -> Result<u32, Error> {
+    let mut name = ptr::null_mut();
+    let mut lifetime = 0;
+    let mut minor = 0;
+    // SAFETY: the borrowed Lease pins a same-instance real MIT credential.
+    let major = unsafe {
+        gss_inquire_cred(
+            &raw mut minor,
+            lease.as_raw(),
+            &raw mut name,
+            &raw mut lifetime,
+            ptr::null_mut(),
+            ptr::null_mut(),
+        )
+    };
+    if major != 0 {
+        return Err(Error::Gss {
+            operation: "probe_inquire_identity",
+            major,
+            minor,
+        });
+    }
+    let mut output = Buffer {
+        length: 0,
+        value: ptr::null_mut(),
+    };
+    // SAFETY: MIT owns the queried name/output, both released on all paths.
+    let major = unsafe { gss_display_name(&raw mut minor, name, &raw mut output, ptr::null_mut()) };
+    let failure_minor = minor;
+    let matched = major == 0
+        && !output.value.is_null()
+        && output.length == expected.len()
+        && unsafe { std::slice::from_raw_parts(output.value.cast::<u8>(), output.length) }
+            == expected.as_bytes();
+    unsafe {
+        if !output.value.is_null() {
+            if output.length <= 16 * 1024 {
+                std::slice::from_raw_parts_mut(output.value.cast::<u8>(), output.length).zeroize();
+            }
+            gss_release_buffer(&raw mut minor, &raw mut output);
+        }
+        if !name.is_null() {
+            gss_release_name(&raw mut minor, &raw mut name);
+        }
+    }
+    if major != 0 {
+        return Err(Error::Gss {
+            operation: "probe_display_identity",
+            major,
+            minor: failure_minor,
+        });
+    }
+    if !matched || lifetime == 0 {
+        return Err(Error::InvalidInput);
+    }
+    Ok(lifetime)
 }
 
 pub fn export_file(lease: &Lease, path: &Path) -> Result<(), Error> {

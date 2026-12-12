@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 #[path = "gssapi_probe_ffi.rs"]
 mod credential_ffi;
+#[path = "gssapi_probe_lifecycle.rs"]
+mod lifecycle;
 
 enum ProbeError {
     Wire,
@@ -169,10 +171,8 @@ fn main() {
     );
     let request =
         AcquireRequest::new(get("sasl.kerberos.principal"), source).expect("invalid fixture input");
-    let session = Arc::new(Session::new(
-        request,
-        Arc::new(Acquirer::new(1, 1).expect("worker setup failed")),
-    ));
+    let pool = Arc::new(Acquirer::new(2, 4).expect("worker setup failed"));
+    let session = Arc::new(Session::new(request, Arc::clone(&pool)));
     let deadline = Instant::now() + Duration::from_secs(8);
     match session.acquire(
         get("sasl.kerberos.service.name"),
@@ -184,17 +184,21 @@ fn main() {
             assert!(!lease.as_raw().is_null());
             println!("GSS_ACQUIRE_PREWARM_OK");
             if let Some(port) = std::env::args().nth(2) {
-                if port == "--export-file" {
-                    let path = std::env::args_os()
-                        .nth(3)
-                        .expect("owned FILE argument required");
-                    match credential_ffi::export_file(&lease, std::path::Path::new(&path)) {
-                        Ok(()) => {
-                            println!("GSS_FILE_EXPORTED");
+                if port.starts_with("--") {
+                    let client = lifecycle::Client {
+                        session,
+                        pool,
+                        principal: get("sasl.kerberos.principal").into(),
+                        service: get("sasl.kerberos.service.name").into(),
+                        deadline,
+                    };
+                    match lifecycle::execute(&port, &lease, client) {
+                        Ok(marker) => {
+                            println!("{marker}");
                             return;
                         }
                         Err(error) => {
-                            eprintln!("GSS_FILE_FAILED {error:?}");
+                            eprintln!("GSS_LIFECYCLE_FAILED {error:?}");
                             std::process::exit(1);
                         }
                     }

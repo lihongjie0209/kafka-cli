@@ -59,10 +59,13 @@ def main():
     parser.add_argument("--credential-probe", type=Path, help="optional same-module test-only acquisition diagnostic")
     parser.add_argument("--full-routes", action="store_true", help="also require native producer/consumer and krafka ApiVersions")
     parser.add_argument("--file-cache-only", action="store_true", help="finite FILE-cache readback after initial full acceptance")
+    parser.add_argument("--generation-isolation-only", action="store_true", help="finite real reacquisition/lease/identity scenarios")
     parser.add_argument("--prepare-only", action="store_true", help="write assets only; NOT login acceptance")
     args = parser.parse_args()
-    if args.file_cache_only and (args.full_routes or not args.credential_probe):
-        parser.error("--file-cache-only requires --credential-probe and excludes --full-routes")
+    if sum([args.file_cache_only, args.generation_isolation_only, args.full_routes]) > 1:
+        parser.error("select one fixture phase")
+    if (args.file_cache_only or args.generation_isolation_only) and not args.credential_probe:
+        parser.error("credential ownership phases require --credential-probe")
     root = Path(tempfile.mkdtemp(prefix="kafka-native-gssapi-"))
     root.chmod(0o700)
     realm = "CLI.GSS.TEST"
@@ -271,6 +274,19 @@ sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required useKeyTab
             if digest(cache) != source_hash:
                 raise AssertionError("product modified source FILE credential cache")
             summary.update(status="passed", login_verified=True, file_cache_sha256=source_hash, phase="FILE-cache")
+            return
+        if args.generation_isolation_only:
+            run("short-keytab-lifetime", [tools["kadmin.local"], "-r", realm, "-q", "modprinc -maxlife 20seconds alice@" + realm])
+            before = {name: digest(root / (name + ".keytab")) for name in ("alice", "bob")}
+            output = run("keytab-reacquire-old-lease", [args.credential_probe.resolve(), root / "alice-native.properties", "--generation"])
+            if "GSS_REACQUIRE_OLD_LEASE_OK" not in output:
+                raise AssertionError("real old-generation lease evidence missing")
+            output = run("two-client-isolation", [args.credential_probe.resolve(), root / "alice-native.properties", "--isolation", root / "bob-native.properties"])
+            if "GSS_TWO_CLIENT_IDENTITY_ISOLATION_OK" not in output:
+                raise AssertionError("real two-client identity evidence missing")
+            if any(digest(root / (name + ".keytab")) != value for name,value in before.items()):
+                raise AssertionError("keytab inputs changed during credential lifecycle")
+            summary.update(status="passed", login_verified=True, phase="generation-isolation")
             return
         if args.full_routes:
             for resource in [("topic", "gss-owned-topic", ["Read", "Write"]),

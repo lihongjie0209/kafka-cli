@@ -170,6 +170,36 @@ Probe compiled against the existing same static MIT prototype using Rust1.88.
 Existing prototype lib/tests (including the probe) pass strict1.96 Clippy,
 rustfmt and Python AST checks. No product/Cargo/vendor file changed for this phase.
 
-Next finite checks after this phase: keytab reacquisition/old-generation lease lifetime, two-client
-isolation, slow KDC/cancellation budget, and source-backed renewable-cache API
+## Real generation + root client isolation follow-up: passed
+
+Executed only --generation-isolation-only with the same frozen CLI0589cd2f used
+for owned-broker setup and the independently frozen Rust1.88 probe
+`/tmp/kafka-gss-lifecycle-probe-188-final`, SHA256
+`c24ac45eb59d7fdd6bfb4e60755328f57d61143b8ab3179d8a52f450bf27892b`.
+Final evidence `/tmp/kafka-native-gssapi-hqk0a9po`, status=passed,
+phase=generation-isolation, failures=[]. Both lifecycle driver cases exit0.
+
+Dedicated KDC policy limits alice's ticket to20seconds. The probe checks actual
+MIT lifetime <=30seconds, so Session's existing refresh threshold causes real
+second keytab acquisition without a sleep or test-only product reset hook.
+Old/new raw handles are distinct while both leases are held (values not printed).
+The probe checks their actual MIT principal/lifetime internally; after dropping
+the Session and newer lease, the old lease still queries successfully in MIT.
+This exercises actual credential ownership, not a null-handle sentinel.
+
+Two separate root Sessions share one bounded2-worker Acquirer and acquire
+alice/bob concurrently in the same process. Actual MIT display-name values are
+compared internally to the requested distinct principals, never emitted. Their
+handles differ; leases remain valid after both Sessions are dropped. The owned
+KDC records5 real AS_REQ ISSUE events across the two scenarios; both input
+keytab hashes remain unchanged. broker143/KDC0 cleanup after TERM, no forced kill.
+
+Scope is explicitly the real per-client ROOT Session and generation layer.
+This probe does not instantiate two rdkafka NativeClient objects. SDK/Cyrus
+factory/fork/connection-lease tests are separate evidence; do not relabel this
+case as concurrent full NativeClient isolation. Existing same small prototype
+strict1.96 lib/tests (including probe) passes; Python AST/rustfmt/diff checks pass.
+No product/Cargo/vendor edit was needed.
+
+Next finite checks after this phase: slow KDC/cancellation budget and source-backed renewable-cache API
 assessment. No Cartesian/version expansion or permanent exclusion of renewal.
