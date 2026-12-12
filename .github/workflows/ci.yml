@@ -234,7 +234,8 @@ jobs:
       - name: Compare native charset bytes and names with real JDK21 Kafka deserializers
         env:
           KAFKA_OPERATIONS_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.4.0
-        run: cargo test --locked --features bundled --lib console_deserializer::charset::tests:: -- --ignored --nocapture --test-threads=1
+        run: |
+          cargo test --locked --features bundled --lib console_deserializer::charset::tests:: -- --ignored --nocapture --test-threads=1
 
   kafka-offline-official:
     runs-on: ubuntu-24.04
