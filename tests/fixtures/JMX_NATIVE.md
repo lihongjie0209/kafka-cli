@@ -84,3 +84,35 @@ Strict library/wrapper Clippy and Rust1.88 incremental native check passed in
 If TLS verification fails after a session exists, later attributes are explicitly
 not attempted and close is reported unverified; no verification retry occurs.
 This failure is never represented as a completed/closed successful query.
+
+## Shared transport entry and empty configuration
+
+425fb07 replaces only the two public TLS calls with
+`build_transport_connector`/`connect_transport`; no provider implementation,
+selector or deadline is copied into JMX. The generic I/O bridge accepts the
+shared `MaybeSecureStream`. cc29e08 also routes an absent `--jmx-config` through
+`protocol_auth` with empty SSL properties, so later shared policy applies to
+both file and no-file clients. The public SDK rustls APIs/default are unchanged.
+
+N03 adapter RSA/mTLS baseline passed the existing five TLS groups plus plain/auth
+core at `/tmp/controller-jmx-shared-tls-live.log` and
+`/tmp/controller-jmx-shared-tls-core.log`; six dedicated servers exited zero,
+without forced cleanup. Adapter frozen binary SHA256:
+`aa143aae42324b664d6c07c2f92d8df078d6b8aa024ce39e5669e02c09123543`.
+
+The empty-configuration follow-up additionally performs real TLS queries with
+no `--jmx-config`, providing the dedicated CA only via process-local
+`SSL_CERT_FILE`/`SSL_CERT_DIR`. Both registry+remote TLS and remote-only TLS read
+the actual values and close their sessions. The five TLS assertion groups and
+plain/auth core again passed in `/tmp/controller-jmx-empty-policy-tls.log` and
+`/tmp/controller-jmx-empty-policy-core.log`; directories
+`/tmp/kafka-native-jmx-tls-oa932epe` and `/tmp/kafka-native-jmx-52k0tida` record
+all six server exits zero, no forced cleanup. Frozen debug/bundled binary SHA256:
+`2649fa06c37043fc9bafe9204b333a385c455218f13f596e7d5a861899ac0acc`.
+Strict library/wrapper Clippy passed in
+`/tmp/controller-jmx-empty-policy-clippy.log`.
+
+These are RSA baseline routing checks, not completion of N15 algorithm-policy
+regression. Server-only Ed448 and DSA actual JMX query evidence remain a separate
+authorized follow-up after auth freezes N15. No rustls algorithm restriction is
+presented as physical impossibility.

@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import selectors
 import shutil
@@ -28,8 +29,8 @@ def main():
             reserved.bind(("127.0.0.1", 0))
             return reserved.getsockname()[1]
 
-    def run(label, command, success=True):
-        result = subprocess.run(list(map(str, command)), capture_output=True, text=True, timeout=45)
+    def run(label, command, success=True, env=None):
+        result = subprocess.run(list(map(str, command)), capture_output=True, text=True, timeout=45, env=env)
         (root / (label + ".stdout")).write_text(result.stdout)
         (root / (label + ".stderr")).write_text(result.stderr)
         assert "jmx-fixture-secret" not in result.stdout + result.stderr
@@ -57,11 +58,14 @@ def main():
         assert line.startswith("READY "), (line, process.poll())
         return line.removeprefix("READY "), backend
 
-    def native(label, url, config, mode, success=True):
-        return run(label, [binary, "--output", "json", "jmx", "--jmx-url", url,
+    def native(label, url, config, mode, success=True, env=None):
+        command = [binary, "--output", "json", "jmx", "--jmx-url", url,
                            "--object-name", "fixture:type=Sample", "--attributes", "Value,Name", "--one-time",
-                           "--jmx-auth-prop", "fixture=jmx-fixture-secret", "--jmx-config", config,
-                           "--jmx-ssl-enable", str(mode == "tls").lower(), "--request-timeout-ms", "5000"], success)
+                           "--jmx-auth-prop", "fixture=jmx-fixture-secret",
+                           "--jmx-ssl-enable", str(mode == "tls").lower(), "--request-timeout-ms", "5000"]
+        if config is not None:
+            command += ["--jmx-config", config]
+        return run(label, command, success, env)
 
     def oracle(label, url, mode):
         result = run(label, [*java_args(), "query", url, "auth", mode])
@@ -80,6 +84,8 @@ def main():
         wrong = root / "wrong-ca.properties"
         # Default platform roots cannot trust this newly generated self-signed CA.
         wrong.write_text("security.protocol=SSL\n")
+        (root / "empty-ca-dir").mkdir()
+        system_roots = {**os.environ, "SSL_CERT_FILE": str(root / "ca.pem"), "SSL_CERT_DIR": str(root / "empty-ca-dir")}
         (root / "binary-sha256.txt").write_text(hashlib.sha256(Path(binary).read_bytes()).hexdigest() + "\n")
         for mode in ["remote-tls", "tls"]:
             url, backend = start(mode)
@@ -88,6 +94,11 @@ def main():
             assert not document["errors"] and {row["attribute"]: row["value"] for row in document["data"]} == {
                 "Value": 42, "Name": "native-jmx-fixture"}, document
             oracle(mode + "-oracle-closed", url, mode)
+            no_file = native(mode + "-empty-shared-policy", url, None, mode, env=system_roots)
+            document = json.loads(no_file.stdout)
+            assert not document["errors"] and {row["attribute"]: row["value"] for row in document["data"]} == {
+                "Value": 42, "Name": "native-jmx-fixture"}, document
+            oracle(mode + "-empty-policy-closed", url, mode)
             print("PASS", mode, "actual standard SSL factory + native verified certificate + authenticated reads + session close", flush=True)
             if mode == "tls":
                 # Count actual TCP attempts to the TLS registry. A bad CA must
