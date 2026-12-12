@@ -27,7 +27,7 @@ Java、Python、keytool 仅用于独立测试 oracle，不得由产品调用代�
 | N13 | 原生 JMX 客户端 | JMX/RMI 发现/属性查询/认证及有界协议错误，真实 JVM 只作为被管理端/oracle | 已交付discovery/allattrs/OpenData/正式CLI持续轮询+DGC，短lease/慢getter/SIGINT清理通过；双JDK17/21 Ed448/DSA真实查询证据见最新JMX fixture |
 | N14 | 故障/权限验证缺口 | coordinator/rebalance、混合错误、远端故障等按具体有限场景补测，不把已有路径称未实现 | 待验收 |
 | N15 | 更多内置TLS私钥算法/属性 | 不以先前RSA/EC白名单代替SDK实际能力；EdDSA/DSA/RSA-PSS及PKCS8属性逐项读入/握手或明确服务端安全策略 | 已交付：`f70d538`/`2509577`；双构建client21/20、Ed448及DSA server各4/8及普通鉴权回归通过；JMX另有双JDK实际query证据 |
-| N16 | Kafka 内置 console formatter | NoOp/Logging、coordinator、MirrorMaker及remote metadata formatter 原生实现；官方输出/过滤/墓碑/错误策略及实际消费验证。任意第三方 JVM formatter 不包含在此有限集合 | 产品已接线，官方现代1120/旧版726/Mirror380差分通过；remote新增UTF8用例复验及共享decoder/完整门禁进行中；真实CLI消费/提交/Share ack不重放集成1项71.89s通过 |
+| N16 | Kafka 内置 console formatter | NoOp/Logging、coordinator、MirrorMaker及remote metadata formatter 原生实现；官方输出/过滤/墓碑/错误策略及实际消费验证。任意第三方 JVM formatter 不包含在此有限集合 | 已交付`3526edd`：现代1120/旧版726/Mirror380/remote2598官方差分，真实CLI消费/提交/Share ack不重放71.89s通过；检查点459库+20 offline通过、8ignored，alltargets strict通过 |
 
 每项交付必须包含：产品执行路径、正常/错误单元测试、独立互操作或真实集成证据、
 兼容矩阵更新。解析成功、空列表、dry-run、退出码0或 CI 文件存在均不构成完整验收。
