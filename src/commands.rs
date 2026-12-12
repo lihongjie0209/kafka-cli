@@ -14323,6 +14323,7 @@ async fn api_versions(
 ) -> Result<()> {
     let client = config::protocol_admin(bootstrap, timeout, command_config).await?;
     let cluster = client.describe_cluster().await?;
+    validate_api_versions_broker(broker, cluster.brokers.iter().map(|entry| entry.broker_id))?;
     let mut rows = Vec::new();
     for endpoint in cluster
         .brokers
@@ -14363,6 +14364,20 @@ async fn api_versions(
             }),
         )
     })
+}
+
+fn validate_api_versions_broker(
+    requested: Option<i32>,
+    mut available: impl Iterator<Item = i32>,
+) -> Result<()> {
+    if let Some(id) = requested {
+        if !available.any(|candidate| candidate == id) {
+            return Err(Error::Usage(format!(
+                "requested broker {id} is not present in the discovered cluster"
+            )));
+        }
+    }
+    Ok(())
 }
 
 async fn broker_api_versions(
@@ -16826,6 +16841,19 @@ fn csv_numbers(values: &[i32]) -> String {
 mod tests {
     use super::*;
     use clap::Parser as _;
+
+    #[test]
+    fn api_versions_broker_selection_should_reject_missing_id() {
+        let error = validate_api_versions_broker(Some(99), [1, 2].into_iter())
+            .expect_err("missing explicit broker must not become empty success");
+        assert!(error.to_string().contains("broker 99"));
+    }
+
+    #[test]
+    fn api_versions_broker_selection_should_accept_existing_or_unfiltered() {
+        assert!(validate_api_versions_broker(Some(2), [1, 2].into_iter()).is_ok());
+        assert!(validate_api_versions_broker(None, [].into_iter()).is_ok());
+    }
 
     fn topic_selector() -> TopicSelector {
         TopicSelector {
