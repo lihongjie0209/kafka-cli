@@ -55,16 +55,95 @@ fn iscii_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
     }
 }
 
+fn stateful_prefixes(name: &str) -> Vec<Vec<u8>> {
+    if name.starts_with("x-IBM") {
+        return vec![vec![14]];
+    }
+    let mut prefixes = vec![vec![27], vec![27, b'$']];
+    if name.contains("JP") || name.contains("jp") || name.contains("5022") {
+        prefixes.extend([
+            vec![27, b'(', b'B'],
+            vec![27, b'(', b'J'],
+            vec![27, b'(', b'I'],
+            vec![27, b'$', b'B'],
+            vec![27, b'$', b'@'],
+            vec![27, b'$', b'(', b'D'],
+            vec![14],
+        ]);
+    } else if name.contains("CN") {
+        prefixes.extend([
+            vec![14],
+            vec![27, b'$', b')', b'A', 14],
+            vec![27, b'$', b')', b'G', 14],
+            vec![27, b'N'],
+            vec![27, b'O'],
+            vec![27, b'$', b'*', b'H', 27, b'N'],
+            vec![27, b'$', b'+', b'I', 27, b'O'],
+        ]);
+    } else {
+        prefixes.extend([
+            vec![14],
+            vec![27, b'$', b')', b'C', 14],
+            vec![27, b'N'],
+            vec![27, b'O'],
+        ]);
+    }
+    prefixes
+}
+
+fn stateful_cases(name: &str, cases: &mut Vec<(String, Vec<u8>)>) {
+    multibyte_cases(name, cases);
+    let prefixes = stateful_prefixes(name);
+    for prefix in &prefixes {
+        for first in 0..=255 {
+            for second in 0..=255 {
+                let mut bytes = prefix.clone();
+                bytes.extend_from_slice(&[first, second]);
+                cases.push((name.into(), bytes));
+            }
+        }
+    }
+    for first in &prefixes {
+        for second in &prefixes {
+            for payload in [
+                &b"\\~"[..],
+                &b"!!"[..],
+                &[0xff, 0xff][..],
+                &[14, 15, 14, 15][..],
+            ] {
+                let mut bytes = first.clone();
+                bytes.extend_from_slice(second);
+                bytes.extend_from_slice(&[14, 15]);
+                bytes.extend_from_slice(payload);
+                cases.push((name.into(), bytes));
+            }
+        }
+    }
+    if name.contains("CN") {
+        for marker in [b'N', b'O', b'x'] {
+            for pair in [[0x21, 0x21], [14, 15], [0xff, 0xff]] {
+                let mut bytes = vec![27, b'$', b')', b'G', 14, 27, marker];
+                bytes.extend_from_slice(&pair);
+                bytes.extend_from_slice(b"\\~");
+                cases.push((name.into(), bytes));
+            }
+        }
+    }
+}
+
 fn cases(filter: Option<&str>) -> Vec<(String, Vec<u8>)> {
     let mut cases = Vec::new();
     for charset in catalog() {
-        if lookup(&charset.name).is_none() || filter.is_some_and(|name| name != charset.name) {
+        if lookup(&charset.name).is_none()
+            || filter.is_some_and(|name| name != charset.name && name != charset.kind)
+        {
             continue;
         }
         for name in std::iter::once(&charset.name).chain(&charset.aliases) {
             cases.push((name.clone(), vec![0, 65, 0x80, 0xff]));
         }
         match charset.kind.as_str() {
+            "stateful" => stateful_cases(&charset.name, &mut cases),
             "iscii" => iscii_cases(&charset.name, &mut cases),
             "multibyte" => multibyte_cases(&charset.name, &mut cases),
             "single_byte" => {
@@ -214,7 +293,21 @@ fn actual_kafka_iscii_context_oracle() {
     compare_official(&cases(Some("x-ISCII91")));
 }
 
+#[test]
+#[ignore = "requires official Kafka jars and Java/javac"]
+fn actual_kafka_stateful_charset_oracle() {
+    compare_official(&cases(Some("stateful")));
+}
+
 fn compare_official(cases: &[(String, Vec<u8>)]) {
+    let names = cases
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    let decoders = names
+        .into_iter()
+        .map(|name| (name, lookup(name).unwrap()))
+        .collect::<std::collections::BTreeMap<_, _>>();
     let mut requests = Vec::new();
     for (name, bytes) in cases {
         writeln!(
@@ -227,19 +320,23 @@ fn compare_official(cases: &[(String, Vec<u8>)]) {
     let output = official_output(requests, "ConsoleDeserializerOracle");
     assert_eq!(output.lines().count(), cases.len());
     let mut differences = Vec::new();
+    let mut count = 0;
     for ((name, bytes), expected) in cases.iter().zip(output.lines()) {
-        let actual = STANDARD.encode(decode(lookup(name).unwrap(), bytes));
+        let actual = STANDARD.encode(decode(decoders[name.as_str()], bytes));
         if actual != expected {
-            differences.push(format!(
-                "{name}/{} native={actual} java={expected}",
-                STANDARD.encode(bytes)
-            ));
+            count += 1;
+            if differences.len() < 40 {
+                differences.push(format!(
+                    "{name}/{} native={actual} java={expected}",
+                    STANDARD.encode(bytes)
+                ));
+            }
         }
     }
     assert!(
-        differences.is_empty(),
+        count == 0,
         "{} differences of {} cases:\n{}",
-        differences.len(),
+        count,
         cases.len(),
         differences
             .iter()
@@ -251,9 +348,9 @@ fn compare_official(cases: &[(String, Vec<u8>)]) {
     eprintln!(
         "actual Kafka charset oracle passed {} cases across {} native canonical charsets",
         cases.len(),
-        cases
-            .iter()
-            .map(|(name, _)| canonical(name).unwrap())
+        decoders
+            .keys()
+            .map(|name| canonical(name).unwrap())
             .collect::<std::collections::BTreeSet<_>>()
             .len()
     );
@@ -363,4 +460,41 @@ fn iscii_flush_halant_nukta_and_replacement_context() {
     assert_eq!(decode(encoding, &[0xa1, 0xff]), "\u{901}\u{ffff}");
     assert_eq!(decode(encoding, &[0xa1]), "\u{901}");
     assert_eq!(decode(encoding, b"ABC"), "ABC");
+}
+
+#[test]
+fn stateful_output_error_and_shift_effects() {
+    for name in ["ISO-2022-CN", "x-ISO-2022-CN-CNS", "x-ISO-2022-CN-GB"] {
+        let encoding = lookup(name).unwrap();
+        assert_eq!(
+            decode(encoding, b"\x1b$)G\x0e\x1bN\x0e\x0f\\~"),
+            "\u{fffd}\u{8365}"
+        );
+        assert_eq!(
+            decode(encoding, b"\x1b$)G\x0e\x1bO\x0e\x0f\\~"),
+            "\u{fffd}\u{8365}"
+        );
+        assert_eq!(
+            decode(encoding, b"\x1b$)G\x0e\x1bN!!\\~"),
+            "\u{4e42}\u{8365}"
+        );
+    }
+    assert_eq!(
+        decode(
+            lookup("ISO-2022-JP").unwrap(),
+            b"\x1b$B$\x22\x0e!\x0f$$\x1b(BA"
+        ),
+        "\u{3042}\u{ff61}\u{3044}A"
+    );
+    assert_eq!(
+        decode(lookup("ISO-2022-KR").unwrap(), b"\x0e0!\x0fA"),
+        "\u{ac00}A"
+    );
+    assert_eq!(
+        decode(
+            lookup("x-IBM930").unwrap(),
+            &[0xc1, 14, 0x42, 0x41, 15, 0xc2]
+        ),
+        "A\u{fffd}B"
+    );
 }

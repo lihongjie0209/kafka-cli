@@ -13,10 +13,11 @@ pub(super) struct FrozenTable {
 }
 
 pub(super) struct Table {
-    root: usize,
+    roots: Vec<usize>,
     nodes: Vec<u32>,
     pool: Vec<Vec<u16>>,
     ranges: Vec<[u32; 3]>,
+    effects: Vec<(usize, u32)>,
 }
 
 const fn integer(bytes: &mut &[u8]) -> u32 {
@@ -37,12 +38,33 @@ fn load(encoded: &str) -> Table {
         .read_to_end(&mut decoded)
         .expect("frozen charset gzip");
     let mut bytes = decoded.as_slice();
-    assert_eq!(integer(&mut bytes), 0x4a43_5332);
-    let root = integer(&mut bytes) as usize;
-    let nodes = integer(&mut bytes) as usize;
-    let strings = integer(&mut bytes) as usize;
-    let ranges = integer(&mut bytes) as usize;
-    assert!(nodes <= 4096 && root < nodes && strings <= 4096 && ranges <= 4096);
+    let magic = integer(&mut bytes);
+    let (roots, nodes, strings, ranges, effects) = if magic == 0x4a43_5332 {
+        let root = integer(&mut bytes) as usize;
+        (
+            vec![root],
+            integer(&mut bytes) as usize,
+            integer(&mut bytes) as usize,
+            integer(&mut bytes) as usize,
+            0,
+        )
+    } else {
+        assert_eq!(magic, 0x4a43_5334);
+        let states = integer(&mut bytes) as usize;
+        let nodes = integer(&mut bytes) as usize;
+        let strings = integer(&mut bytes) as usize;
+        let effects = integer(&mut bytes) as usize;
+        assert!(states > 0 && states <= 512);
+        let roots = (0..states).map(|_| integer(&mut bytes) as usize).collect();
+        (roots, nodes, strings, 0, effects)
+    };
+    assert!(
+        nodes <= 4096
+            && roots.iter().all(|&root| root < nodes)
+            && strings <= 4096
+            && ranges <= 4096
+            && effects <= 65536
+    );
     let nodes = (0..nodes * 256).map(|_| integer(&mut bytes)).collect();
     let pool = (0..strings)
         .map(|_| {
@@ -68,12 +90,16 @@ fn load(encoded: &str) -> Table {
             ]
         })
         .collect();
+    let effects = (0..effects)
+        .map(|_| (integer(&mut bytes) as usize, integer(&mut bytes)))
+        .collect();
     assert!(bytes.is_empty(), "frozen charset trailing data");
     Table {
-        root,
+        roots,
         nodes,
         pool,
         ranges,
+        effects,
     }
 }
 
@@ -127,8 +153,9 @@ pub(super) fn decode(name: &str, bytes: &[u8]) -> String {
     let table = asset.decoded.get_or_init(|| load(asset.encoded));
     let mut units = Vec::new();
     let mut position = 0;
+    let mut state = 0;
     while position < bytes.len() {
-        let mut node = table.root;
+        let mut node = table.roots[state];
         let mut depth = 0;
         loop {
             let Some(&byte) = bytes.get(position + depth) else {
@@ -136,9 +163,17 @@ pub(super) fn decode(name: &str, bytes: &[u8]) -> String {
                 position = bytes.len();
                 break;
             };
-            let entry = table.nodes[node * 256 + usize::from(byte)];
+            let mut entry = table.nodes[node * 256 + usize::from(byte)];
+            if entry >> 28 == 6 {
+                (state, entry) = table.effects[(entry & 0x0fff_ffff) as usize];
+            }
             depth += 1;
             match entry >> 28 {
+                3 => {
+                    state = (entry & 0x0fff_ffff) as usize;
+                    position += depth;
+                    break;
+                }
                 4 => {
                     node = (entry & 0x0fff_ffff) as usize;
                 }

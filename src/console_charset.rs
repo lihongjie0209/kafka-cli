@@ -86,7 +86,7 @@ pub(super) fn decode(index: usize, bytes: &[u8]) -> String {
             .collect(),
         "utf32" => decode_utf32(&charset.name, bytes),
         "cesu8" => decode_cesu8(bytes),
-        "multibyte" => multibyte::decode(&charset.name, bytes),
+        "multibyte" | "stateful" => multibyte::decode(&charset.name, bytes),
         "iscii" => iscii::decode(bytes),
         "unicode" => match charset.name.as_str() {
             "UTF-8" => super::java_utf8(bytes),

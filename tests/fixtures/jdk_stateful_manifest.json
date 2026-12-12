@@ -1,0 +1,146 @@
+{
+  "java_runtime": "Temurin OpenJDK 21.0.11+10-LTS",
+  "generators": {
+    "tests/fixtures/GenerateJdkMultibyte.java": "8aa6fd47880755539c820efa4661fd195ceff687dd38cb8d1b502a46edc1b3b5",
+    "tests/fixtures/GenerateJdkStateful.java": "0b11e40b2cb2772ca884d7336a59cef04c40512a6b64f1d528d2c9e608ec4753"
+  },
+  "source": "public CharsetDecoder REPORT/control-state witnesses and post-token state observations; no JDK implementation code",
+  "format": "JCS4 gzip+base64, big-endian u32 fields",
+  "charsets": [
+    {
+      "charset": "ISO-2022-CN",
+      "sha256": "cb7b8077c941c2931cd0b0bc26e2ae806597f9ce611ea2027c53ad42b613c354",
+      "states": 4,
+      "nodes": 637,
+      "pool_strings": 0,
+      "post_token_effects": 27952,
+      "uncompressed_bytes": 875940
+    },
+    {
+      "charset": "ISO-2022-JP-2",
+      "sha256": "465bc74951b91e69ed5cb99a6330c808c57805384d6a9d96527f6998a7b67046",
+      "states": 25,
+      "nodes": 191,
+      "pool_strings": 0,
+      "post_token_effects": 0,
+      "uncompressed_bytes": 195704
+    },
+    {
+      "charset": "ISO-2022-JP",
+      "sha256": "718a6e3207d40a74aa335b255c9c442b2310658205a0df60fd96850ef6583961",
+      "states": 16,
+      "nodes": 106,
+      "pool_strings": 0,
+      "post_token_effects": 0,
+      "uncompressed_bytes": 108628
+    },
+    {
+      "charset": "ISO-2022-KR",
+      "sha256": "0e623eb4d546917b7b81e8e34c29eeedf78c0e466614a028eff3507f758638bb",
+      "states": 2,
+      "nodes": 101,
+      "pool_strings": 0,
+      "post_token_effects": 0,
+      "uncompressed_bytes": 103452
+    },
+    {
+      "charset": "x-IBM1364",
+      "sha256": "f426cd19da8f4683bec0920d6a54b6c89dbb487f1b2dc7c5475105e94a3315c0",
+      "states": 2,
+      "nodes": 137,
+      "pool_strings": 0,
+      "post_token_effects": 0,
+      "uncompressed_bytes": 140316
+    },
+    {
+      "charset": "x-IBM930",
+      "sha256": "7c7bd66c0265d9594f9dc1f1261c1b1bb042f5338fe0aab95d7a7a0325f80402",
+      "states": 2,
+      "nodes": 67,
+      "pool_strings": 0,
+      "post_token_effects": 0,
+      "uncompressed_bytes": 68636
+    },
+    {
+      "charset": "x-IBM933",
+      "sha256": "d40133ce197a2dda94d4a0e27d284a47b68424e18c72dc18926c1a1afc3b97a4",
+      "states": 2,
+      "nodes": 134,
+      "pool_strings": 0,
+      "post_token_effects": 0,
+      "uncompressed_bytes": 137244
+    },
+    {
+      "charset": "x-IBM935",
+      "sha256": "3ccabcd6e59a206580e6d1029f147d80e3ed1e66092a506e249567fa877aa727",
+      "states": 2,
+      "nodes": 57,
+      "pool_strings": 0,
+      "post_token_effects": 0,
+      "uncompressed_bytes": 58396
+    },
+    {
+      "charset": "x-IBM937",
+      "sha256": "5a33a8c59ec331c0283199d4783b265efbb1abff63292e951ad07e006924d2c1",
+      "states": 2,
+      "nodes": 116,
+      "pool_strings": 0,
+      "post_token_effects": 0,
+      "uncompressed_bytes": 118812
+    },
+    {
+      "charset": "x-IBM939",
+      "sha256": "fc254cf39bdc937f5b32503119cbc7482a2aa1a302037630a4988a888faf2dac",
+      "states": 2,
+      "nodes": 67,
+      "pool_strings": 0,
+      "post_token_effects": 0,
+      "uncompressed_bytes": 68636
+    },
+    {
+      "charset": "x-ISO-2022-CN-CNS",
+      "sha256": "cb7b8077c941c2931cd0b0bc26e2ae806597f9ce611ea2027c53ad42b613c354",
+      "states": 4,
+      "nodes": 637,
+      "pool_strings": 0,
+      "post_token_effects": 27952,
+      "uncompressed_bytes": 875940
+    },
+    {
+      "charset": "x-ISO-2022-CN-GB",
+      "sha256": "cb7b8077c941c2931cd0b0bc26e2ae806597f9ce611ea2027c53ad42b613c354",
+      "states": 4,
+      "nodes": 637,
+      "pool_strings": 0,
+      "post_token_effects": 27952,
+      "uncompressed_bytes": 875940
+    },
+    {
+      "charset": "x-windows-50220",
+      "sha256": "d914b5078460c2767340492ea049b25eb1da3c660fbfd90cd9782b8f46d3277c",
+      "states": 25,
+      "nodes": 214,
+      "pool_strings": 0,
+      "post_token_effects": 0,
+      "uncompressed_bytes": 219256
+    },
+    {
+      "charset": "x-windows-50221",
+      "sha256": "d914b5078460c2767340492ea049b25eb1da3c660fbfd90cd9782b8f46d3277c",
+      "states": 25,
+      "nodes": 214,
+      "pool_strings": 0,
+      "post_token_effects": 0,
+      "uncompressed_bytes": 219256
+    },
+    {
+      "charset": "x-windows-iso2022jp",
+      "sha256": "e9151cbc455fe771c0b04784f8fedfa9da991d6903153b699b5607a88ab15ecd",
+      "states": 16,
+      "nodes": 111,
+      "pool_strings": 0,
+      "post_token_effects": 0,
+      "uncompressed_bytes": 113748
+    }
+  ]
+}

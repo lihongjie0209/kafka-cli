@@ -2,7 +2,7 @@
 use super::FrozenTable;
 use std::sync::OnceLock;
 
-pub(super) static TABLES: [FrozenTable; 41] = [
+pub(super) static TABLES: [FrozenTable; 56] = [
     FrozenTable {
         name: "Big5-HKSCS",
         encoded: include_str!("charset_data/Big5-HKSCS.b64"),
@@ -206,6 +206,81 @@ pub(super) static TABLES: [FrozenTable; 41] = [
     FrozenTable {
         name: "x-windows-950",
         encoded: include_str!("charset_data/x-windows-950.b64"),
+        decoded: OnceLock::new(),
+    },
+    FrozenTable {
+        name: "ISO-2022-CN",
+        encoded: include_str!("charset_data/ISO-2022-CN.b64"),
+        decoded: OnceLock::new(),
+    },
+    FrozenTable {
+        name: "ISO-2022-JP-2",
+        encoded: include_str!("charset_data/ISO-2022-JP-2.b64"),
+        decoded: OnceLock::new(),
+    },
+    FrozenTable {
+        name: "ISO-2022-JP",
+        encoded: include_str!("charset_data/ISO-2022-JP.b64"),
+        decoded: OnceLock::new(),
+    },
+    FrozenTable {
+        name: "ISO-2022-KR",
+        encoded: include_str!("charset_data/ISO-2022-KR.b64"),
+        decoded: OnceLock::new(),
+    },
+    FrozenTable {
+        name: "x-IBM1364",
+        encoded: include_str!("charset_data/x-IBM1364.b64"),
+        decoded: OnceLock::new(),
+    },
+    FrozenTable {
+        name: "x-IBM930",
+        encoded: include_str!("charset_data/x-IBM930.b64"),
+        decoded: OnceLock::new(),
+    },
+    FrozenTable {
+        name: "x-IBM933",
+        encoded: include_str!("charset_data/x-IBM933.b64"),
+        decoded: OnceLock::new(),
+    },
+    FrozenTable {
+        name: "x-IBM935",
+        encoded: include_str!("charset_data/x-IBM935.b64"),
+        decoded: OnceLock::new(),
+    },
+    FrozenTable {
+        name: "x-IBM937",
+        encoded: include_str!("charset_data/x-IBM937.b64"),
+        decoded: OnceLock::new(),
+    },
+    FrozenTable {
+        name: "x-IBM939",
+        encoded: include_str!("charset_data/x-IBM939.b64"),
+        decoded: OnceLock::new(),
+    },
+    FrozenTable {
+        name: "x-ISO-2022-CN-CNS",
+        encoded: include_str!("charset_data/x-ISO-2022-CN-CNS.b64"),
+        decoded: OnceLock::new(),
+    },
+    FrozenTable {
+        name: "x-ISO-2022-CN-GB",
+        encoded: include_str!("charset_data/x-ISO-2022-CN-GB.b64"),
+        decoded: OnceLock::new(),
+    },
+    FrozenTable {
+        name: "x-windows-50220",
+        encoded: include_str!("charset_data/x-windows-50220.b64"),
+        decoded: OnceLock::new(),
+    },
+    FrozenTable {
+        name: "x-windows-50221",
+        encoded: include_str!("charset_data/x-windows-50221.b64"),
+        decoded: OnceLock::new(),
+    },
+    FrozenTable {
+        name: "x-windows-iso2022jp",
+        encoded: include_str!("charset_data/x-windows-iso2022jp.b64"),
         decoded: OnceLock::new(),
     },
 ];

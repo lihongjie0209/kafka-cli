@@ -141,3 +141,52 @@ Non-ignored regressions retain representative context and EOF behavior.
 Reproduce with the earlier test command and filter
 `actual_kafka_iscii_context_oracle -- --ignored --nocapture`.
 ISCII-increment all-targets bundled strict clippy and fmt both exited 0.
+
+## Stateful increment
+
+All 15 JDK stateful canonical names now execute native token/state tables:
+ISO-2022-JP, ISO-2022-JP-2, ISO-2022-CN, ISO-2022-KR,
+x-ISO-2022-CN-CNS, x-ISO-2022-CN-GB, x-windows-50220,
+x-windows-50221, x-windows-iso2022jp, x-IBM930, x-IBM933,
+x-IBM935, x-IBM937, x-IBM939 and x-IBM1364.
+
+`GenerateJdkStateful.java` observes control states through public REPORT decoder
+outcomes and complete two-byte witnesses, with SI/SO/SS2/SS3 prologues where
+applicable. It also derives distinguishing witnesses and observes post-token
+state after both emitted output and errors. This captures CN's designation
+reset after escape processing; retaining state only for zero-output control
+tokens would give incorrect continuation after valid or unmappable SS2/SS3.
+The Rust interpreter applies those explicit post-token effects before continuing.
+No JDK implementation source is copied or loaded by runtime.
+
+```sh
+mkdir -p target/charset-generator
+javac -J-Xmx128m -d target/charset-generator \
+  tests/fixtures/GenerateJdkMultibyte.java tests/fixtures/GenerateJdkStateful.java
+java -Xmx256m -XX:ActiveProcessorCount=2 -cp target/charset-generator \
+  GenerateJdkStateful src/charset_data
+```
+
+`jdk_stateful_manifest.json` freezes generator/asset SHA-256 values, state and
+node counts, post-token-effect counts and decompressed sizes. The JCS4 assets
+are Apache-2.0 public API facts. Observed state counts are two for EBCDIC/KR,
+four for CN, and 16 or 25 for JP variants. Equal token subtrees are deduplicated.
+
+Actual Kafka StringDeserializer acceptance: **6,515,870 cases, zero differences**
+across all 15 names. This retains all six initially failing CN continuations
+and adds valid single-shift continuation cases. It covers every two-byte input,
+all two-byte payloads after tested shift/designator/escape prefixes, malformed
+escape namespaces, control chains and deterministic random input. It does not
+claim the full cross product of every state and arbitrary-length byte string.
+Reproduce with `actual_kafka_stateful_charset_oracle -- --ignored --nocapture`.
+The oracle remains under `console_deserializer::charset::tests::` for the parent
+CI job; wiring a job is not evidence of a remote run.
+
+The catalog now has 172 native canonical decoders; JISAutoDetect remains queued,
+followed by bounded catalog/table Result propagation before final completion.
+After merging the parent's N16 formatter wiring `3526edd`, stateful-increment
+strict all-targets bundled clippy and fmt both exited 0. No protected formatter,
+auth, commands or CI implementation is changed by this charset increment.
+All nine non-ignored console-deserializer tests passed, including regressions
+for the six CN failures, valid SS2 continuation, JP SI restoration and KR/EBCDIC
+shift behavior; five oracle tests remained ignored in that native-only run.
