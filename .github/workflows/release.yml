@@ -113,11 +113,14 @@ jobs:
         run: |
           set -euo pipefail
           package="kafka-cli-${GITHUB_REF_NAME}-${{ matrix.target }}"
-          staging="$RUNNER_TEMP/$package"
-          mkdir -p "$staging"
-          cp "target/${{ matrix.target }}/release/kafka" README.md Cargo.toml scripts/install-aliases.sh "$staging/"
-          tar --create --gzip --directory "$RUNNER_TEMP" --file "$package.tar.gz" "$package"
-          sha256sum "$package.tar.gz" > "$package.tar.gz.sha256"
+          runner=()
+          if [[ '${{ matrix.target }}' == aarch64-unknown-linux-musl ]]; then
+            runner=(--runner qemu-aarch64-static)
+          fi
+          python3 scripts/package-native.py binary --version "${GITHUB_REF_NAME#v}" \
+            --target '${{ matrix.target }}' --features bundled \
+            --binary 'target/${{ matrix.target }}/release/kafka' \
+            --output "$package.tar.gz" "${runner[@]}"
       - name: Verify extracted package and compatibility aliases
         shell: bash
         run: |
@@ -137,9 +140,29 @@ jobs:
             kafka-cli-${{ github.ref_name }}-${{ matrix.target }}.tar.gz.sha256
           if-no-files-found: error
 
+  source:
+    name: Package and build complete source archive
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.88
+      - uses: Swatinem/rust-cache@v2.9.1
+      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev pkg-config
+      - name: Create complete source archive
+        run: python3 scripts/package-native.py source --version "${GITHUB_REF_NAME#v}" --output "kafka-cli-${GITHUB_REF_NAME}-source.tar.gz"
+      - name: Build extracted source using declared Rust version
+        run: python3 scripts/package-native.py verify-source "kafka-cli-${GITHUB_REF_NAME}-source.tar.gz" --toolchain 1.88 --features bundled
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-source
+          path: |
+            kafka-cli-${{ github.ref_name }}-source.tar.gz
+            kafka-cli-${{ github.ref_name }}-source.tar.gz.sha256
+          if-no-files-found: error
+
   publish:
     name: Publish GitHub Release
-    needs: [package, quality]
+    needs: [package, quality, source]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
