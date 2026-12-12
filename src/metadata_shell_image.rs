@@ -299,17 +299,28 @@ fn quota_entity(data: &Value) -> Result<String> {
             "user" => "user",
             other => return Err(invalid(format!("unknown quota entity {other}"))),
         };
-        // Kafka's shell does not list a null/default entity component.
-        if let Some(value) = entity["entityName"].as_str() {
-            let escaped = value
-                .replace('\\', "\\\\")
-                .replace('(', "\\(")
-                .replace(')', "\\)");
-            entries.insert(name, format!("{name}({escaped})"));
-        }
+        // Preserve the official component order/wrapping/escaping, but make
+        // default components addressable. Kafka's image node drops nulls,
+        // producing empty or colliding names whose child lookup returns null.
+        let escaped = entity["entityName"].as_str().map_or_else(
+            || "<default>".into(),
+            |value| {
+                let escaped = value
+                    .replace('\\', "\\\\")
+                    .replace('(', "\\(")
+                    .replace(')', "\\)");
+                // Reserve <default> without confusing a literal user/client name.
+                if value == "<default>" {
+                    format!("\\{escaped}")
+                } else {
+                    escaped
+                }
+            },
+        );
+        entries.insert(name, format!("{name}({escaped})"));
     }
     if entries.is_empty() {
-        return Err(invalid("quota entity has no printable shell components"));
+        return Err(invalid("quota entity has no components"));
     }
     Ok(entries.into_values().collect::<Vec<_>>().join("_"))
 }

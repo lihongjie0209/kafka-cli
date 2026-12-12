@@ -5,10 +5,13 @@
 
 #[path = "metadata_shell_image.rs"]
 mod image;
+#[cfg(unix)]
+#[path = "metadata_shell_terminal.rs"]
+mod terminal;
 
 use std::{
     borrow::Cow,
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     fs::File,
     io::{self, BufRead, IsTerminal, Read, Write},
     path::Path,
@@ -184,9 +187,79 @@ fn load_snapshot(path: &Path) -> Result<Node> {
 struct Shell {
     root: Node,
     cwd: String,
+    history: VecDeque<String>,
+    history_offset: usize,
+}
+
+const COMMANDS: [&str; 10] = [
+    "cat", "cd", "exit", "find", "help", "history", "ls", "man", "pwd", "tree",
+];
+
+enum ReadCommand {
+    Line(String),
+    Interrupted,
+    Eof,
 }
 
 impl Shell {
+    fn remember(&mut self, line: &str) -> Result<()> {
+        // These are Kafka/JLine's actual defaults: ignore leading space,
+        // Java trim(), consecutive duplicates, and retain 500 session entries.
+        if line.starts_with(' ') {
+            return Ok(());
+        }
+        let line = line.trim_matches(|ch| ch <= '\u{20}');
+        if line.is_empty() || self.history.back().is_some_and(|last| last == line) {
+            return Ok(());
+        }
+        self.history.push_back(line.into());
+        if self.history.len() > 500 {
+            self.history.pop_front();
+            self.history_offset = self
+                .history_offset
+                .checked_add(1)
+                .ok_or_else(|| Error::Usage("shell history index overflow".into()))?;
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    fn complete(&self, line: &str) -> Vec<String> {
+        let start = line
+            .char_indices()
+            .rfind(|(_, ch)| shell_whitespace(*ch))
+            .map_or(0, |(index, ch)| index + ch.len_utf8());
+        let (prefix, word) = line.split_at(start);
+        if start == 0 {
+            return COMMANDS
+                .iter()
+                .filter(|name| name.starts_with(word))
+                .map(|name| format!("{name} "))
+                .collect();
+        }
+        let directory = word.rfind('/').map_or("", |index| &word[..=index]);
+        let Ok(paths) = self.matches(&format!("{word}*")) else {
+            return Vec::new();
+        };
+        paths
+            .into_iter()
+            .take(1000)
+            .filter_map(|path| {
+                let name = path.last()?;
+                let node = self.node(&path)?;
+                let suffix = if matches!(node.as_ref(), Node::Directory(_)) {
+                    "/"
+                } else {
+                    " "
+                };
+                Some(format!(
+                    "{prefix}{directory}{}{suffix}",
+                    name.replace(' ', "\\ ")
+                ))
+            })
+            .collect()
+    }
+
     fn node(&self, path: &[String]) -> Option<Cow<'_, Node>> {
         let mut node = &self.root;
         for component in path {
@@ -287,6 +360,49 @@ impl Shell {
             "pwd" => writeln!(out, "{}", self.cwd)?,
             "help" => {
                 out.write_all(include_bytes!("metadata_shell_help.txt"))?;
+            }
+            "man" => {
+                if arguments.len() != 1 {
+                    return Err(Error::Usage("man: expected one command".into()));
+                }
+                let help: serde_json::Value =
+                    serde_json::from_str(include_str!("metadata_shell_man.json"))?;
+                if let Some(text) = help[&arguments[0]]
+                    .as_str()
+                    .filter(|_| arguments[0] != "unknown")
+                {
+                    out.write_all(text.as_bytes())?;
+                } else {
+                    writeln!(
+                        out,
+                        "man: unknown command {}. Type help to get a list of commands.",
+                        arguments[0]
+                    )?;
+                }
+            }
+            "history" => {
+                if arguments.len() > 1 {
+                    return Err(Error::Usage("history: expected at most one count".into()));
+                }
+                let count = arguments
+                    .first()
+                    .map(|count| {
+                        count
+                            .parse::<i32>()
+                            .map_err(|_| Error::Usage("history: count must be an integer".into()))
+                    })
+                    .transpose()?
+                    .unwrap_or(i32::MAX);
+                let count = usize::try_from(count.max(0))
+                    .map_err(|_| Error::Usage("history count out of range".into()))?;
+                let start = self.history.len().saturating_sub(count);
+                for (index, line) in self.history.iter().enumerate().skip(start) {
+                    let index = self
+                        .history_offset
+                        .checked_add(index)
+                        .ok_or_else(|| Error::Usage("shell history index overflow".into()))?;
+                    writeln!(out, "{index:>5}  {line}")?;
+                }
             }
             "cat" | "tree" | "find" | "ls" | "cd" => {
                 if matches!(command, "cat" | "tree") && arguments.is_empty() {
@@ -429,6 +545,14 @@ fn glob(component: &str) -> Option<regex::Regex> {
     regex::Regex::new(&expression).ok()
 }
 
+const fn shell_whitespace(ch: char) -> bool {
+    // JLine DefaultParser calls Java Character.isWhitespace(char), which
+    // excludes non-breaking spaces and includes the ASCII file separators.
+    matches!(ch, '\u{0009}'..='\u{000d}' | '\u{001c}'..='\u{0020}' | '\u{1680}' |
+        '\u{2000}'..='\u{2006}' | '\u{2008}'..='\u{200a}' | '\u{2028}'..='\u{2029}' |
+        '\u{205f}' | '\u{3000}')
+}
+
 fn words(line: &str) -> Result<Vec<String>> {
     let mut result = Vec::new();
     let mut word = String::new();
@@ -446,7 +570,7 @@ fn words(line: &str) -> Result<Vec<String>> {
         } else if matches!(ch, '\'' | '"') && (quote.is_none() || quote == Some(ch)) {
             quote = if quote.is_none() { Some(ch) } else { None };
             active = true;
-        } else if ch.is_whitespace() && quote.is_none() {
+        } else if shell_whitespace(ch) && quote.is_none() {
             if active {
                 result.push(std::mem::take(&mut word));
                 active = false;
@@ -467,7 +591,10 @@ fn words(line: &str) -> Result<Vec<String>> {
 
 /// Executes native snapshot queries or an interactive command stream.
 pub fn execute(args: &MetadataShellArgs) -> Result<()> {
-    let prompt = io::stdin().is_terminal() && args.node.is_none() && args.command.is_empty();
+    let prompt = io::stdin().is_terminal()
+        && io::stdout().is_terminal()
+        && args.node.is_none()
+        && args.command.is_empty();
     run_inner(
         args,
         &mut io::stdin().lock(),
@@ -490,10 +617,17 @@ fn run_inner(
     let mut shell = Shell {
         root: load_snapshot(&args.snapshot)?,
         cwd: "/".into(),
+        history: VecDeque::new(),
+        history_offset: 0,
     };
     if let Some(path) = &args.node {
         shell.command(&["tree".into(), path.clone()], out)?;
     } else if !args.command.is_empty() {
+        if args.command[0] == "history" {
+            return Err(Error::Usage(
+                "history requires an interactive session".into(),
+            ));
+        }
         shell.command(&args.command, out)?;
     } else {
         if prompt {
@@ -504,14 +638,12 @@ fn run_inner(
                 write!(out, ">> ")?;
                 out.flush()?;
             }
-            let mut line = String::new();
-            let count = input.take(1024 * 1024 + 1).read_line(&mut line)?;
-            if count == 0 {
-                break;
-            }
-            if count > 1024 * 1024 {
-                return Err(Error::Usage("shell input line exceeds 1 MiB".into()));
-            }
+            let line = match next_command(&shell, input, out, prompt)? {
+                ReadCommand::Line(line) => line,
+                ReadCommand::Interrupted => continue,
+                ReadCommand::Eof => break,
+            };
+            shell.remember(&line)?;
             match words(&line).and_then(|words| shell.command(&words, out)) {
                 Ok(false) => break,
                 Ok(true) => {}
@@ -521,4 +653,27 @@ fn run_inner(
     }
     out.flush()?;
     Ok(())
+}
+
+fn next_command(
+    shell: &Shell,
+    input: &mut impl BufRead,
+    out: &mut impl Write,
+    prompt: bool,
+) -> Result<ReadCommand> {
+    #[cfg(unix)]
+    if prompt {
+        return terminal::read_line(&shell.history, |line| shell.complete(line), out);
+    }
+    #[cfg(not(unix))]
+    let _ = (shell, out, prompt);
+    let mut line = String::new();
+    let count = input.take(1024 * 1024 + 1).read_line(&mut line)?;
+    if count == 0 {
+        return Ok(ReadCommand::Eof);
+    }
+    if count > 1024 * 1024 {
+        return Err(Error::Usage("shell input line exceeds 1 MiB".into()));
+    }
+    Ok(ReadCommand::Line(line))
 }

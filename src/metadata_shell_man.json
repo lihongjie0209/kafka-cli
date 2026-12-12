@@ -1,0 +1,13 @@
+{
+  "cat": "cat: Show the contents of metadata files.\n\nusage: cat targets [targets ...]\n\npositional arguments:\n  targets                The metadata files to display.\n",
+  "cd": "cd: Set the current working directory.\n\nusage: cd [target]\n\npositional arguments:\n  target                 The directory to change to.\n",
+  "exit": "exit: Exit the metadata shell.\n\nusage: exit\n",
+  "find": "find: Search for nodes in the directory hierarchy.\n\nusage: find [paths [paths ...]]\n\npositional arguments:\n  paths                  The paths to start at.\n",
+  "help": "help: Display this help message.\n\nusage: help\n",
+  "history": "history: Print command history.\n\nusage: history [numEntriesToShow]\n\npositional arguments:\n  numEntriesToShow       The number of entries to show.\n",
+  "ls": "ls: List metadata nodes.\n\nusage: ls [targets [targets ...]]\n\npositional arguments:\n  targets                The metadata node paths to list.\n",
+  "man": "man: Show the help text for a specific command.\n\nusage: man cmd\n\npositional arguments:\n  cmd                    The command to get help text for.\n",
+  "pwd": "pwd: Print the current working directory.\n\nusage: pwd\n",
+  "tree": "tree: Show the contents of metadata nodes in a tree structure.\n\nusage: tree targets [targets ...]\n\npositional arguments:\n  targets                The metadata nodes to display.\n",
+  "unknown": "man: unknown command unknown. Type help to get a list of commands.\n"
+}

@@ -1,0 +1,56 @@
+{
+  "snapshot_base64": "AAAAAAAAAAAAAABHAAAAAAJu07uwACAAAAAAAAABomnyJZAAAAGiafIlkP//////////////////AAAAASoAAAAIAAAAAxYAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAVwAAAAAArcS0vMAAAAAAAUAAAGiafIp8AAAAaJp8inw//////////////////8AAAAGOgAAAAEuAQwAEW1ldGFkYXRhLnZlcnNpb24AIQAAXAAAAgFQAQ4AAgV1c2VyAAATcHJvZHVjZXJfYnl0ZV9yYXRlQFkAAAAAAAAAAABuAAAEAWIBDgACBXVzZXIKPGRlZmF1bHQ+ABNwcm9kdWNlcl9ieXRlX3JhdGVAaQAAAAAAAAAAAGYAAAYBWgEOAAIKY2xpZW50LWlkAAATcHJvZHVjZXJfYnl0ZV9yYXRlQHLAAAAAAAAAAAB6AAAIAW4BDgADCmNsaWVudC1pZARhcHAABXVzZXIAABNwcm9kdWNlcl9ieXRlX3JhdGVAeQAAAAAAAAAAAGYAAAoBWgEOAAIFdXNlcgZhbGljZQATcHJvZHVjZXJfYnl0ZV9yYXRlQI9AAAAAAAAAAAAAAAAAAAAABwAAAD8AAAAAAgnWfUIAIAAAAAAAAAGiafIp+wAAAaJp8in7//////////////////8AAAABGgAAAAgAAAAEBgAAAAA=",
+  "snapshot_sha256": "2026ef2b2064c3c68ebc119722fe5dbb2641b249c616f08fb0652d55d3a699c9",
+  "official_node_probe": "name=<empty>;child=missing\nname=<empty>;child=missing\nname=clientId(app);child=missing\nname=user(<default>);child=present\nname=user(alice);child=present\n",
+  "official_cli_probe": {
+    "status": 0,
+    "stdout": ":\n:\nclientId(app):\nuser(<default>):\n  producer_byte_rate:\n    200.0\nuser(alice):\n  producer_byte_rate:\n    1000.0\n",
+    "stderr": ""
+  },
+  "source_kind": "official-generated-snapshot; native-extension expectations are source-derived, not official command parity",
+  "native_default_encoding": "official entity wrappers/order/escaping; null component=<default>; literal <default> gains a leading escaped backslash",
+  "commands": [
+    {
+      "command": [
+        "ls",
+        "/image/clientQuotas"
+      ],
+      "output": "clientId(<default>)\nclientId(app)_user(<default>)\nuser(<default>)\nuser(\\<default>)\nuser(alice)\n"
+    },
+    {
+      "command": [
+        "cat",
+        "/image/clientQuotas/clientId(<default>)/producer_byte_rate"
+      ],
+      "output": "300.0\n"
+    },
+    {
+      "command": [
+        "cat",
+        "/image/clientQuotas/clientId(app)_user(<default>)/producer_byte_rate"
+      ],
+      "output": "400.0\n"
+    },
+    {
+      "command": [
+        "cat",
+        "/image/clientQuotas/user(<default>)/producer_byte_rate"
+      ],
+      "output": "100.0\n"
+    },
+    {
+      "command": [
+        "cat",
+        "/image/clientQuotas/user(\\<default>)/producer_byte_rate"
+      ],
+      "output": "200.0\n"
+    },
+    {
+      "command": [
+        "cat",
+        "/image/clientQuotas/user(alice)/producer_byte_rate"
+      ],
+      "output": "1000.0\n"
+    }
+  ]
+}

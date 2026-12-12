@@ -148,6 +148,112 @@ fn node_query_is_native_tree_convenience() {
 }
 
 #[test]
+fn man_and_help_match_official_handlers() {
+    let expected: Value = serde_json::from_str(include_str!(
+        "fixtures/metadata_shell_man_official_corpus.json"
+    ))
+    .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let path = snapshot(&root, &corpus());
+    for case in expected["commands"].as_array().unwrap() {
+        let args = MetadataShellArgs {
+            snapshot: path.clone(),
+            node: None,
+            command: case["command"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap().into())
+                .collect(),
+        };
+        let mut output = Vec::new();
+        metadata_shell::run(&args, &mut std::io::empty(), &mut output).unwrap();
+        assert_eq!(
+            String::from_utf8(output).unwrap(),
+            case["output"].as_str().unwrap()
+        );
+    }
+}
+
+#[test]
+fn default_quota_native_extension_preserves_all_distinct_entities() {
+    let expected: Value = serde_json::from_str(include_str!(
+        "fixtures/metadata_shell_default_quota_native_extension.json"
+    ))
+    .unwrap();
+    // Official CLI succeeds but drops default values; native expectations are
+    // explicitly an addressable extension, not claimed official output parity.
+    assert_eq!(expected["official_cli_probe"]["status"], 0);
+    assert_queries(&expected);
+}
+
+#[test]
+fn history_matches_java_default_dedup_space_and_current_command_rules() {
+    let root = tempfile::tempdir().unwrap();
+    let args = MetadataShellArgs {
+        snapshot: snapshot(&root, &corpus()),
+        node: None,
+        command: vec![],
+    };
+    let mut output = Vec::new();
+    metadata_shell::run(
+        &args,
+        &mut b"pwd\npwd\n pwd\nhistory\nhistory 2\nhistory -1\nexit\n".as_slice(),
+        &mut output,
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(output).unwrap(),
+        "/\n/\n/\n    0  pwd\n    1  history\n    1  history\n    2  history 2\n"
+    );
+}
+
+#[test]
+fn session_history_retains_500_entries_with_monotonic_indices() {
+    let root = tempfile::tempdir().unwrap();
+    let args = MetadataShellArgs {
+        snapshot: snapshot(&root, &corpus()),
+        node: None,
+        command: vec![],
+    };
+    let mut input = (0..520)
+        .map(|n| format!("unknown-{n}\n"))
+        .collect::<String>();
+    input.push_str("history\nexit\n");
+    let mut output = Vec::new();
+    metadata_shell::run(&args, &mut input.as_bytes(), &mut output).unwrap();
+    let output = String::from_utf8(output).unwrap();
+    let entries = output
+        .lines()
+        .filter(|line| line.starts_with(' '))
+        .collect::<Vec<_>>();
+    assert_eq!(entries.len(), 500);
+    assert_eq!(entries[0], "   21  unknown-21");
+    assert_eq!(entries[499], "  520  history");
+}
+
+#[test]
+fn java_shell_unicode_whitespace_keeps_nonbreaking_space_literal() {
+    let root = tempfile::tempdir().unwrap();
+    let args = MetadataShellArgs {
+        snapshot: snapshot(&root, &corpus()),
+        node: None,
+        command: vec![],
+    };
+    let mut output = Vec::new();
+    metadata_shell::run(
+        &args,
+        &mut "pwd\u{a0}\ncat\u{3000}/image/features/metadataVersion\nexit\n".as_bytes(),
+        &mut output,
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(output).unwrap(),
+        "unknown metadata shell command: pwd\u{a0}\nOptional[4.4-IV2]\n"
+    );
+}
+
+#[test]
 fn malformed_lengths_crc_and_missing_footer_fail_without_partial_output() {
     let corpus = corpus();
     let original = base64::engine::general_purpose::STANDARD

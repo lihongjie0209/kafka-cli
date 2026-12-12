@@ -1,0 +1,89 @@
+{
+  "oracle": "actual Apache Kafka 4.4.0 Commands(true) Man/Help handlers",
+  "source_kind": "official-executable-oracle",
+  "commands": [
+    {
+      "command": [
+        "man",
+        "cat"
+      ],
+      "output": "cat: Show the contents of metadata files.\n\nusage: cat targets [targets ...]\n\npositional arguments:\n  targets                The metadata files to display.\n"
+    },
+    {
+      "command": [
+        "man",
+        "cd"
+      ],
+      "output": "cd: Set the current working directory.\n\nusage: cd [target]\n\npositional arguments:\n  target                 The directory to change to.\n"
+    },
+    {
+      "command": [
+        "man",
+        "exit"
+      ],
+      "output": "exit: Exit the metadata shell.\n\nusage: exit\n"
+    },
+    {
+      "command": [
+        "man",
+        "find"
+      ],
+      "output": "find: Search for nodes in the directory hierarchy.\n\nusage: find [paths [paths ...]]\n\npositional arguments:\n  paths                  The paths to start at.\n"
+    },
+    {
+      "command": [
+        "man",
+        "help"
+      ],
+      "output": "help: Display this help message.\n\nusage: help\n"
+    },
+    {
+      "command": [
+        "man",
+        "history"
+      ],
+      "output": "history: Print command history.\n\nusage: history [numEntriesToShow]\n\npositional arguments:\n  numEntriesToShow       The number of entries to show.\n"
+    },
+    {
+      "command": [
+        "man",
+        "ls"
+      ],
+      "output": "ls: List metadata nodes.\n\nusage: ls [targets [targets ...]]\n\npositional arguments:\n  targets                The metadata node paths to list.\n"
+    },
+    {
+      "command": [
+        "man",
+        "man"
+      ],
+      "output": "man: Show the help text for a specific command.\n\nusage: man cmd\n\npositional arguments:\n  cmd                    The command to get help text for.\n"
+    },
+    {
+      "command": [
+        "man",
+        "pwd"
+      ],
+      "output": "pwd: Print the current working directory.\n\nusage: pwd\n"
+    },
+    {
+      "command": [
+        "man",
+        "tree"
+      ],
+      "output": "tree: Show the contents of metadata nodes in a tree structure.\n\nusage: tree targets [targets ...]\n\npositional arguments:\n  targets                The metadata nodes to display.\n"
+    },
+    {
+      "command": [
+        "man",
+        "unknown"
+      ],
+      "output": "man: unknown command unknown. Type help to get a list of commands.\n"
+    },
+    {
+      "command": [
+        "help"
+      ],
+      "output": "Welcome to the Apache Kafka metadata shell.\n\nusage:  {cat,cd,exit,find,help,history,ls,man,pwd,tree} ...\n\npositional arguments:\n  {cat,cd,exit,find,help,history,ls,man,pwd,tree}\n    cat                  Show the contents of metadata files.\n    cd                   Set the current working directory.\n    exit                 Exit the metadata shell.\n    find                 Search for nodes in the directory hierarchy.\n    help                 Display this help message.\n    history              Print command history.\n    ls                   List metadata nodes.\n    man                  Show the help text for a specific command.\n    pwd                  Print the current working directory.\n    tree                 Show the contents  of  metadata  nodes  in  a tree\n                         structure.\n"
+    }
+  ]
+}

@@ -1,0 +1,131 @@
+{
+  "oracle": "actual Kafka 4.4.0 JLine shell on a PTY",
+  "actions": [
+    {
+      "action": "pwd",
+      "keys_hex": "707764",
+      "history_entries": [],
+      "output": "pwd\n/\n>> "
+    },
+    {
+      "action": "duplicate-pwd",
+      "keys_hex": "707764",
+      "history_entries": [],
+      "output": "pwd\n/\n>> "
+    },
+    {
+      "action": "history",
+      "keys_hex": "686973746f7279",
+      "history_entries": [
+        [
+          "0",
+          "pwd"
+        ],
+        [
+          "1",
+          "history"
+        ]
+      ],
+      "output": "history\n    0  pwd\n    1  history\n>> "
+    },
+    {
+      "action": "up-repeats-history",
+      "keys_hex": "1b4f41",
+      "history_entries": [
+        [
+          "0",
+          "pwd"
+        ],
+        [
+          "1",
+          "history"
+        ]
+      ],
+      "output": "history\n    0  pwd\n    1  history\n>> "
+    },
+    {
+      "action": "last-two",
+      "keys_hex": "686973746f72792032",
+      "history_entries": [
+        [
+          "1",
+          "history"
+        ],
+        [
+          "2",
+          "history 2"
+        ]
+      ],
+      "output": "history 2\n    1  history\n    2  history 2\n>> "
+    },
+    {
+      "action": "negative",
+      "keys_hex": "686973746f7279202d31",
+      "history_entries": [],
+      "output": "history -1\n>> "
+    },
+    {
+      "action": "man-cd",
+      "keys_hex": "6d616e206364",
+      "history_entries": [],
+      "output": "man cd\ncd: Set the current working directory.\n\nusage: cd [target]\n\npositional arguments:\n  target                 The directory to change to.\n>> "
+    },
+    {
+      "action": "left-delete-edit",
+      "keys_hex": "7077581b4f441b5b337e64",
+      "history_entries": [],
+      "output": "pwX\bd\n/\n>> "
+    },
+    {
+      "action": "home-end-edit",
+      "keys_hex": "7764017005",
+      "history_entries": [],
+      "output": "wd\b\bp\n/\n>> "
+    },
+    {
+      "action": "tab-command",
+      "keys_hex": "707709",
+      "history_entries": [],
+      "output": "pwd \n/\n>> "
+    },
+    {
+      "action": "unicode-completion",
+      "keys_hex": "636174e380802f696d6167652f666561096d6574616461746156657273696f6e",
+      "history_entries": [],
+      "output": "cat\u3000/image/features/metadataVersion\nOptional[4.4-IV2]\n>> "
+    },
+    {
+      "action": "unicode-backspace",
+      "keys_hex": "636174202f696d6167652f66656174757265732f6d6574616461746156657273696f6ef09f99827f",
+      "history_entries": [],
+      "output": "cat /image/features/metadataVersion\ud83d\ude42\b\b\nOptional[4.4-IV2]\n>> "
+    },
+    {
+      "action": "ctrl-c",
+      "keys_hex": "6e6f742d612d636f6d6d616e6403",
+      "history_entries": [],
+      "output": "\n^C\n>> "
+    },
+    {
+      "action": "history-after-interrupt",
+      "keys_hex": "686973746f72792032",
+      "history_entries": [
+        [
+          "7",
+          "cat /image/features/metadataVersion"
+        ],
+        [
+          "8",
+          "history 2"
+        ]
+      ],
+      "output": "history 2\n    7  cat /image/features/metadataVersion\n    8  history 2\n>> "
+    }
+  ],
+  "source_kind": "official-executable-oracle",
+  "oracle_artifacts": {
+    "kafka-shell-4.4.0.jar": "d89885515f9a22ca3477c0251914749dfd12627289c9c284b03dee23273f6524",
+    "kafka-metadata-4.4.0.jar": "26ba6ebbf022a19e9420e18fa1d382fff1c007828b6bf32032c854dd00e81079"
+  },
+  "exit_and_eof_restore_verified": true
+}

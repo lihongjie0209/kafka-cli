@@ -1353,6 +1353,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "twox-hash",
+ "unicode-width",
  "uuid",
  "zeroize",
 ]
