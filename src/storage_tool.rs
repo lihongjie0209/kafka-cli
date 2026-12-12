@@ -168,6 +168,7 @@ fn storage_format(
     add_scram: &[String],
 ) -> Result<()> {
     let props = load_server_config(config_path)?;
+    let unstable_feature_versions = unstable_features_enabled(&props)?;
     let roles = process_roles(&props);
     if roles.is_empty() {
         return Err(Error::Usage(
@@ -198,13 +199,22 @@ fn storage_format(
         ));
     }
     let release_version = release_version.or_else(|| {
-        if dynamic && !feature.iter().any(|f| f.starts_with("metadata.version=")) {
+        if feature.iter().any(|f| f.starts_with("metadata.version=")) {
+            None
+        } else if unstable_feature_versions {
+            Some("4.5-IV0")
+        } else if dynamic {
             Some("4.0-IV3")
         } else {
             None
         }
     });
-    let checkpoint = bootstrap_checkpoint(release_version, feature, add_scram)?;
+    let checkpoint = bootstrap_checkpoint_with_policy(
+        release_version,
+        feature,
+        add_scram,
+        unstable_feature_versions,
+    )?;
     if usize::from(standalone)
         + usize::from(initial_controllers.is_some())
         + usize::from(no_initial_controllers)
@@ -223,7 +233,9 @@ fn storage_format(
             "dynamic quorum options cannot be used with controller.quorum.voters".into(),
         ));
     }
-    if dynamic && effective_metadata_level(release_version, feature)? < 21 {
+    if dynamic
+        && effective_metadata_level(release_version, feature, unstable_feature_versions)? < 21
+    {
         return Err(Error::Usage(
             "dynamic quorum requires metadata.version >= 3.9".into(),
         ));
@@ -568,7 +580,11 @@ fn metadata_level(release: &str) -> Result<i16> {
     Ok(level)
 }
 
-fn effective_metadata_level(release: Option<&str>, features: &[String]) -> Result<i16> {
+fn effective_metadata_level(
+    release: Option<&str>,
+    features: &[String],
+    unstable: bool,
+) -> Result<i16> {
     let metadata = features
         .iter()
         .filter_map(|f| f.strip_prefix("metadata.version="))
@@ -580,22 +596,22 @@ fn effective_metadata_level(release: Option<&str>, features: &[String]) -> Resul
         let level = value
             .parse::<i16>()
             .map_err(|_| Error::Usage("invalid metadata.version feature level".into()))?;
-        if !(7..=33).contains(&level) {
-            if level == 34 {
-                return Err(Error::Unsupported(
-                    "metadata.version 34 (4.5-IV0) is experimental; format supports production levels through 33".into(),
-                ));
-            }
+        if !(7..=34).contains(&level) {
             return Err(Error::Unsupported(format!(
                 "unsupported metadata.version {level}"
             )));
         }
+        if level == 34 && !unstable {
+            return Err(Error::Unsupported("metadata.version 34 (4.5-IV0) is experimental; set unstable.feature.versions.enable=true to format it".into()));
+        }
         Ok(level)
     } else {
-        let level = metadata_level(release.unwrap_or("3.6-IV2"))?;
-        if level > 33 {
+        let level =
+            metadata_level(release.unwrap_or(if unstable { "4.5-IV0" } else { "3.6-IV2" }))?;
+        if level > 33 && !unstable {
             return Err(Error::Unsupported(
-                "bootstrap format requires a production release (through 4.4-IV2); 4.5-IV0 is experimental".into(),
+                "4.5-IV0 is experimental; set unstable.feature.versions.enable=true to format it"
+                    .into(),
             ));
         }
         Ok(level)
@@ -760,12 +776,22 @@ fn append_batch(
     Ok(())
 }
 
+#[cfg(test)]
 fn bootstrap_checkpoint(
     release: Option<&str>,
     features: &[String],
     scram: &[String],
 ) -> Result<Vec<u8>> {
-    let level = effective_metadata_level(release, features)?;
+    bootstrap_checkpoint_with_policy(release, features, scram, false)
+}
+
+fn bootstrap_checkpoint_with_policy(
+    release: Option<&str>,
+    features: &[String],
+    scram: &[String],
+    unstable: bool,
+) -> Result<Vec<u8>> {
+    let level = effective_metadata_level(release, features, unstable)?;
     if !scram.is_empty() && level < 11 {
         return Err(Error::Usage(
             "SCRAM bootstrap requires release-version >= 3.5-IV2".into(),
@@ -1045,6 +1071,17 @@ fn write_meta_properties(path: &Path, meta: &MetaProperties) -> Result<()> {
 
 fn load_server_config(path: &Path) -> Result<HashMap<String, String>> {
     crate::config::load_properties(path)
+}
+
+fn unstable_features_enabled(props: &HashMap<String, String>) -> Result<bool> {
+    match props.get("unstable.feature.versions.enable") {
+        None => Ok(false),
+        Some(value) if value.trim().eq_ignore_ascii_case("true") => Ok(true),
+        Some(value) if value.trim().eq_ignore_ascii_case("false") => Ok(false),
+        Some(_) => Err(Error::Config(
+            "unstable.feature.versions.enable must be true or false".into(),
+        )),
+    }
 }
 
 fn process_roles(props: &HashMap<String, String>) -> Vec<String> {

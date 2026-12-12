@@ -101,7 +101,7 @@ def main():
         if args.export_corpus:
             args.export_corpus.write_text(json.dumps(corpus, indent=2) + "\n")
         passed = True
-        print("PASS storage 4.4 production 31..33; experimental34 refused", flush=True)
+        print("PASS storage 4.4 production 31..33; experimental34 refused without opt-in", flush=True)
     finally:
         if args.keep or not passed:
             print("evidence directory:", root, flush=True)

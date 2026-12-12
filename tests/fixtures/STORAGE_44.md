@@ -16,8 +16,11 @@ python3 -B tests/fixtures/verify_storage_quorum.py \
 
 Production metadata levels 31/32/33 correspond to 4.4-IV0/IV1/IV2. Their
 release defaults include share.version=2 and streams.version=1. Read-only catalog
-queries recognize experimental 34 (4.5-IV0); format rejects it before creating
-formatted state. The default catalog query now selects 4.4-IV2. The conservative
+queries recognize experimental 34 (4.5-IV0); format rejects it by default before
+creating formatted state. Explicit `unstable.feature.versions.enable=true` now
+permits its native format and selects it if no version was specified; actual
+reader/broker/quorum evidence is in [STORAGE_UNSTABLE_44.md](STORAGE_UNSTABLE_44.md).
+The default catalog query now selects 4.4-IV2. With unstable mode disabled, the conservative
 implicit format defaults remain 3.6-IV2 for static quorum and 4.0-IV3 for dynamic
 quorum; select a release explicitly to format 4.4.
 

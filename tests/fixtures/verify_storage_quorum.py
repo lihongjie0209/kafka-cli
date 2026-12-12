@@ -5,6 +5,8 @@ All format and quorum mutations use the Rust binary. Official Kafka Java process
 are servers and read-only test oracles, never production runtime dependencies.
 python3 tests/fixtures/verify_storage_quorum.py --kafka-home KAFKA_HOME --binary NATIVE --keep
 Use --release-version 4.4-IV2 with the official 4.4.0 distribution for its production catalog.
+Use --release-version 4.5-IV0 --unstable-feature-versions with that same 4.4.0 JAR
+to exercise its explicitly enabled experimental metadata implementation.
 """
 import argparse
 import base64
@@ -22,7 +24,8 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--kafka-home",type=Path,required=True)
 parser.add_argument("--binary",type=Path,required=True)
 parser.add_argument("--keep",action="store_true")
-parser.add_argument("--release-version",default="4.3-IV0",choices=["4.3-IV0","4.4-IV0","4.4-IV1","4.4-IV2"])
+parser.add_argument("--release-version",default="4.3-IV0",choices=["4.3-IV0","4.4-IV0","4.4-IV1","4.4-IV2","4.5-IV0"])
+parser.add_argument("--unstable-feature-versions",action="store_true")
 args = parser.parse_args()
 binary = args.binary.resolve()
 root = Path(tempfile.mkdtemp(prefix="kafka-storage-quorum-"))
@@ -134,6 +137,8 @@ try:
         text = f"process.roles={role}\nnode.id={node}\ncontroller.listener.names=CONTROLLER\ncontroller.quorum.bootstrap.servers={bootstrap}\nlisteners={listener}://127.0.0.1:{ports[node]}\nlistener.security.protocol.map=CONTROLLER:PLAINTEXT,BROKER:PLAINTEXT\ninter.broker.listener.name=BROKER\nmetadata.log.dir={root}/data-{node}\nlog.dirs={root}/data-{node}\ncontroller.quorum.election.timeout.ms=5000\ncontroller.quorum.fetch.timeout.ms=10000\noffsets.topic.replication.factor=1\ntransaction.state.log.replication.factor=1\ntransaction.state.log.min.isr=1\n"
         if node == 4:
             text += f"advertised.listeners=BROKER://127.0.0.1:{ports[node]}\n"
+        if args.unstable_feature_versions:
+            text += "unstable.feature.versions.enable=true\n"
         config.write_text(text); configs[node] = config
         arguments = ["storage","format","--config",str(config),"--cluster-id",cluster,"--release-version",args.release_version]
         arguments += ["--initial-controllers",initial] if node in (1,2,3) else ["--no-initial-controllers"]
@@ -149,7 +154,7 @@ try:
     run(["javac","-proc:none","-cp",classpath,"-d",root,Path(__file__).with_name("Storage44Reader.java")])
     for node in (1,2,3,5):
         reader = run(java("Storage44Reader",root/f"data-{node}"))
-        level = {"4.3-IV0": 30, "4.4-IV0": 31, "4.4-IV1": 32, "4.4-IV2": 33}[args.release_version]
+        level = {"4.3-IV0": 30, "4.4-IV0": 31, "4.4-IV1": 32, "4.4-IV2": 33,"4.5-IV0":34}[args.release_version]
         assert f"metadata.version={level}\n" in reader
         (root/f"reader-{node}.txt").write_text(reader)
     (root/"topology.json").write_text(json.dumps({"ports":ports,"directories":directories,"initial_controllers":initial},indent=2))

@@ -1,0 +1,344 @@
+{
+  "oracle_artifacts": {
+    "kafka-server-common-4.4.0.jar": "987786824a52518d63f532e7460cce551149a9e97654efa7aaf7a0a34e4004cc",
+    "kafka-metadata-4.4.0.jar": "26ba6ebbf022a19e9420e18fa1d382fff1c007828b6bf32032c854dd00e81079",
+    "kafka_2.13-4.4.0.jar": "2880caa1bd99e060f7a8e33df1d49f6b1a989385a6758c6a127ef8bcb38bb0b1"
+  },
+  "catalog": [
+    [
+      "metadata",
+      "33",
+      "4.4-IV2",
+      "34",
+      "4.5-IV0"
+    ],
+    [
+      "feature",
+      "kraft.version",
+      "1",
+      "1"
+    ],
+    [
+      "feature",
+      "transaction.version",
+      "2",
+      "2"
+    ],
+    [
+      "feature",
+      "group.version",
+      "1",
+      "1"
+    ],
+    [
+      "feature",
+      "eligible.leader.replicas.version",
+      "1",
+      "1"
+    ],
+    [
+      "feature",
+      "share.version",
+      "2",
+      "2"
+    ],
+    [
+      "feature",
+      "streams.version",
+      "1",
+      "1"
+    ]
+  ],
+  "cases": [
+    {
+      "enabled": null,
+      "selector": [
+        "--release-version",
+        "4.5-IV0"
+      ],
+      "success": false,
+      "return_codes": {
+        "java": 1,
+        "native": 1
+      },
+      "reader_features": {}
+    },
+    {
+      "enabled": "false",
+      "selector": [
+        "--feature",
+        "metadata.version=34"
+      ],
+      "success": false,
+      "return_codes": {
+        "java": 1,
+        "native": 1
+      },
+      "reader_features": {}
+    },
+    {
+      "enabled": "true",
+      "selector": [
+        "--release-version",
+        "4.5-IV0"
+      ],
+      "success": true,
+      "return_codes": {
+        "java": 0,
+        "native": 0
+      },
+      "reader_features": {
+        "java": {
+          "eligible.leader.replicas.version": "1",
+          "group.version": "1",
+          "metadata.version": "34",
+          "share.version": "2",
+          "streams.version": "1",
+          "transaction.version": "2"
+        },
+        "native": {
+          "eligible.leader.replicas.version": "1",
+          "group.version": "1",
+          "metadata.version": "34",
+          "share.version": "2",
+          "streams.version": "1",
+          "transaction.version": "2"
+        }
+      }
+    },
+    {
+      "enabled": "true",
+      "selector": [
+        "--feature",
+        "metadata.version=34"
+      ],
+      "success": true,
+      "return_codes": {
+        "java": 0,
+        "native": 0
+      },
+      "reader_features": {
+        "java": {
+          "eligible.leader.replicas.version": "1",
+          "group.version": "1",
+          "metadata.version": "34",
+          "share.version": "2",
+          "streams.version": "1",
+          "transaction.version": "2"
+        },
+        "native": {
+          "eligible.leader.replicas.version": "1",
+          "group.version": "1",
+          "metadata.version": "34",
+          "share.version": "2",
+          "streams.version": "1",
+          "transaction.version": "2"
+        }
+      }
+    },
+    {
+      "enabled": "true",
+      "selector": [],
+      "success": true,
+      "return_codes": {
+        "java": 0,
+        "native": 0
+      },
+      "reader_features": {
+        "java": {
+          "eligible.leader.replicas.version": "1",
+          "group.version": "1",
+          "metadata.version": "34",
+          "share.version": "2",
+          "streams.version": "1",
+          "transaction.version": "2"
+        },
+        "native": {
+          "eligible.leader.replicas.version": "1",
+          "group.version": "1",
+          "metadata.version": "34",
+          "share.version": "2",
+          "streams.version": "1",
+          "transaction.version": "2"
+        }
+      }
+    },
+    {
+      "enabled": "TRUE ",
+      "selector": [
+        "--release-version",
+        "4.4-IV2"
+      ],
+      "success": true,
+      "return_codes": {
+        "java": 0,
+        "native": 0
+      },
+      "reader_features": {
+        "java": {
+          "eligible.leader.replicas.version": "1",
+          "group.version": "1",
+          "metadata.version": "33",
+          "share.version": "2",
+          "streams.version": "1",
+          "transaction.version": "2"
+        },
+        "native": {
+          "eligible.leader.replicas.version": "1",
+          "group.version": "1",
+          "metadata.version": "33",
+          "share.version": "2",
+          "streams.version": "1",
+          "transaction.version": "2"
+        }
+      }
+    },
+    {
+      "enabled": "true",
+      "selector": [
+        "--feature",
+        "metadata.version=7"
+      ],
+      "success": true,
+      "return_codes": {
+        "java": 0,
+        "native": 0
+      },
+      "reader_features": {
+        "java": {
+          "metadata.version": "7"
+        },
+        "native": {
+          "metadata.version": "7"
+        }
+      }
+    },
+    {
+      "enabled": "true",
+      "selector": [
+        "--feature",
+        "metadata.version=35"
+      ],
+      "success": false,
+      "return_codes": {
+        "java": 1,
+        "native": 1
+      },
+      "reader_features": {}
+    },
+    {
+      "enabled": "true",
+      "selector": [
+        "--release-version",
+        "4.5-IV1"
+      ],
+      "success": false,
+      "return_codes": {
+        "java": 1,
+        "native": 2
+      },
+      "reader_features": {}
+    },
+    {
+      "enabled": "yes",
+      "selector": [
+        "--release-version",
+        "4.5-IV0"
+      ],
+      "success": false,
+      "return_codes": {
+        "java": 1,
+        "native": 2
+      },
+      "reader_features": {}
+    },
+    {
+      "enabled": "",
+      "selector": [
+        "--release-version",
+        "4.5-IV0"
+      ],
+      "success": false,
+      "return_codes": {
+        "java": 1,
+        "native": 2
+      },
+      "reader_features": {}
+    },
+    {
+      "enabled": "false",
+      "selector": [
+        "--release-version",
+        "4.4-IV2",
+        "--feature",
+        "test.feature.version=1"
+      ],
+      "success": false,
+      "return_codes": {
+        "java": 1,
+        "native": 2
+      },
+      "reader_features": {}
+    },
+    {
+      "enabled": "true",
+      "selector": [
+        "--release-version",
+        "4.5-IV0",
+        "--feature",
+        "test.feature.version=2"
+      ],
+      "success": false,
+      "return_codes": {
+        "java": 1,
+        "native": 2
+      },
+      "reader_features": {}
+    },
+    {
+      "enabled": "true",
+      "selector": [
+        "--release-version",
+        "4.5-IV0",
+        "--feature",
+        "share.version=3"
+      ],
+      "success": false,
+      "return_codes": {
+        "java": 1,
+        "native": 2
+      },
+      "reader_features": {}
+    },
+    {
+      "enabled": "true",
+      "selector": [
+        "--release-version",
+        "4.5-IV0",
+        "--feature",
+        "streams.version=2"
+      ],
+      "success": false,
+      "return_codes": {
+        "java": 1,
+        "native": 2
+      },
+      "reader_features": {}
+    },
+    {
+      "enabled": "true",
+      "selector": [
+        "--release-version",
+        "4.4-IV2",
+        "--feature",
+        "metadata.version=34"
+      ],
+      "success": false,
+      "return_codes": {
+        "java": 1,
+        "native": 2
+      },
+      "reader_features": {}
+    }
+  ]
+}
