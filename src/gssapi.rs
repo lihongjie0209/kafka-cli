@@ -6,6 +6,8 @@
 //! only bound caller waiting and discard late results. Workers remain occupied
 //! until C returns, and retain every input/owner for that entire interval.
 #![expect(unsafe_code, reason = "Audited same-instance MIT FFI ownership boundary; callers use safe generation leases")]
+#[path = "gssapi/context.rs"]
+pub mod context;
 #[path = "gssapi/ffi.rs"]
 mod ffi;
 
@@ -194,6 +196,9 @@ impl Drop for Credential {
     }
 }
 struct Name(ffi::Handle);
+// SAFETY: MIT names may move between threads. They are owned by exactly one
+// context/job and never mutated concurrently; only that owner releases them.
+unsafe impl Send for Name {}
 impl Drop for Name {
     fn drop(&mut self) {
         if !self.0.is_null() {

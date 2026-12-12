@@ -30,6 +30,23 @@ pub struct Store {
 }
 
 unsafe extern "C" {
+    pub fn gss_unwrap(
+        minor: *mut u32,
+        context: Handle,
+        input: *const Buffer,
+        output: *mut Buffer,
+        confidential: *mut c_int,
+        qop: *mut u32,
+    ) -> u32;
+    pub fn gss_wrap(
+        minor: *mut u32,
+        context: Handle,
+        confidential: c_int,
+        qop: u32,
+        input: *const Buffer,
+        conf_state: *mut c_int,
+        output: *mut Buffer,
+    ) -> u32;
     pub fn gss_compare_name(
         minor: *mut u32,
         first: Handle,
@@ -86,6 +103,7 @@ unsafe extern "C" {
     ) -> u32;
     pub fn krb5_init_context(context: *mut Handle) -> i32;
     pub fn krb5_free_context(context: Handle);
+    #[cfg(test)]
     pub fn krb5_parse_name(context: Handle, name: *const c_char, principal: *mut Handle) -> i32;
     pub fn krb5_cc_new_unique(
         context: Handle,
