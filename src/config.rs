@@ -59,7 +59,7 @@ pub(crate) fn protocol_auth(values: &HashMap<String, String>) -> Result<Option<A
         .get("security.protocol")
         .map_or("PLAINTEXT", String::as_str)
         .to_ascii_uppercase();
-    let tls = || {
+    let tls = || -> Result<TlsConfig> {
         let mut tls = TlsConfig::new().with_native_roots();
         if let Some(ca) = values
             .get("ssl.ca.location")
@@ -67,13 +67,20 @@ pub(crate) fn protocol_auth(values: &HashMap<String, String>) -> Result<Option<A
         {
             tls = tls.with_ca_cert(ca);
         }
-        if let (Some(cert), Some(key)) = (
+        match (
             values.get("ssl.certificate.location"),
             values.get("ssl.key.location"),
         ) {
-            tls = tls.with_client_cert(cert, key);
+            (Some(cert), Some(key)) => tls = tls.with_client_cert(cert, key),
+            (None, None) => {}
+            _ => {
+                return Err(Error::Config(
+                    "ssl.certificate.location and ssl.key.location must be configured together"
+                        .into(),
+                ));
+            }
         }
-        tls
+        Ok(tls)
     };
     let credentials = || -> Result<(&str, &str)> {
         let username = values
@@ -92,7 +99,7 @@ pub(crate) fn protocol_auth(values: &HashMap<String, String>) -> Result<Option<A
         .to_ascii_uppercase();
     let auth = match (security.as_str(), mechanism.as_str()) {
         ("PLAINTEXT", _) => None,
-        ("SSL", _) => Some(AuthConfig::ssl(tls())),
+        ("SSL", _) => Some(AuthConfig::ssl(tls()?)),
         ("SASL_PLAINTEXT", "PLAIN") => {
             let (username, password) = credentials()?;
             Some(AuthConfig::sasl_plain(username, password)?)
@@ -107,13 +114,13 @@ pub(crate) fn protocol_auth(values: &HashMap<String, String>) -> Result<Option<A
         }
         ("SASL_SSL", "PLAIN") => {
             let (username, password) = credentials()?;
-            Some(AuthConfig::sasl_plain_ssl(username, password, tls())?)
+            Some(AuthConfig::sasl_plain_ssl(username, password, tls()?)?)
         }
         ("SASL_SSL", "SCRAM-SHA-256") => {
             let (username, password) = credentials()?;
             Some(
                 AuthConfig::sasl_scram_sha256(username, password)
-                    .with_tls(tls())
+                    .with_tls(tls()?)
                     // Kafka does not implement the SCRAM-PLUS channel-binding extension.
                     .with_scram_channel_binding(false),
             )
@@ -122,7 +129,7 @@ pub(crate) fn protocol_auth(values: &HashMap<String, String>) -> Result<Option<A
             let (username, password) = credentials()?;
             Some(
                 AuthConfig::sasl_scram_sha512(username, password)
-                    .with_tls(tls())
+                    .with_tls(tls()?)
                     .with_scram_channel_binding(false),
             )
         }
@@ -150,6 +157,19 @@ mod tests {
     use std::io::Write;
 
     use super::*;
+
+    #[test]
+    fn tls_client_identity_requires_both_certificate_and_private_key() {
+        for key in ["ssl.certificate.location", "ssl.key.location"] {
+            let values = HashMap::from([
+                ("security.protocol".into(), "SSL".into()),
+                (key.into(), "/private/identity.pem".into()),
+            ]);
+            let error = protocol_auth(&values).expect_err("incomplete TLS identity");
+            assert!(error.to_string().contains("configured together"));
+            assert!(!error.to_string().contains("/private/identity.pem"));
+        }
+    }
 
     #[test]
     fn protocol_auth_tls_scram_preserves_ca_identity_and_redacts_password() {
