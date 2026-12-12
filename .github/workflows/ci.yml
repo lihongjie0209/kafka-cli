@@ -263,6 +263,10 @@ jobs:
         env:
           KAFKA_OPERATIONS_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.3.1
         run: cargo test --locked --features bundled --test kafka_tiered_offsets_integration -- --ignored --nocapture
+      - name: Verify Share offset reset replay and deletion against official tools
+        env:
+          KAFKA_OPERATIONS_TEST_HOME: ${{ github.workspace }}/.kafka/kafka_2.13-4.3.1
+        run: cargo test --locked --features bundled --test kafka_share_offsets_integration -- --ignored --nocapture
 
   kafka-controller-integration:
     runs-on: ubuntu-latest
