@@ -1,4 +1,4 @@
-//! Native JMX against a dedicated real JVM MBean server and Java oracle.
+//! Native JMX against a dedicated real JVM `MBean` server and Java oracle.
 use std::process::Command;
 
 #[test]
