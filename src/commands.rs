@@ -106,6 +106,9 @@ fn write_mutation_rows(format: OutputFormat, command: &str, rows: &[MutationRow]
     reason = "top-level dispatch explicitly routes every Kafka command family"
 )]
 pub async fn execute(cli: Cli) -> Result<()> {
+    if let Command::Jmx(args) = &cli.command {
+        return crate::jmx::execute(args, cli.output);
+    }
     if let Command::MetadataShell(args) = &cli.command {
         return crate::metadata_shell::execute(args);
     }
@@ -549,7 +552,8 @@ pub async fn execute(cli: Cli) -> Result<()> {
         | Command::Storage(_)
         | Command::MetadataShell(_)
         | Command::ConnectInternalTopics(_)
-        | Command::ConnectPluginPath(_) => {
+        | Command::ConnectPluginPath(_)
+        | Command::Jmx(_) => {
             unreachable!("independently dispatched commands")
         }
     }

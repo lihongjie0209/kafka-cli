@@ -106,6 +106,7 @@ fn compatibility_command(executable: &str) -> Option<&'static str> {
         "kafka-transactions" => Some("transactions"),
         "kafka-metadata-quorum" => Some("metadata-quorum"),
         "kafka-delegation-tokens" => Some("delegation-tokens"),
+        "kafka-jmx" => Some("jmx"),
         "connect-internal-topics" => Some("connect-internal-topics"),
         "connect-plugin-path" => Some("connect-plugin-path"),
         _ => None,
@@ -377,6 +378,8 @@ pub enum Command {
     ConnectInternalTopics(crate::connect_internal_topics::Args),
     /// Inspect and synchronize Connect plugin metadata without executing JVM code.
     ConnectPluginPath(crate::connect_plugin_path::Args),
+    /// Query remote JMX attributes using the native JRMP client.
+    Jmx(crate::jmx::Args),
     /// Manage topics.
     Topics(TopicsArgs),
     /// Produce records from stdin.
