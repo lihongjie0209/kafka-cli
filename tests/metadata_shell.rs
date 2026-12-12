@@ -1,5 +1,5 @@
 //! Frozen executable-oracle metadata image and shell command regressions.
-use std::fs;
+use std::{fmt::Write as _, fs};
 
 use base64::Engine;
 use kafka_cli::{cli::MetadataShellArgs, metadata_shell};
@@ -216,9 +216,10 @@ fn session_history_retains_500_entries_with_monotonic_indices() {
         node: None,
         command: vec![],
     };
-    let mut input = (0..520)
-        .map(|n| format!("unknown-{n}\n"))
-        .collect::<String>();
+    let mut input = String::new();
+    for index in 0..520 {
+        writeln!(input, "unknown-{index}").unwrap();
+    }
     input.push_str("history\nexit\n");
     let mut output = Vec::new();
     metadata_shell::run(&args, &mut input.as_bytes(), &mut output).unwrap();

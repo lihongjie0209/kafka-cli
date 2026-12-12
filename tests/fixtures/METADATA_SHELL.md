@@ -70,6 +70,14 @@ passed, as did the separate default-quota fixture. Logs are
 linting after the final parent merge is recorded separately; these numbers do
 not claim a global regression or remote CI result.
 
+Final parent-merge validation passed the same 18 tests, strict targeted clippy
+(`--locked --features bundled --lib --test metadata_shell --test metadata_shell_cli
+-- -D warnings`) and rustfmt checks. Final binary SHA-256:
+`a45b0487af9efad5956817c77d0741e5f0473930d7dd5de0d79d2f1a66c2595b`.
+Actual JVM/native PTY/exit/EOF, default-quota fixture and native `--node`/`--path`
+queries were rerun against that binary. Logs use the `shell-final-` prefix in the same evidence
+directory. These scoped checks are not a full-workspace or remote CI claim.
+
 ## History, native editing and read-only operation
 
 Session history follows the measured JLine defaults: leading-space commands
