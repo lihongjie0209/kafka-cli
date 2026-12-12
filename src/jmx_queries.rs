@@ -236,29 +236,72 @@ pub fn attributes(
     attribute_list(name, &response, attributes)
 }
 
+pub fn attribute_names(
+    transport: &Transport,
+    connection: &Remote,
+    name: &str,
+    timeout: Duration,
+) -> Result<Vec<String>> {
+    let mut request = Vec::new();
+    object_name(&mut request, name)?;
+    request.push(0x70);
+    let response = invoke(
+        transport,
+        connection,
+        -1,
+        -7_404_813_916_326_233_354,
+        &request,
+        timeout,
+        false,
+    )?;
+    let Value::Object { fields, .. } = response.as_ref() else {
+        return Err(serial::invalid("MBeanInfo object"));
+    };
+    let Some(values) = fields.get("attributes") else {
+        return Err(serial::invalid("MBeanInfo attributes field"));
+    };
+    let Value::Array(values) = values.as_ref() else {
+        return Err(serial::invalid("MBeanInfo attributes array"));
+    };
+    let mut names = BTreeSet::new();
+    for value in values {
+        let Value::Object { fields, .. } = value.as_ref() else {
+            return Err(serial::invalid("MBeanAttributeInfo object"));
+        };
+        let name = fields
+            .get("name")
+            .ok_or_else(|| serial::invalid("MBeanAttributeInfo name"))?;
+        names.insert(text(name)?.to_owned());
+    }
+    Ok(names.into_iter().collect())
+}
+
 pub fn read_patterns(
     transport: &Transport,
     connection: &Remote,
     patterns: &[String],
-    attributes: &[String],
+    attributes: Option<&[String]>,
     timeout: Duration,
 ) -> Result<Vec<Row>> {
     let names = discover(transport, connection, patterns, timeout)?;
     if names.is_empty() {
         return Err(Error::Usage("No matched objects for the JMX query".into()));
     }
-    let attributes = attributes.iter().map(String::as_str).collect::<Vec<_>>();
     let mut rows = Vec::new();
     for name in names {
+        let selected = match attributes {
+            Some(values) => values.to_vec(),
+            None => attribute_names(transport, connection, &name, timeout)?,
+        };
+        let selected = selected.iter().map(String::as_str).collect::<Vec<_>>();
         rows.extend(self::attributes(
-            transport,
-            connection,
-            &name,
-            &attributes,
-            timeout,
+            transport, connection, &name, &selected, timeout,
         )?);
     }
-    if rows.is_empty() && (patterns.is_empty() || patterns.iter().any(|name| is_pattern(name))) {
+    if rows.is_empty()
+        && attributes.is_some()
+        && (patterns.is_empty() || patterns.iter().any(|name| is_pattern(name)))
+    {
         return Err(Error::Usage(
             "No matched attributes for the queried JMX objects".into(),
         ));

@@ -28,7 +28,7 @@ pub struct Args {
     /// `MBean` name or wildcard pattern (repeatable; absent means discover all).
     #[arg(long)]
     pub object_name: Vec<String>,
-    /// Comma-separated attributes to query.
+    /// Comma-separated attributes; absent means all attributes from real metadata.
     #[arg(long)]
     pub attributes: Option<String>,
     /// Run once; polling/lease renewal is not yet supported by the native transport.
@@ -269,26 +269,23 @@ struct Row {
 
 struct Selection {
     patterns: Vec<String>,
-    attributes: Vec<String>,
+    attributes: Option<Vec<String>>,
 }
 
 fn selection(args: &Args) -> Result<Selection> {
     if !args.one_time && args.reporting_interval != -1 {
         return Err(Error::Unsupported("native JRMP currently requires --one-time or --reporting-interval -1; continuous polling needs DGC lease renewal".into()));
     }
-    let attributes = args
-        .attributes
-        .as_deref()
-        .ok_or_else(|| {
-            Error::Unsupported("native JRMP currently requires explicit --attributes".into())
-        })?
-        .split(',')
-        .map(str::trim)
-        .collect::<Vec<_>>();
-    if attributes.iter().any(|value| value.is_empty()) || args.request_timeout_ms == 0 {
-        return Err(Error::Usage(
-            "attributes must be nonempty and timeout must be positive".into(),
-        ));
+    let attributes = args.attributes.as_deref().map(|value| {
+        value
+            .split(',')
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    });
+    if args.request_timeout_ms == 0 {
+        return Err(Error::Usage("timeout must be positive".into()));
     }
     // Validate encoding before allocating a remote session. Actual name matching
     // and filtering are performed by the server's standard queryNames API.
@@ -296,13 +293,13 @@ fn selection(args: &Args) -> Result<Selection> {
         .object_name
         .iter()
         .map(String::as_str)
-        .chain(attributes.iter().copied())
+        .chain(attributes.iter().flatten().map(String::as_str))
     {
         serial::string(&mut Vec::new(), text)?;
     }
     Ok(Selection {
         patterns: args.object_name.clone(),
-        attributes: attributes.into_iter().map(str::to_owned).collect(),
+        attributes,
     })
 }
 
@@ -402,7 +399,7 @@ fn read_selection(
         transport,
         connection,
         &selection.patterns,
-        &selection.attributes,
+        selection.attributes.as_deref(),
         timeout,
     ) {
         Ok(rows) => (rows, Vec::new(), false),

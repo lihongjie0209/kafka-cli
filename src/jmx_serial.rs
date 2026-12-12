@@ -4,6 +4,9 @@ use std::{collections::BTreeMap, io::Read, rc::Rc};
 
 use crate::error::{Error, Result};
 
+#[path = "jmx_values.rs"]
+mod values;
+
 const LIMIT: usize = 8 * 1024 * 1024;
 
 pub fn invalid(message: &str) -> Error {
@@ -122,6 +125,11 @@ pub enum Value {
     CyclicReference,
     Text(String),
     Scalar(serde_json::Value),
+    JavaClass(String),
+    Enum {
+        class: String,
+        constant: String,
+    },
     Block(Vec<u8>),
     Object {
         class: String,
@@ -152,6 +160,10 @@ impl Value {
             Self::CyclicReference => Err(Error::Unsupported("cyclic JMX attribute graph".into())),
             Self::Text(value) => Ok(value.clone().into()),
             Self::Scalar(value) => Ok(value.clone()),
+            Self::JavaClass(name) => Ok(serde_json::json!({"java_class": name})),
+            Self::Enum { class, constant } => {
+                Ok(serde_json::json!({"java_enum": class, "name": constant}))
+            }
             Self::Array(values) => values
                 .iter()
                 .map(|value| value.json_bounded(remaining, depth + 1))
@@ -175,10 +187,17 @@ impl Value {
                     .ok_or_else(|| invalid("boxed value field"))?
                     .json_bounded(remaining, depth + 1)
             }
-            Self::Object { class, .. } => Err(Error::Unsupported(format!(
-                "JMX attribute serialization class {class}; scalar/string/array values are currently supported"
-            ))),
-            Self::Block(_) => Err(invalid("block is not an attribute value")),
+            Self::Object {
+                class,
+                fields,
+                annotations,
+            } => values::object_json(class, fields, annotations, remaining, depth),
+            Self::Block(bytes) => {
+                use base64::Engine;
+                Ok(
+                    serde_json::json!({"java_block_base64": base64::engine::general_purpose::STANDARD.encode(bytes)}),
+                )
+            }
         }
     }
     pub fn blocks(&self, output: &mut Vec<u8>) -> Result<()> {
@@ -491,7 +510,7 @@ impl<R: Read> Decoder<R> {
                         fields.insert(name.clone(), value);
                     }
                     if class.flags & 4 != 0 && class.flags & 8 == 0 {
-                        return Err(invalid("unframed externalizable object"));
+                        return Err(Error::Unsupported("unframed class-specific Java readExternal cannot be decoded without its implementation".into()));
                     }
                     if class.flags & 1 != 0 || class.flags & 4 != 0 {
                         annotations.extend(self.annotations(depth + 1)?);
@@ -506,8 +525,39 @@ impl<R: Read> Decoder<R> {
                 Ok(value)
             }
             0x75 => self.array(depth),
+            0x76 | 0x7e => self.class_value(token, depth),
+            0x7b => {
+                self.handles.clear();
+                let exception = self.value(depth + 1)?;
+                self.handles.clear();
+                Err(Error::Usage(format!(
+                    "JMX server serialization aborted: {}",
+                    exception.class()
+                )))
+            }
             _ => Err(invalid("unsupported stream token")),
         }
+    }
+    fn class_value(&mut self, token: u8, depth: usize) -> Result<Rc<Value>> {
+        let descriptor = self
+            .descriptor(depth + 1)?
+            .ok_or_else(|| invalid("Class/enum descriptor"))?;
+        let index = self.reserve()?;
+        let value = if token == 0x76 {
+            Value::JavaClass(descriptor.name.clone())
+        } else {
+            let constant = self.value(depth + 1)?;
+            let Value::Text(constant) = constant.as_ref() else {
+                return Err(invalid("enum constant name"));
+            };
+            Value::Enum {
+                class: descriptor.name.clone(),
+                constant: constant.clone(),
+            }
+        };
+        let value = Rc::new(value);
+        self.handles[index] = Handle::Value(value.clone());
+        Ok(value)
     }
     fn array(&mut self, depth: usize) -> Result<Rc<Value>> {
         let descriptor = self
