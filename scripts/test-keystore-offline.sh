@@ -5,7 +5,8 @@
 set -euo pipefail
 binary=$(realpath "${1:?usage: test-keystore-offline.sh BINARY [RUNNER ...]}")
 shift
-runner=("$@")
+# Keep the array nonempty: Bash 4.2 treats an empty array as unset under -u.
+runner=("$@" "$binary")
 root=$(cd "$(dirname "$0")/.." && pwd)
 corpus="$root/tests/fixtures/kafka-jks"
 fixture=$(mktemp -d)
@@ -21,7 +22,7 @@ material() {
         "$fixture/ca.jks" "$kind" "$store" "$storepass" "$keypass" "$alias" > "$config"
 }
 run() {
-    timeout 90 "${runner[@]}" "$binary" --bootstrap-server 127.0.0.1:1 \
+    timeout 90 "${runner[@]}" --bootstrap-server 127.0.0.1:1 \
         --command-config "$config" --output json consume --topic offline-store \
         --partition 0 --max-messages 0 --timeout-ms 0 > "$fixture/output" 2>&1
 }
