@@ -48,5 +48,32 @@ The earlier 4.3 oracle corpus remains historical: its implicit latest version
 and then-experimental 4.4 defaults differ intentionally from the 4.4 release.
 Explicit releases through 4.3 retain their previous verified outputs.
 
+### Legacy 4.3.1 release-fixture boundary
+
+`verify_storage_mapping.py` keeps all 28 live 4.3.1 mapping observations (also
+checked against its historical corpus) and 38 live dependency differentials.
+Only native default and 4.4-IV0 use the actual 4.4 frozen expectations instead
+of pretending to be a same-version comparison. All nine current mapping outputs
+are checked against that corpus. The older JAR must still reject 4.4-IV1 and
+the 4.4 alias; native must accept their exact frozen 4.4 outputs. Nonsense,
+4.5-IV1, streams.version=2, unknown.feature=1 and metadata.version=-32768
+remain nonzero failures in both implementations.
+
+On 2026-12-14 the complete repaired legacy fixture passed with the frozen
+native CLI SHA-256
+`93dce0a4348462ea9ce8b38443dbc21c3bbeda99204b77b9dc191c75c11e1096`:
+three release-boundary checkpoint reads and the explicit group/streams override
+format differential passed, in addition to the queries and refusal checks.
+The downloaded official 4.3.1 distribution passed the repository's Apache
+SHA512 verifier against its published sidecar. A separate real 4.4 JAR run
+matched its frozen JAR hashes, all nine mappings and the same five invalid
+queries against that CLI. No Rust build or product change was needed.
+
+The following legacy startup fixtures already pin compatible releases:
+`verify_storage_quorum.py` explicitly defaults to 4.3-IV0, and all three
+`verify_offline.py` startup modes select 4.0-IV3. Their source audit found no
+implicit-current-release format path; this fix did not rerun their broker
+matrices or change their release choices.
+
 Local native regressions: `cargo test --locked --features bundled --test
 storage_44 --test storage_mapping --test offline_tools` passed all 19 tests.

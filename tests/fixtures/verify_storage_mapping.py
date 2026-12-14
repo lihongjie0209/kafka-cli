@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Diff native storage mappings/dependencies and bootstrap features with Kafka 4.3.1.
+"""Check the historical Kafka 4.3.1 oracle and current native storage catalog.
+
+Shared releases/dependencies remain exact live 4.3.1 differentials. Its default
+and experimental 4.4-IV0 mapping are historical; native 4.4 results instead must
+match the frozen actual Kafka 4.4.0 corpus, not a same-version 4.3.1 comparison.
 
 Java/Python are test oracles only; production functionality is entirely Rust.
 python3 tests/fixtures/verify_storage_mapping.py --kafka-home KAFKA_HOME --binary NATIVE --keep
@@ -38,15 +42,33 @@ def official(arguments,ok=True):
     return run(["java","-cp",classpath,"kafka.tools.StorageTool",*arguments],ok)
 
 try:
+    fixtures = Path(__file__).resolve().parent
+    historical = json.loads((fixtures/"storage_mapping_official_corpus.json").read_text())
+    latest = json.loads((fixtures/"storage_mapping_44_official_corpus.json").read_text())
+    historical_mappings = {entry["release"]:entry["output"] for entry in historical["mappings"]}
+    current_mappings = {entry["release"]:entry["output"] for entry in latest["mappings"]}
     corpus = {"kafka_version":"4.3.1","mappings":[],"dependencies":[]}
     print("binary sha256:",hashlib.sha256(binary.read_bytes()).hexdigest(),flush=True)
     for release in [None,*releases]:
         arguments = ["version-mapping"] + ([] if release is None else ["--release-version",release])
         expected = official(arguments)
+        assert expected == historical_mappings[release],("4.3.1 oracle changed",release,expected)
         actual = run([binary,"storage",*arguments])
-        assert actual == expected,(release,actual,expected)
+        if release in (None,"4.4-IV0"):
+            assert actual == current_mappings[release],(release,actual,current_mappings[release])
+            assert actual != expected,("expected documented 4.3/4.4 catalog difference",release)
+            print("PASS historical 4.3.1 oracle + frozen actual 4.4 native mapping (not same-version):",release,flush=True)
+        else:
+            assert actual == expected,(release,actual,expected)
         corpus["mappings"].append({"release":release,"output":expected})
         print("PASS version-mapping:",release or "default",flush=True)
+    # Keep every current 4.4 mapping strict, including aliases that the older
+    # oracle rejects and experimental read-only queries (not format opt-in).
+    for release,expected in current_mappings.items():
+        arguments = ["version-mapping"] + ([] if release is None else ["--release-version",release])
+        actual = run([binary,"storage",*arguments])
+        assert actual == expected,(release,actual,expected)
+    print("PASS all frozen actual Kafka 4.4 mapping outputs",flush=True)
     for name,maximum in [("kraft.version",1),("transaction.version",2),("group.version",1),("eligible.leader.replicas.version",1),("share.version",1),("streams.version",1),("metadata.version",31)]:
         levels = range(7,32) if name == "metadata.version" else range(maximum+1)
         for level in levels:
@@ -57,11 +79,14 @@ try:
             assert actual == expected,(feature,actual,expected)
             corpus["dependencies"].append({"feature":feature,"output":expected})
         print("PASS feature-dependencies:",name,flush=True)
-    for action,flag,invalid in [("version-mapping","--release-version","4.4-IV1"),("version-mapping","--release-version","4.4"),("version-mapping","--release-version","nonsense"),("feature-dependencies","--feature","streams.version=2"),("feature-dependencies","--feature","unknown.feature=1"),("feature-dependencies","--feature","metadata.version=-32768")]:
+    # These remain invalid in the historical JAR, but are real 4.4 production
+    # selectors whose native success was checked against its actual corpus.
+    for release in ("4.4-IV1","4.4"):
+        official(["version-mapping","--release-version",release],ok=False)
+    for action,flag,invalid in [("version-mapping","--release-version","4.5-IV1"),("version-mapping","--release-version","nonsense"),("feature-dependencies","--feature","streams.version=2"),("feature-dependencies","--feature","unknown.feature=1"),("feature-dependencies","--feature","metadata.version=-32768")]:
         arguments = [action,flag,invalid]
         official(arguments,ok=False)
         run([binary,"storage",*arguments],ok=False)
-    fixtures = Path(__file__).resolve().parent
     run(["javac","-proc:none","-cp",classpath,"-d",root,fixtures/"OfflineKafkaOracle.java"])
     # Real format, then the official bootstrap reader, proves streams is written,
     # rather than merely displayed by the mapping command.
