@@ -10,6 +10,7 @@ permissions:
 
 env:
   ZIG_VERSION: 0.15.2
+  CARGO_PROFILE_RELEASE_STRIP: none
 
 jobs:
   quality:

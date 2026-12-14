@@ -19,6 +19,7 @@ jobs:
         target: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
     env:
       CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_RELEASE_STRIP: none
       krb5_cv_attr_constructor_destructor: yes,yes
       ac_cv_printf_positional: "yes"
       ac_cv_gssapi_supports_spnego: "yes"

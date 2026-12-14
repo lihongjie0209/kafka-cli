@@ -12,6 +12,9 @@ permissions:
 
 env:
   ZIG_VERSION: 0.15.2
+  # Zig 0.15.2 treats --strip-debug as strip-all. Keep the symbol table for
+  # the strict single-MIT/provider proof; this does not enable debug information.
+  CARGO_PROFILE_RELEASE_STRIP: none
 
 jobs:
   test:

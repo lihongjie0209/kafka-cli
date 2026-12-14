@@ -59,6 +59,11 @@ class DeliveryInputs(unittest.TestCase):
         self.assertIn("mode: [default, native-gssapi, bundled, 'bundled,native-gssapi']", msrv)
         self.assertIn('cargo check --locked "${features[@]}" --lib --bin kafka', msrv)
 
+    def test_zig_release_paths_preserve_symbols_for_strict_gss_proof(self):
+        for name in ("ci.yml", "release.yml", "gss-diagnostics.yml"):
+            workflow = (ROOT / ".github/workflows" / name).read_text()
+            self.assertIn("CARGO_PROFILE_RELEASE_STRIP: none", workflow, name)
+
 
 if __name__ == "__main__":
     unittest.main()
