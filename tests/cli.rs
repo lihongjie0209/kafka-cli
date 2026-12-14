@@ -617,7 +617,7 @@ fn groups_validate_regex_cli_should_accept_valid_and_reject_invalid() {
         .assert()
         .success()
         .stdout(predicate::str::contains("false"))
-        .stdout(predicate::str::contains("unclosed").or(predicate::str::contains("error")));
+        .stdout(predicate::str::contains("Expected ')' near index 1"));
 }
 
 #[test]
