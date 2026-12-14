@@ -41,6 +41,17 @@ class DeliveryInputs(unittest.TestCase):
         self.assertTrue(all(value == "bundled,native-gssapi" for value in feature_flags))
         self.assertIn("scripts/verify-gss-cargo-build.py", release)
 
+    def test_cross_gss_acceptance_uses_real_clients_not_only_help(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        cross = workflow.split("  musl-gssapi-runtime:", 1)[1].split("  native-oauth-broker-integration:", 1)[0]
+        self.assertIn("needs: [musl-release, native-gssapi-integration]", cross)
+        self.assertIn("qemu-aarch64-static", cross)
+        for flag in ("--full-routes", "--file-cache-only", "--renew-cache-only", "--slow-kdc-only"):
+            self.assertIn(flag, cross)
+        self.assertIn("--runner", cross)
+        self.assertIn("release/examples/gssapi_acceptance_probe", cross)
+        self.assertIn("gss-host-kdc-tools", cross)
+
 
 if __name__ == "__main__":
     unittest.main()
