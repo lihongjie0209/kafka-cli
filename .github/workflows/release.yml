@@ -168,6 +168,17 @@ jobs:
           bash scripts/verify-release-package.sh \
             "kafka-cli-${GITHUB_REF_NAME}-${{ matrix.target }}.tar.gz" \
             "${GITHUB_REF_NAME#v}" "$runner"
+      - name: Retain non-credential failed-build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-failure-${{ matrix.target }}
+          retention-days: 5
+          path: |
+            target/${{ matrix.target }}/release/kafka
+            target/gss-proof-${{ matrix.target }}/
+            gss-build.jsonl
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v7
         with:
           name: package-${{ matrix.target }}

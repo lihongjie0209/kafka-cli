@@ -151,6 +151,7 @@ jobs:
             --target '${{ matrix.target }}' --binary 'target/${{ matrix.target }}/release/kafka' \
             --proof 'target/gss-proof-${{ matrix.target }}/proof.json' --static --require-bundled "${runner[@]}"
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: kafka-${{ matrix.target }}
           path: |
@@ -159,7 +160,7 @@ jobs:
             binary-type.txt
             target/gss-proof-${{ matrix.target }}/
             gss-build.jsonl
-          if-no-files-found: error
+          if-no-files-found: warn
 
   kafka-4-integration:
     runs-on: ubuntu-24.04

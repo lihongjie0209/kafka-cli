@@ -75,7 +75,8 @@ def main():
     binary_symbols = run(["nm", "--defined-only", args.binary])
     for symbol in ("gss_init_sec_context", "krb5_init_context",
                    "gssapiv2_client_plug_init"):
-        assert len(re.findall(rf"\b{symbol}$", binary_symbols, re.M)) == 1, symbol
+        count = len(re.findall(rf"\b{symbol}$", binary_symbols, re.M))
+        assert count == 1, {"symbol": symbol, "defined_count": count}
     mit_symbols = run(["nm", "--defined-only", args.mit_root / "lib/libgssapi_krb5.a"])
     for symbol in ("gss_acquire_cred_from", "gss_store_cred_into"):
         assert len(re.findall(rf"\b{symbol}$", mit_symbols, re.M)) == 1, symbol
