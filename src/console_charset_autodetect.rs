@@ -44,6 +44,16 @@ pub(super) fn get() -> FactResult<&'static Tables> {
         .map_err(Clone::clone)
 }
 
+/// Exercise the Windows candidate with the unchanged selector on any test host.
+#[cfg(test)]
+pub(super) fn windows_tables_for_test() -> FactResult<Tables> {
+    Ok(Tables {
+        iso: multibyte::get("ISO-2022-JP")?,
+        euc: multibyte::get("EUC-JP")?,
+        sjis: multibyte::get("windows-31j")?,
+    })
+}
+
 fn looks_japanese(units: &[u16]) -> bool {
     let mut hiragana = 0;
     let mut kana = 0;

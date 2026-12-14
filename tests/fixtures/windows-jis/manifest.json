@@ -1,0 +1,24 @@
+{
+  "jdk": {
+    "os.name": "Windows 11",
+    "os.arch": "amd64",
+    "java.version": "21.0.4",
+    "java.runtime.version": "21.0.4+7-LTS",
+    "java.vendor": "Eclipse Adoptium"
+  },
+  "kafka_jar": "kafka-clients-4.4.0.jar",
+  "kafka_jar_sha256": "9e4514622675f9b24c83373d0d5b35dd7a4dba34bad69762fe90a9e54cfb71de",
+  "choice_source_sha256": "ea8848e8b86b52ed672a55f59b1426ba9c3c1b2c31bfef7fd713583109c3c365",
+  "kafka_source_sha256": "a2d0861a0af6770836cab910ac4922109da52de87dc6559ce5bed373b1bb3002",
+  "generator_sha256": "bec4ab38a69908db46e51379335169cd19acb88e725fb9733daa458afa4b8a23",
+  "facts_sha256": "2a08631b299199dfcd1715f018b328c6b1bfdd3f6b1a7338b4b8df15d2de4526",
+  "cases": 382,
+  "detected": {
+    "none": 37,
+    "windows-31j": 316,
+    "EUC-JP": 14,
+    "ISO-2022-JP": 15
+  },
+  "shift_jis_windows_31j_different_cases": 158,
+  "scope": "Windows Java facts only; Rust Windows binary not executed"
+}

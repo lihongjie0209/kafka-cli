@@ -598,3 +598,69 @@ fn autodetect_preserves_ascii_progress_ambiguity_and_record_reset() {
         173
     );
 }
+
+fn windows_fact_hex(value: &str) -> Vec<u8> {
+    assert_eq!(value.len() % 2, 0);
+    (0..value.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&value[index..index + 2], 16).unwrap())
+        .collect()
+}
+
+#[test]
+fn windows_jis_autodetect_matches_frozen_public_jdk_and_kafka_facts() {
+    let tables = super::autodetect::windows_tables_for_test().unwrap();
+    let shift_jis = lookup("Shift_JIS").unwrap();
+    let windows = lookup("windows-31j").unwrap();
+    let mut selections = std::collections::BTreeMap::new();
+    let mut differences = 0;
+    let mut count = 0;
+    for line in include_str!("../tests/fixtures/windows-jis/facts.tsv")
+        .lines()
+        .skip(1)
+    {
+        let fields = line.split('\t').collect::<Vec<_>>();
+        assert_eq!(fields.len(), 6);
+        let bytes = windows_fact_hex(fields[0]);
+        let actual = super::autodetect::decode(&tables, &bytes);
+        let utf16 = |value: &str| {
+            value
+                .encode_utf16()
+                .flat_map(u16::to_be_bytes)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            utf16(&actual),
+            windows_fact_hex(fields[2]),
+            "Auto {}",
+            fields[0]
+        );
+        assert_eq!(
+            actual.as_bytes(),
+            STANDARD.decode(fields[5]).unwrap(),
+            "Kafka {}",
+            fields[0]
+        );
+        assert_eq!(
+            utf16(&decode(shift_jis, &bytes)),
+            windows_fact_hex(fields[3]),
+            "Shift_JIS {}",
+            fields[0]
+        );
+        assert_eq!(
+            utf16(&decode(windows, &bytes)),
+            windows_fact_hex(fields[4]),
+            "windows-31j {}",
+            fields[0]
+        );
+        *selections.entry(fields[1]).or_insert(0) += 1;
+        differences += usize::from(fields[3] != fields[4]);
+        count += 1;
+    }
+    assert_eq!(count, 382);
+    assert_eq!(selections.get("windows-31j"), Some(&316));
+    assert_eq!(selections.get("EUC-JP"), Some(&14));
+    assert_eq!(selections.get("ISO-2022-JP"), Some(&15));
+    assert_eq!(selections.get("none"), Some(&37));
+    assert_eq!(differences, 158);
+}

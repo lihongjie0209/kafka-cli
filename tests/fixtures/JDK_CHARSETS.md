@@ -198,8 +198,12 @@ using REPORT probes, complete-byte progress and the JDK's ambiguity heuristic.
 Leading plain ASCII is preserved before detection; an undetermined truncated
 prefix is replaced without inventing an encoding choice. Selection is fresh
 for each record. Windows selects the built-in windows-31j table for the SJIS
-candidate, matching the platform-dependent JDK choice; that Windows branch
-has not been runtime-tested here. Executed acceptance uses Linux JDK 21.0.11.
+candidate, matching the platform-dependent JDK choice. The original acceptance
+uses Linux JDK 21.0.11. A later finite actual Windows JDK 21.0.4+7 capture is
+recorded in [windows-jis/README.md](windows-jis/README.md), including public
+`detectedCharset()` and official Kafka StringDeserializer facts. Windows Rust
+binary execution remains unverified; the Linux-side Windows-candidate test is
+separate from the earlier full Linux oracle run.
 OpenJDK's JISAutoDetect.java is a behavioral reference; no implementation source
 is copied into the Rust runtime and no JVM is invoked by detection.
 
