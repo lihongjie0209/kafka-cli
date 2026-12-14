@@ -1,4 +1,4 @@
-//! Test-only binary in the independent controller-gss-context-prototype crate.
+//! Test-only acceptance driver for the actual root library (namespace aliased by its harness).
 //! Reads fixture config privately; never emits identity/path/ticket/JAAS data.
 use controller_gss_context_prototype::gssapi::{AcquireRequest, Acquirer, Session, Source};
 use std::io::{Read, Write};
@@ -168,6 +168,34 @@ fn read_times_if_requested(principal: &str) -> bool {
     true
 }
 
+fn request_from_properties(
+    values: &std::collections::HashMap<&str, &str>,
+    principal: &str,
+) -> AcquireRequest {
+    let source = values.get("sasl.kerberos.ccache").map_or_else(
+        || {
+            Source::Keytab(
+                values
+                    .get("sasl.kerberos.keytab")
+                    .expect("required fixture property missing")
+                    .to_string(),
+            )
+        },
+        |cache| Source::Cache((*cache).into()),
+    );
+    let request = AcquireRequest::new(principal, source).expect("invalid fixture input");
+    match values.get("sasl.kerberos.ccache.renew") {
+        Some(value) => request
+            .with_cache_renewal(
+                value
+                    .parse::<bool>()
+                    .expect("invalid fixture renew boolean"),
+            )
+            .expect("invalid fixture renew source"),
+        None => request,
+    }
+}
+
 pub fn main() {
     let path = std::env::args_os()
         .nth(1)
@@ -186,25 +214,12 @@ pub fn main() {
     if read_times_if_requested(get("sasl.kerberos.principal")) {
         return;
     }
-    let source = values.get("sasl.kerberos.ccache").map_or_else(
-        || Source::Keytab(get("sasl.kerberos.keytab").into()),
-        |cache| Source::Cache((*cache).into()),
-    );
-    let mut request =
-        AcquireRequest::new(get("sasl.kerberos.principal"), source).expect("invalid fixture input");
-    if let Some(value) = values.get("sasl.kerberos.ccache.renew") {
-        let enabled = value
-            .parse::<bool>()
-            .expect("invalid fixture renew boolean");
-        request = request
-            .with_cache_renewal(enabled)
-            .expect("invalid fixture renew source");
-    }
+    let request = request_from_properties(&values, get("sasl.kerberos.principal"));
     if let Some(action) = std::env::args()
         .nth(2)
         .filter(|v| v.starts_with("--slow-kdc-"))
     {
-        if let Err(error) = slow_probe::execute(request, get("sasl.kerberos.principal"), &action) {
+        if let Err(error) = slow_probe::execute(&request, get("sasl.kerberos.principal"), &action) {
             eprintln!("GSS_SLOW_FAILED {error:?}");
             std::process::exit(1);
         }

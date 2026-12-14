@@ -20,7 +20,7 @@ fn await_file(path: &std::path::Path, deadline: Instant) -> Result<(), ProbeErro
     Ok(())
 }
 
-pub fn execute(request: AcquireRequest, principal: &str, action: &str) -> Result<(), ProbeError> {
+pub fn execute(request: &AcquireRequest, principal: &str, action: &str) -> Result<(), ProbeError> {
     let control = PathBuf::from(std::env::args_os().nth(3).ok_or(ProbeError::Wire)?);
     let pool = Acquirer::new(1, 1)?;
     let cancel = Arc::new(AtomicBool::new(false));
@@ -85,7 +85,7 @@ pub fn execute(request: AcquireRequest, principal: &str, action: &str) -> Result
         ) {
             Ok(job) => break job.wait()?,
             Err(Error::Busy) if Instant::now() < fresh_deadline => {
-                std::thread::sleep(Duration::from_millis(5))
+                std::thread::sleep(Duration::from_millis(5));
             }
             Err(error) => return Err(error.into()),
         }
