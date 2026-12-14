@@ -1,5 +1,11 @@
 # Development stop checkpoint — 2026-12-13
 
+Historical checkpoint only: the user resumed closeout on 2026-12-14. The
+renewal/generation and slow-KDC cases below have since passed their finite
+acceptance runs; see [current status](NATIVE_COMPLETION_STATUS.zh-CN.md) and
+[the appended KDC evidence](../tests/fixtures/GSSAPI_KDC_NATIVE.md). The original
+failed run is retained below unchanged rather than rewritten as a success.
+
 Development and new validation were stopped at the user's request. This is a
 handoff checkpoint, not a claim that every planned capability passed acceptance.
 
