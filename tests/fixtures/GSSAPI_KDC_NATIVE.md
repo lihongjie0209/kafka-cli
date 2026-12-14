@@ -326,3 +326,34 @@ nonrenewable `b3f43579799eb5927c562a4633adb833fd697c31eb160cad8e6e24424c4ac221`.
 No held source remained. Broker143/KDC0 after TERM, no forced kill and no
 fixture process remained. Slow-KDC deadline/cancel/late-result acceptance is
 still a separate pending task; this pass does not claim hard C-call interruption.
+
+## Real slow-KDC deadline/cancellation: passed
+
+Driver source `29e7277a1fcd9f91c923eaafabafb4835bd90ae0`, independently frozen
+at `/tmp/kafka-gss-slow-probe-29e7277-frozen`, SHA256
+`785db810efa45481bedbdec5f61ed16fb51c5c2386dea99027ef8df55810d1fc`.
+The CLI remains 06b500f/93dce0 above. Run the same fixture with that driver and
+`--slow-kdc-only` instead of `--renew-cache-only`.
+
+Private evidence `/tmp/kafka-native-gssapi-tg86clwq`, summary passed/failures=[],
+SHA256 `d2b4ebcab3c52ee215940c7576eb73d830aa3783a4ea76445d2045fef89b4da0`.
+Each case creates an independent sole worker and one queued slot. No default
+probe worker pool is created on this early branch. The TCP gate reads a complete
+actual MIT request before signaling entered, and does not connect/forward to
+KDC until the driver records that the caller returned. Payloads are not logged.
+
+Deadline caller returned at elapsed1500ms; running cancellation at elapsed5ms.
+Both cases also require queue overflow Busy and queued cancellation. After
+release, the same worker successfully acquires another real credential whose
+MIT identity is checked. Each private KDC audit window has exactly two AS ISSUE
+events (late running acquisition plus fresh acquisition), and two gate TCP
+connections; the cancelled queue item did not issue a ticket. The detached C
+operation owns its inputs until return, and its expired/cancelled result cannot
+be returned as a successful caller credential. This does NOT claim blocking C
+was interrupted, or zero KDC side effects after caller timeout.
+
+After credentials/pool are dropped, the driver requires its gss-acquire thread
+to disappear from /proc/self/task under a two-second bound. Both gate accept
+and forwarding threads are joined. Broker143/KDC0 after TERM, no forced kill,
+no owned broker/KDC/probe process left. This closes the finite real slow-KDC
+queue; cross-architecture runner integration is a separate adapter check.
