@@ -357,3 +357,19 @@ to disappear from /proc/self/task under a two-second bound. Both gate accept
 and forwarding threads are joined. Broker143/KDC0 after TERM, no forced kill,
 no owned broker/KDC/probe process left. This closes the finite real slow-KDC
 queue; cross-architecture runner integration is a separate adapter check.
+
+## Explicit target runner adapter
+
+The final fixture option `--runner` takes a literal argv prefix for the CLI,
+credential probe and SDK probe paths only. Host Java and supplied MIT KDC tools
+are never prefixed. Example suffix: `--runner qemu-aarch64 -L /sysroot --`.
+Options for the fixture itself must precede --runner. Bare -- and tokens with
+spaces remain separate literal arguments; no shell splitting or environment
+mutation is used. Default empty prefix preserves ordinary execution.
+
+`PYTHONDONTWRITEBYTECODE=1 python3 tests/test_gss_fixture_runner.py` passes four
+pure argv tests: default behavior, literal REMAINDER including bare --, all
+three target types, and host-tool exclusion. Python argparse alone discarded
+the bare separator, so the adapter splits the explicit final option boundary
+before parsing. No local musl/QEMU runtime was executed; remote architecture
+acceptance remains the parent CI's responsibility.

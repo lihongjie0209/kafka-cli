@@ -51,7 +51,7 @@ def category(output):
     return "other"
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--kafka-home", type=Path, required=True)
@@ -66,7 +66,27 @@ def main():
     parser.add_argument("--renew-cache-only", action="store_true", help="finite opt-in renewable/KDC-denied/expired cache cases")
     parser.add_argument("--slow-kdc-only", action="store_true", help="finite real blocking KDC budget/cancel cases")
     parser.add_argument("--prepare-only", action="store_true", help="write assets only; NOT login acceptance")
-    args = parser.parse_args()
+    parser.add_argument("--runner", nargs=argparse.REMAINDER, default=[],
+                        help="last option: literal argv prefix for CLI/credential/SDK probes only; retains bare --")
+    # argparse treats a bare -- specially even inside REMAINDER. Split at the
+    # explicit final option boundary first so every runner token stays literal.
+    tokens = list(sys.argv[1:] if argv is None else argv)
+    if "--runner" in tokens:
+        boundary = tokens.index("--runner")
+        args = parser.parse_args(tokens[:boundary])
+        args.runner = tokens[boundary + 1:]
+        return args
+    return parser.parse_args(tokens)
+
+
+def runner_command(command, runner, targets):
+    """Prefix only explicitly selected target executables; never shell-split."""
+    argv = list(map(str, command))
+    return list(runner) + argv if argv and argv[0] in targets else argv
+
+
+def main():
+    args = parse_args()
     if sum([args.file_cache_only, args.generation_isolation_only, args.sdk_lifecycle_only, args.renew_cache_only, args.slow_kdc_only, args.full_routes]) > 1:
         parser.error("select one fixture phase")
     if (args.file_cache_only or args.generation_isolation_only or args.renew_cache_only or args.slow_kdc_only) and not args.credential_probe:
@@ -173,13 +193,14 @@ sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required useKeyTab
     if not (args.kafka_home / "libs").is_dir():
         raise RuntimeError("Kafka distribution lacks libs")
     binary = args.binary.resolve()
+    target_executables = {str(path.resolve()) for path in (args.binary, args.credential_probe, args.sdk_probe) if path is not None}
     summary["binary_sha256"] = digest(binary)
     processes = []
     password = secrets.token_urlsafe(32)
 
     def run(label, command, expected=True, input_data=None, timeout=35, stdout_only=False, defer=False, extra_env=None):
         try:
-            result = subprocess.run(list(map(str, command)), input=input_data, env=env | (extra_env or {}),
+            result = subprocess.run(runner_command(command, args.runner, target_executables), input=input_data, env=env | (extra_env or {}),
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
         except subprocess.TimeoutExpired:
             summary["failures"].append(label + "-timeout")
@@ -255,7 +276,7 @@ sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required useKeyTab
         while True:
             if broker.poll() is not None:
                 raise RuntimeError("owned broker exited before ready")
-            ready = subprocess.run([binary, "-b", f"127.0.0.1:{plain}", "--timeout-ms", "1000", "topics", "list"],
+            ready = subprocess.run(runner_command([binary, "-b", f"127.0.0.1:{plain}", "--timeout-ms", "1000", "topics", "list"], args.runner, target_executables),
                                    env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if ready.returncode == 0:
                 break
