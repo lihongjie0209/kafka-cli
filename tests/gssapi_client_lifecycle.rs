@@ -19,9 +19,10 @@ mod native {
     type Admin = AdminClient<DefaultClientContext>;
 
     fn property(name: &str) -> PathBuf {
-        std::env::var_os(name)
-            .map(PathBuf::from)
-            .unwrap_or_else(|| panic!("required private fixture env missing"))
+        std::env::var_os(name).map_or_else(
+            || panic!("required private fixture env missing"),
+            PathBuf::from,
+        )
     }
     fn stage(label: &str) {
         let mut file = OpenOptions::new()
