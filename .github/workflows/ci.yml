@@ -31,6 +31,28 @@ jobs:
           python3 -m unittest discover -s tests -p test_gss_cargo_build.py -v
           python3 -m unittest discover -s tests -p test_delivery_configuration.py -v
 
+  msrv-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [default, native-gssapi, bundled, 'bundled,native-gssapi']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.88
+      - uses: Swatinem/rust-cache@v2.9.1
+        with:
+          key: msrv-${{ matrix.mode }}
+      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake libssl-dev zlib1g-dev pkg-config
+      - name: Check the actual feature combination with Rust 1.88
+        shell: bash
+        run: |
+          set -euo pipefail
+          features=()
+          if [[ '${{ matrix.mode }}' != default ]]; then features=(--features '${{ matrix.mode }}'); fi
+          cargo check --locked "${features[@]}" --lib --bin kafka
+
   bundled-release:
     runs-on: ubuntu-24.04
     steps:

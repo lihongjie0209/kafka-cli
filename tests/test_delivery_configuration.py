@@ -52,6 +52,13 @@ class DeliveryInputs(unittest.TestCase):
         self.assertIn("release/examples/gssapi_acceptance_probe", cross)
         self.assertIn("gss-host-kdc-tools", cross)
 
+    def test_msrv_checks_all_four_feature_modes_without_updating_the_lock(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        msrv = workflow.split("  msrv-check:", 1)[1].split("  bundled-release:", 1)[0]
+        self.assertIn("dtolnay/rust-toolchain@1.88", msrv)
+        self.assertIn("mode: [default, native-gssapi, bundled, 'bundled,native-gssapi']", msrv)
+        self.assertIn('cargo check --locked "${features[@]}" --lib --bin kafka', msrv)
+
 
 if __name__ == "__main__":
     unittest.main()
