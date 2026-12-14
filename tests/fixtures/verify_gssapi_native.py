@@ -75,8 +75,21 @@ def parse_args(argv=None):
         boundary = tokens.index("--runner")
         args = parser.parse_args(tokens[:boundary])
         args.runner = tokens[boundary + 1:]
-        return args
-    return parser.parse_args(tokens)
+        if not args.runner:
+            parser.error("--runner requires an executable argv prefix")
+    else:
+        args = parser.parse_args(tokens)
+    if sum([args.file_cache_only, args.generation_isolation_only, args.sdk_lifecycle_only, args.renew_cache_only, args.slow_kdc_only, args.full_routes]) > 1:
+        parser.error("select one fixture phase")
+    if (args.file_cache_only or args.generation_isolation_only or args.renew_cache_only or args.slow_kdc_only) and not args.credential_probe:
+        parser.error("credential ownership phases require --credential-probe")
+    if args.sdk_lifecycle_only and not args.sdk_probe:
+        parser.error("--sdk-lifecycle-only requires --sdk-probe")
+    for name in ("binary", "credential_probe", "sdk_probe"):
+        value = getattr(args, name)
+        if value is not None:
+            setattr(args, name, value.resolve())
+    return args
 
 
 def runner_command(command, runner, targets):
@@ -87,12 +100,6 @@ def runner_command(command, runner, targets):
 
 def main():
     args = parse_args()
-    if sum([args.file_cache_only, args.generation_isolation_only, args.sdk_lifecycle_only, args.renew_cache_only, args.slow_kdc_only, args.full_routes]) > 1:
-        parser.error("select one fixture phase")
-    if (args.file_cache_only or args.generation_isolation_only or args.renew_cache_only or args.slow_kdc_only) and not args.credential_probe:
-        parser.error("credential ownership phases require --credential-probe")
-    if args.sdk_lifecycle_only and not args.sdk_probe:
-        parser.error("--sdk-lifecycle-only requires --sdk-probe")
     root = Path(tempfile.mkdtemp(prefix="kafka-native-gssapi-"))
     root.chmod(0o700)
     realm = "CLI.GSS.TEST"

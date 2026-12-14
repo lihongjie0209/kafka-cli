@@ -1,5 +1,7 @@
 """Pure argv contracts; no broker, KDC, QEMU, environment edits or subprocesses."""
 import importlib.util
+import contextlib
+import io
 from pathlib import Path
 import unittest
 
@@ -39,6 +41,22 @@ class RunnerArguments(unittest.TestCase):
         for executable in ("java", "/host/krb5kdc", "/host/kadmin.local", "/host/kdb5_util"):
             self.assertEqual(FIXTURE.runner_command([executable, "value"], ["qemu", "--"], targets),
                              [executable, "value"])
+
+    def test_invalid_phases_and_empty_runner_are_usage_errors(self):
+        for extra in (["--full-routes", "--renew-cache-only"],
+                      ["--renew-cache-only"], ["--sdk-lifecycle-only"], ["--runner"]):
+            with self.subTest(extra=extra), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as error:
+                    FIXTURE.parse_args([*REQUIRED, *extra])
+                self.assertEqual(error.exception.code, 2)
+
+    def test_relative_target_paths_are_normalized_before_runner_selection(self):
+        args = FIXTURE.parse_args([*REQUIRED, "--credential-probe", "relative/root probe",
+                                   "--runner", "qemu", "--"])
+        target = str(Path("relative/root probe").resolve())
+        self.assertEqual(str(args.credential_probe), target)
+        self.assertEqual(FIXTURE.runner_command([args.credential_probe], args.runner, {target}),
+                         ["qemu", "--", target])
 
 
 if __name__ == "__main__":
