@@ -133,7 +133,7 @@ pub(super) fn protocol_auth(
 
 #[cfg(feature = "native-gssapi")]
 mod enabled {
-    use super::*;
+    use super::{Error, HashMap, Result, Selection};
     use crate::gssapi::{AcquireRequest, Acquirer, Session, Source};
     use rdkafka::gssapi::{
         GssapiCredentialFactory, GssapiCredentialLease, GssapiCredentialProvider,
@@ -199,6 +199,8 @@ mod enabled {
         values: &HashMap<String, String>,
         source: &Selection<'_>,
     ) -> Result<(Arc<Factory>, Duration)> {
+        static POOL: OnceLock<std::result::Result<Arc<Acquirer>, crate::gssapi::Error>> =
+            OnceLock::new();
         let credential_source = match (source.keytab, source.cache) {
             (Some(path), None) => Source::Keytab(path.clone()),
             (None, Some(path)) => Source::Cache(path.clone()),
@@ -224,8 +226,6 @@ mod enabled {
                 "GSS acquisition timeout must be within 1..=300000 milliseconds".into(),
             ));
         }
-        static POOL: OnceLock<std::result::Result<Arc<Acquirer>, crate::gssapi::Error>> =
-            OnceLock::new();
         let pool = POOL
             .get_or_init(|| Acquirer::new(2, 16).map(Arc::new))
             .as_ref()
