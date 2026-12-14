@@ -125,7 +125,10 @@ fn native_background_refresh_repeats_after_expiry_window_without_application_pol
             i64::try_from(now).unwrap() + 1500,
         ))
     });
-    config.set("bootstrap.servers", listener.local_addr().unwrap().to_string());
+    config.set(
+        "bootstrap.servers",
+        listener.local_addr().unwrap().to_string(),
+    );
     let admin: AdminClient<Context> = config.create_with_context(Context).unwrap();
     // No metadata request, consumer/producer poll, or application event callback.
     // This must include a subsequent scheduled refresh, not only initialization.
