@@ -12,6 +12,8 @@ mod credential_ffi;
 mod lifecycle;
 #[path = "gssapi_probe_renew.rs"]
 mod renew_probe;
+#[path = "gssapi_probe_slow.rs"]
+mod slow_probe;
 
 enum ProbeError {
     Wire,
@@ -197,6 +199,16 @@ pub fn main() {
         request = request
             .with_cache_renewal(enabled)
             .expect("invalid fixture renew source");
+    }
+    if let Some(action) = std::env::args()
+        .nth(2)
+        .filter(|v| v.starts_with("--slow-kdc-"))
+    {
+        if let Err(error) = slow_probe::execute(request, get("sasl.kerberos.principal"), &action) {
+            eprintln!("GSS_SLOW_FAILED {error:?}");
+            std::process::exit(1);
+        }
+        return;
     }
     let pool = Arc::new(Acquirer::new(2, 4).expect("worker setup failed"));
     let session = Arc::new(Session::new(request, Arc::clone(&pool)));

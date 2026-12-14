@@ -64,11 +64,12 @@ def main():
     parser.add_argument("--sdk-probe", type=Path, help="precompiled native-gssapi test executable")
     parser.add_argument("--sdk-lifecycle-only", action="store_true", help="real same-process NativeClient identity lifecycle")
     parser.add_argument("--renew-cache-only", action="store_true", help="finite opt-in renewable/KDC-denied/expired cache cases")
+    parser.add_argument("--slow-kdc-only", action="store_true", help="finite real blocking KDC budget/cancel cases")
     parser.add_argument("--prepare-only", action="store_true", help="write assets only; NOT login acceptance")
     args = parser.parse_args()
-    if sum([args.file_cache_only, args.generation_isolation_only, args.sdk_lifecycle_only, args.renew_cache_only, args.full_routes]) > 1:
+    if sum([args.file_cache_only, args.generation_isolation_only, args.sdk_lifecycle_only, args.renew_cache_only, args.slow_kdc_only, args.full_routes]) > 1:
         parser.error("select one fixture phase")
-    if (args.file_cache_only or args.generation_isolation_only or args.renew_cache_only) and not args.credential_probe:
+    if (args.file_cache_only or args.generation_isolation_only or args.renew_cache_only or args.slow_kdc_only) and not args.credential_probe:
         parser.error("credential ownership phases require --credential-probe")
     if args.sdk_lifecycle_only and not args.sdk_probe:
         parser.error("--sdk-lifecycle-only requires --sdk-probe")
@@ -266,6 +267,11 @@ sasl.jaas.config=com.sun.security.auth.module.Krb5LoginModule required useKeyTab
         run("acl-create", java("org.apache.kafka.tools.AclCommand", "--bootstrap-server", f"127.0.0.1:{plain}",
                               "--add", "--allow-principal", "User:alice", "--operation", "Describe",
                               "--operation", "DescribeConfigs", "--topic", "gss-owned-topic"))
+        if args.slow_kdc_only:
+            from gssapi_slow_phase import run_phase
+            results = run_phase(root, kdc_port, args.credential_probe.resolve(), run)
+            summary.update(status="passed", phase="slow-kdc", slow_kdc=results)
+            return
         if args.renew_cache_only:
             from gssapi_renew_phase import run_phase
             run("acl-renew-cluster", java("org.apache.kafka.tools.AclCommand", "--bootstrap-server", f"127.0.0.1:{plain}",
