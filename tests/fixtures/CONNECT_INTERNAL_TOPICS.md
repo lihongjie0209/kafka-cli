@@ -40,3 +40,37 @@ at parent 90384ba found only the separately owned console test's
 items_after_statements lint; no Connect lint was reported. This is debug/native
 evidence, not a release or musl build. No live TLS or multi-broker Connect test is
 claimed here.
+
+## v0.3.0-rc.1 fixture configuration correction
+
+Release run `49194222956`, job `151336279713`, reached the denied-native
+case with a mixed Java/native worker configuration. The native client safely
+rejected Java-only `sasl.jaas.config` before any broker authorization request;
+the empty result therefore did not exercise the intended three NOT_CREATED
+rows. This is a fixture configuration error, not evidence that the broker
+authorized creation. The product's safe JAAS refusal remains unchanged.
+
+The fixture now writes separate same-identity worker files: Java uses JAAS;
+native uses username/password. Protocol, mechanism, broker principal and
+authorization policy are unchanged. All original assertions remain: native
+nonzero plus three NOT_CREATED rows with explicitly unverified existence,
+Java's three legacy EXISTS messages, and exact whole-topic-set equality before
+and after each denied attempt. Neither denial creates a new topic.
+
+Only this fixture was rerun with the existing frozen CLI
+`/tmp/kafka-gss-renew-06b500f-frozen`, source `06b500f`, SHA256
+`93dce0a4348462ea9ce8b38443dbc21c3bbeda99204b77b9dc191c75c11e1096`,
+and the persistent official Kafka 4.4.0 home. No local build, CI rerun or product
+change was made. This is local fixture acceptance with that exact binary, not
+a successful rerun of the Release job or a rebuild of source `ade0e18`.
+
+All six stage summaries passed: native/original real creation/settings and
+existing-topic preservation; native/original invalid/RF/partial results; and
+both real authorization-refusal comparisons. Log:
+`/tmp/kafka-rc1-connect-jaas-split.log`; private evidence:
+`/tmp/kafka-native-operations-5wbbm_tr`.
+Frozen script SHA256:
+`f76340c6a48c7fab3a08d0ec46573f82e94420c18fffc5f5e17302a6bb1d4373`.
+The credential guard passed. Cleanup records `passed=true`,
+`broker_exited=true`, `forced_cleanup=false`; only the dedicated fixture broker
+was operated on. No credentials or JAAS body are included in this evidence.

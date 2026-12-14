@@ -156,13 +156,17 @@ def main():
             time.sleep(.2)
         else:
             raise AssertionError("authorizer broker readiness timeout")
-        auth = ('security.protocol=SASL_PLAINTEXT\nsasl.mechanism=PLAIN\nsasl.username=denied\n'
-                'sasl.password=connect-fixture-secret\n'
-                'sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required username="denied" password="connect-fixture-secret";\n')
+        auth = 'security.protocol=SASL_PLAINTEXT\nsasl.mechanism=PLAIN\n'
+        native_auth = auth + 'sasl.username=denied\nsasl.password=connect-fixture-secret\n'
+        java_auth = auth + ('sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule '
+                            'required username="denied" password="connect-fixture-secret";\n')
         for java in (False, True):
             label = "denied-original" if java else "denied-native"
             before_topics = topics(label + "-before")
-            path = worker(label, label, auth, bootstrap=f"127.0.0.1:{auth_port}")
+            # Same broker identity, client-specific public configuration. Native
+            # intentionally rejects Java-only JAAS before any broker request.
+            path = worker(label, label, java_auth if java else native_auth,
+                          bootstrap=f"127.0.0.1:{auth_port}")
             code, output = create(label, path, java, success=False)
             assert "connect-fixture-secret" not in output
             assert topics(label + "-after") == before_topics
