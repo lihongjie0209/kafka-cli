@@ -26,6 +26,13 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def require_single_definition(symbols, symbol, origin):
+    count = len(re.findall(rf"\b{re.escape(symbol)}$", symbols, re.M))
+    if count != 1:
+        hint = "; retain the ELF symbol table before this check (stripped is not proof of one instance)" if count == 0 else ""
+        raise AssertionError(f"{origin}: expected exactly one definition of {symbol}, observed {count}{hint}")
+
+
 def run_target_probe(runner, probe, cache, **kwargs):
     return run([*runner, probe, cache], timeout=30, **kwargs)
 
@@ -75,11 +82,10 @@ def main():
     binary_symbols = run(["nm", "--defined-only", args.binary])
     for symbol in ("gss_init_sec_context", "krb5_init_context",
                    "gssapiv2_client_plug_init"):
-        count = len(re.findall(rf"\b{symbol}$", binary_symbols, re.M))
-        assert count == 1, {"symbol": symbol, "defined_count": count}
+        require_single_definition(binary_symbols, symbol, "binary")
     mit_symbols = run(["nm", "--defined-only", args.mit_root / "lib/libgssapi_krb5.a"])
     for symbol in ("gss_acquire_cred_from", "gss_store_cred_into"):
-        assert len(re.findall(rf"\b{symbol}$", mit_symbols, re.M)) == 1, symbol
+        require_single_definition(mit_symbols, symbol, "MIT archive")
     with tempfile.TemporaryDirectory(prefix="kafka-static-gss-") as directory:
         temporary = Path(directory)
         probe = temporary / "probe"
