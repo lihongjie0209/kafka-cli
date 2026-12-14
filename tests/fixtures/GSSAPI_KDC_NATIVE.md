@@ -282,3 +282,47 @@ KDC-denied renewal, nonrenewable and expired-cache branches were NOT reached
 and remain pending, as do slow-KDC/cancellation and runner acceptance. These
 assets are retained as incomplete tests, not successful delivery evidence.
 No further runtime round or product change was made after the stop request.
+
+## Resumed finite renewal acceptance: passed
+
+Following explicit resumption, fixture-only commit
+`e4c62fd4f4e0cbfcb5620943c92026bc1555ec3f` changed the generation tick
+predicate to the actual same-MIT cache_tgt_times clock, under the original
+absolute deadline. It also records independent fixed stages and numeric times.
+The strict `after.end > before.end` assertion remains unchanged; no renewal
+product change was needed. The prior failed run above remains failed evidence.
+
+Actual-root driver source `7c39764444f4382dc0f9f8570e166c08b16c3ab6`,
+SHA256 `5bac10ab8ba50267682d6caded4a61e7c2bd956ac2b1b61e004e961413c7df75`,
+was independently copied to `/tmp/kafka-gss-renew-probe-7c39764-frozen`.
+CLI remains the previously frozen 06b500f/93dce0 artifact above. Run:
+
+```
+python3 tests/fixtures/verify_gssapi_native.py \
+  --binary /tmp/kafka-gss-renew-06b500f-frozen \
+  --kafka-home /root/code/kafka-cli/.kafka/kafka_2.13-4.4.0 \
+  --mit-prefix /root/code/kafka-cli-offline/target/evidence/gss-test-tools \
+  --credential-probe /tmp/kafka-gss-renew-probe-7c39764-frozen --renew-cache-only
+```
+
+Private evidence `/tmp/kafka-native-gssapi-ek9lpz2m`: passed, failures=[],
+28 recorded cases including setup. Summary SHA256
+`3da0b171cfdf537cbb506f9e40443b3ad1be66e0753ae7c74e9dce33cc583390`.
+Initial source now/end=1797211694/1797211714, renewed result
+1797211695/1797211715; renew_till stayed 1797211814. Native Cyrus and
+protocol API readbacks both succeeded. Same-session generation recorded
+before now/end=1797211695/1797211715, MIT tick=1797211696, and after
+now/end=1797211696/1797211716. Independent stages confirmed source absent,
+distinct fresh credential, both identities valid, old lease valid after owner
+drops, source restored, and the final success marker.
+
+KDC-denied renewal returned renew_cache Kerberos code -1765328377 with an
+additional real TGS_REQ; native client also failed. KDC policy was restored.
+Actual nonrenewable TGT was rejected with CacheNotRenewable. After its real
+expiry, opt-out cache acquisition and native client both failed. All these
+negative cases exited1. Source hashes were checked on every exit path:
+renewable `a1521bf28384d954ecde363e990dec0468b606dcaf3a7c24e263ad9b2fc4712d`,
+nonrenewable `b3f43579799eb5927c562a4633adb833fd697c31eb160cad8e6e24424c4ac221`.
+No held source remained. Broker143/KDC0 after TERM, no forced kill and no
+fixture process remained. Slow-KDC deadline/cancel/late-result acceptance is
+still a separate pending task; this pass does not claim hard C-call interruption.
