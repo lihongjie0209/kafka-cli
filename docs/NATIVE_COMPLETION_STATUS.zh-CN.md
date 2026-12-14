@@ -1,6 +1,8 @@
-# 原生能力开发当前状态（2026-12-12）
+# 原生能力开发当前状态（2026-12-14）
 
 本轮尚未全部完成。本文是持续开发检查点，不是发行验收或全功能完成声明。
+2026-12-13 曾按用户要求停止并提交；2026-12-14 已按新指示恢复有限收尾。
+历史停止记录保留在 [停止检查点](DEVELOPMENT_STOP_CHECKPOINT_2026-12-13.md)，不代表恢复后的当前运行结论。
 实施清单与逐项标准见 [NATIVE_COMPLETION_PLAN.zh-CN.md](NATIVE_COMPLETION_PLAN.zh-CN.md)。
 旧报告的“范围外/本轮完成”、33入口、旧测试总数不能用于描述当前开发树。
 已发布 v0.2.1 与当前开发树也不是同一版本；本轮没有发布新版本。
@@ -9,7 +11,7 @@
 
 | 队列 | 当前进度 | 结束条件 |
 | --- | --- | --- |
-| N04 OAuth/GSSAPI | OAuth基础双构建各64正/40负通过，assertion/JWT-bearer与刷新收口仍在开发；GSS同实例MIT/Cyrus、owned lease、双SDK路由已接，Rust1.88 feature编译通过，真实KDC矩阵进行中 | 整体未完成。真服务登录、刷新、错误、双client隔离/释放，禁止外部kinit或Java运行时替代；基础OAuth冻结早于fileURI增量，不冒充当前树全矩阵 |
+| N04 OAuth/GSSAPI | OAuth assertions/JWT-bearer双构建各216正/136负及6 Java oracle完成；独立5秒session真实刷新/失效/恢复闭环双构建通过。GSS keytab/FILE、Cyrus与Rust协议登录、生产消费、同进程双client隔离已有真实KDC证据；cache续期收尾中 | OAuth证据构建未启native-gssapi，不能冒充GSS-enabled全矩阵。GSS retained-generation严格end递增旧轮失败；续期拒绝/不可续期/过期、slow-KDC取消与跨架构真实运行仍待验收。见[OAuth刷新](../tests/fixtures/OAUTH_REAUTH_EVIDENCE.md)、[GSS KDC](../tests/fixtures/GSSAPI_KDC_NATIVE.md) |
 | N06 全JDK charset | 已交付：173 canonical、有界Result、完整12153381差分和973名称；真实broker14正向字节一致，3负向明确区别Java wrapper错误后raw fallback | 固定Linux JDK21基线；Windows Auto分支未实测。坏资产返回错误，未知编码原生明确拒绝，不照搬Java wrapper错误成功 |
 | N09 实验版本opt-in | 已交付`73350e0`：显式unstable=true支持metadata34=4.5-IV0、16组官方reader差分、真实broker及五节点quorum | true无selector默认34；false保守默认/生产guard保留，实验版本不称生产稳定，公开enum存在不等于StorageTool支持 |
 | N14 有限故障/授权 | A–D已交付：`b145f74`/`490cf24`/`d98f66c`，真实混合权限、coordinator切换、KIP848 epoch与68记录提交 | 指定4.4有限场景通过，不外推任意版本/权限组合；普通mutation timeout结果可能unknown |
@@ -38,7 +40,8 @@ CI接线与远程实际通过分别记录；未本地构建musl，未证明真�
 
 GSS主分支`b3c7f79`的实际C ABI所有权/过滤3项、OAuth SDK5项与JAAS安全2项
 回归通过；`0a489b4`双路由已由同实例静态MIT缓存完成Rust1.88 feature check/build。
-这些不替代真实KDC成功、协议最终broker确认或完整凭据失效/续期验收。
+这些ABI/编译检查不替代真实KDC运行。后续已独立完成真实Cyrus与Rust协议最终broker确认、
+FILE只读输入、旧generation持有及同进程两个NativeClient身份隔离；完整续期/取消验收仍未完成。
 测试realm profile的短主机名补全问题已独立定位；产品不写环境变量，但MIT可读取
 既有realm配置，不能宣称完全不读环境。
 

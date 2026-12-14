@@ -15,7 +15,7 @@ Java、Python、keytool 仅用于独立测试 oracle，不得由产品调用代�
 | N01 | JKS 多私钥与显式 alias | Java 生成多身份库；选定身份真实 mTLS、无 alias 歧义拒绝、错误 alias 无秘密泄漏 | 已交付：`e22c2f5`，RSA/EC 四路径与28负向；格式化测试修复`bbd18e0` |
 | N02 | PKCS12/JCEKS | 官方生成、正确/错误密码、信任/身份四路径互操作；格式/长度检查及秘密清理 | 已交付：`64458b7`/`5209f47`，双构建6/80及offline14/11；无共享crypto/legacy模块的hermetic运行通过 |
 | N03 | inline/encrypted PEM 全路径 | librdkafka 与 Rust 协议同配置真实 TLS/mTLS；不写明文私钥临时文件 | 已交付：双构建PEM4/32与store6/80、离线14/11通过；JMX共享transport及None配置policy已接且真TLS/算法query通过 |
-| N04 | OAuth/Kerberos 统一原生鉴权 | static/file token、client credentials、assertion文件/原生签名模板/JWT-bearer、HTTP(S)/mTLS及GSS keytab/ccache续期；双SDK真实正负与取消；不得运行Java/外部kinit | 实现中：OAuth基础双构建各64正/40负，HTTP独立双构建8项、SDK生命周期及隔离通过；assertion/刷新仍开发。GSS同实例MIT1.22.3、owned leases/双路由已接且188 feature编译过，真实KDC矩阵仍进行中，不以基础或编译当整体完成 |
+| N04 | OAuth/Kerberos 统一原生鉴权 | static/file token、client credentials、assertion文件/原生签名模板/JWT-bearer、HTTP(S)/mTLS及GSS keytab/ccache续期；双SDK真实正负与取消；不得运行Java/外部kinit | OAuth交付`fa92728`/`19a49ee`/`dba27ee`：双构建各216正/136负、6 Java oracle及独立5秒session刷新闭环；两构建native-gssapi关闭。GSS真实双路登录/生产消费、FILE及同PID客户端隔离通过；续期实现`bac52d8`/`0d10288`仍有retained-generation验收失败，拒绝/过期/慢KDC取消及跨架构运行待收尾，不能标整体完成 |
 | N05 | console 内置反序列化器 | 官方标量、UUID、字节/集合类型逐项；key/value/headers、配置覆盖、非法长度、null 差分 | 已实现：515实际Java差分与真实broker key/value/header当前树复跑通过；N16补齐file/CLI/property代际优先级真消费；编码扩展单列N06 |
 | N06 | 非 UTF-8 编码 | Java Charset 基线逐项比对，BOM/畸形/替换语义及配置优先级；不冒称 WHATWG=Java | 173 canonical已交付：`02f165c`有界Result，完整12153381实际差分与973名称、16原生校验通过；`cc20b7a`真实broker14正/3差异负向通过。Linux JDK21事实基线，Windows Auto分支未实测 |
 | N07 | Java 正则语义 | 盘点各执行引擎，补原生兼容层；反向引用、断言、flags、错误诊断与官方差分 | 已交付：`930c06b`/`b6177aa`/`8a4b206`；9677实际Java/Kafka reader差分、vendor110单测5doc通过；真实动态订阅及deadline已验收 |
