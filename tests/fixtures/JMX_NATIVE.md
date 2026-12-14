@@ -259,6 +259,36 @@ Both Java 21 and Java 17 completed the final fixture:
   No broker, global security-level/provider/environment change, musl build or
   publication was involved.
 
+## RC2 missing-oracle wiring: self-contained fixture correction
+
+The rc2 Kafka4.4 wrapper failed before TLS because the optional external
+NATIVE_KEY_ALGORITHM_ORACLE_DIR asset was required. This was not a TLS query
+failure. The wrapper now passes that directory only when explicitly supplied.
+Without it, the existing algorithms fixture creates a dedicated owned oracle
+directory, generates encrypted Ed448/DSA PKCS12 stores with keytool, and invokes
+the same `kafka-jks/KeyAlgorithmOracle.java` used by the auth fixture. Java
+roundtrips each key through JKS/JCEKS/PKCS12 and records its private-key digest.
+The existing real serverAuth/SAN conversion, key-identity comparison, queries,
+negative controls and session/cleanup assertions are unchanged. No auth broker
+matrix or product helper is introduced; no plaintext signing key is exported.
+
+Targeted run with the oracle environment unset, Java21.0.11, and the existing
+frozen CLI `/tmp/kafka-gss-renew-06b500f-frozen`, SHA256
+`93dce0a4348462ea9ce8b38443dbc21c3bbeda99204b77b9dc191c75c11e1096`,
+passed at `/tmp/kafka-native-jmx-algorithms-xygydjmb`. This is explicitly the
+existing 06b500f debug artifact, not a new rc2 binary build or proof that the
+Rust ignored wrapper has been recompiled locally. Python AST, rustfmt check
+for the wrapper and git diff check passed; no large build was run.
+
+Actual Ed448 TLS1.3 explicit/no-file queries, slow polling beyond the short
+lease and SIGINT0, wrong CA and hostname refusals, DSA TLS1.2 explicit-cipher
+query plus independent Java equality, missing-cipher/wrong-CA refusals and
+actual TLS1.3 DSA server refusal all passed. Four dedicated JVM servers exited0
+without force and no surviving session/process. cleanup.json SHA256
+`c9efcc2c0f45a1de60926b0003d370200b848e0100c5394619b95f4121b07f6a`.
+The parent release's Java17 actual wrapper execution remains separate CI
+acceptance; no old /tmp oracle is required or silently substituted.
+
 Rust 1.88 library check, ten actual selected JMX unit tests, formatting, and
 bundled strict lib/integration-wrapper Clippy passed. The later `cfg(test)`
 Clippy ordering correction is a separate mechanical test-module move, not an

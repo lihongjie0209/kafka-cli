@@ -17,12 +17,12 @@ import time
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True)
-    parser.add_argument("--oracle-dir", required=True)
+    parser.add_argument("--oracle-dir", help="optional pre-generated encrypted stores; default creates owned Java oracles")
     args = parser.parse_args()
     root = Path(tempfile.mkdtemp(prefix="kafka-native-jmx-algorithms-"))
     print("evidence directory:", root, flush=True)
     binary = str(Path(args.binary).resolve())
-    source = Path(args.oracle_dir)
+    source = Path(args.oracle_dir) if args.oracle_dir else root / "generated-key-oracle"
     servers = []
     passed = False
     password = "fixture-store"
@@ -123,6 +123,24 @@ def main():
         no_sessions(server)
 
     try:
+        if not args.oracle_dir:
+            source.mkdir(mode=0o700)
+            for algorithm, signature in [("ed448", "Ed448"), ("dsa", "SHA256withDSA")]:
+                command = ["keytool", "-genkeypair", "-alias", "identity", "-keyalg", signature if algorithm == "ed448" else "DSA",
+                           "-sigalg", signature, "-dname", "CN=alice", "-validity", "2", "-ext", "EKU=clientAuth",
+                           "-storetype", "PKCS12", "-keystore", source / (algorithm + ".p12"),
+                           "-storepass", password, "-keypass", password]
+                if algorithm == "dsa":
+                    command += ["-keysize", "2048"]
+                run(algorithm + "-generate-encrypted-source", command)
+            # Same Java key roundtrip oracle as the auth fixture, without its
+            # broker matrix or any plaintext signing-key export.
+            run("generate-java-key-oracle", ["java", "-Xmx128m", Path(__file__).parent / "kafka-jks" / "KeyAlgorithmOracle.java",
+                                            source, "ed448", "dsa"])
+            for algorithm in ("ed448", "dsa"):
+                (source / (algorithm + ".jks.b64")).write_bytes(base64.b64encode((source / (algorithm + ".jks")).read_bytes()))
+            for path in source.iterdir():
+                path.chmod(0o600)
         run("compile", ["javac", "-J-Xmx128m", "-d", root, Path(__file__).with_name("NativeJmxFixture.java")])
         for algorithm, signature in [("ed448", "Ed448"), ("dsa", "SHA256withDSA")]:
             store = root / (algorithm + ".jks")

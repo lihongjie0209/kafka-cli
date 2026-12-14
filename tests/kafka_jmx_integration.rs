@@ -85,20 +85,21 @@ fn continuous_queries_renew_real_leases_and_close_on_sigint() {
 }
 
 #[test]
-#[ignore = "requires JDK/keytool/OpenSSL and NATIVE_KEY_ALGORITHM_ORACLE_DIR encrypted synthetic stores"]
+#[ignore = "requires JDK/keytool/OpenSSL; generates owned encrypted Java key oracles"]
 fn shared_native_tls_queries_real_ed448_and_explicit_dsa_servers() {
-    let oracle = std::env::var_os("NATIVE_KEY_ALGORITHM_ORACLE_DIR")
-        .expect("encrypted synthetic signing-key oracle directory");
-    let status = Command::new("python3")
+    let mut command = Command::new("python3");
+    command
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .arg(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/tests/fixtures/verify_native_jmx_algorithms.py"
         ))
         .arg("--binary")
-        .arg(env!("CARGO_BIN_EXE_kafka"))
-        .arg("--oracle-dir")
-        .arg(oracle)
+        .arg(env!("CARGO_BIN_EXE_kafka"));
+    if let Some(oracle) = std::env::var_os("NATIVE_KEY_ALGORITHM_ORACLE_DIR") {
+        command.arg("--oracle-dir").arg(oracle);
+    }
+    let status = command
         .status()
         .expect("run actual Ed448 and explicit TLS1.2 DSA JMX query fixture");
     assert!(status.success(), "JMX signing algorithms fixture: {status}");
