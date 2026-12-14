@@ -1,6 +1,7 @@
 # 原生能力开发当前状态（2026-12-14）
 
-本轮尚未全部完成。本文是持续开发检查点，不是发行验收或全功能完成声明。
+本轮指定范围的本地功能验收已完成，正在收尾 MSRV、源码交付与远程跨架构运行证明。
+本文不是远程 CI 全绿、发行验收或任意场景全功能完成声明。
 2026-12-13 曾按用户要求停止并提交；2026-12-14 已按新指示恢复有限收尾。
 历史停止记录保留在 [停止检查点](DEVELOPMENT_STOP_CHECKPOINT_2026-12-13.md)，不代表恢复后的当前运行结论。
 实施清单与逐项标准见 [NATIVE_COMPLETION_PLAN.zh-CN.md](NATIVE_COMPLETION_PLAN.zh-CN.md)。
@@ -11,8 +12,8 @@
 
 | 队列 | 当前进度 | 结束条件 |
 | --- | --- | --- |
-| N04 OAuth/GSSAPI | OAuth assertions/JWT-bearer双构建各216正/136负及6 Java oracle完成；独立5秒session真实刷新/失效/恢复闭环双构建通过。GSS keytab/FILE、Cyrus与Rust协议登录、生产消费、同进程双client隔离已有真实KDC证据；cache续期收尾中 | OAuth证据构建未启native-gssapi，不能冒充GSS-enabled全矩阵。GSS retained-generation严格end递增旧轮失败；续期拒绝/不可续期/过期、slow-KDC取消与跨架构真实运行仍待验收。见[OAuth刷新](../tests/fixtures/OAUTH_REAUTH_EVIDENCE.md)、[GSS KDC](../tests/fixtures/GSSAPI_KDC_NATIVE.md) |
-| N06 全JDK charset | 已交付：173 canonical、有界Result、完整12153381差分和973名称；真实broker14正向字节一致，3负向明确区别Java wrapper错误后raw fallback | 固定Linux JDK21基线；Windows Auto分支未实测。坏资产返回错误，未知编码原生明确拒绝，不照搬Java wrapper错误成功 |
+| N04 OAuth/GSSAPI | OAuth assertions/JWT-bearer双构建各216正/136负及6 Java oracle完成；独立5秒session真实刷新/失效/恢复闭环双构建通过。GSS真实双路登录/生产消费、同进程client隔离、FILE及同Session续期、KDC拒绝/不可续期/过期、slow-KDC调用方deadline/cancel与迟到清理已通过 | OAuth证据构建未启native-gssapi，不能冒充GSS-enabled全矩阵。旧generation时钟谓词失败保留，新MIT时间谓词下严格end增长及源FILE不变已实测；C阻塞调用不保证硬中断。跨架构运行CI已接，尚无远端通过声明。见[OAuth刷新](../tests/fixtures/OAUTH_REAUTH_EVIDENCE.md)、[GSS KDC](../tests/fixtures/GSSAPI_KDC_NATIVE.md) |
+| N06 全JDK charset | 已交付：173 canonical、有界Result、完整12153381差分和973名称；真实broker14正向字节一致，3负向明确区别Java wrapper错误后raw fallback；新增Windows实际JDK/Kafka 382条Auto事实已由Linux Rust同算法对照通过 | 完整表基于Linux JDK21.0.11；Windows JDK21.0.4+7为有限分支事实，非Windows Rust binary运行验收。坏资产返回错误，未知编码原生明确拒绝，不照搬Java wrapper错误成功 |
 | N09 实验版本opt-in | 已交付`73350e0`：显式unstable=true支持metadata34=4.5-IV0、16组官方reader差分、真实broker及五节点quorum | true无selector默认34；false保守默认/生产guard保留，实验版本不称生产稳定，公开enum存在不等于StorageTool支持 |
 | N14 有限故障/授权 | A–D已交付：`b145f74`/`490cf24`/`d98f66c`，真实混合权限、coordinator切换、KIP848 epoch与68记录提交 | 指定4.4有限场景通过，不外推任意版本/权限组合；普通mutation timeout结果可能unknown |
 | N17 server-stop | `a18712c`已交付，最终owned真实broker三次停止21.05s通过，4unit/alltargets strict通过 | 预览/筛选/信号/空PATH、PID身份防护与旧内核边界；绝不对其他fixture发信号 |
@@ -41,7 +42,8 @@ CI接线与远程实际通过分别记录；未本地构建musl，未证明真�
 GSS主分支`b3c7f79`的实际C ABI所有权/过滤3项、OAuth SDK5项与JAAS安全2项
 回归通过；`0a489b4`双路由已由同实例静态MIT缓存完成Rust1.88 feature check/build。
 这些ABI/编译检查不替代真实KDC运行。后续已独立完成真实Cyrus与Rust协议最终broker确认、
-FILE只读输入、旧generation持有及同进程两个NativeClient身份隔离；完整续期/取消验收仍未完成。
+FILE只读输入、旧generation持有及同进程两个NativeClient身份隔离。恢复后的有限续期与
+slow-KDC取消/迟到清理亦已完成，跨架构运行证据仍单列待远程CI。
 测试realm profile的短主机名补全问题已独立定位；产品不写环境变量，但MIT可读取
 既有realm配置，不能宣称完全不读环境。
 
