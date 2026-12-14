@@ -1,9 +1,15 @@
 # kafka-cli 与 Apache Kafka 原版工具功能对比报告
 
-> 当前开发状态优先见 [NATIVE_COMPLETION_STATUS.zh-CN.md](NATIVE_COMPLETION_STATUS.zh-CN.md)。
-> 下文是上一轮冻结证据报告，尚未全量重排为本轮37入口矩阵；旧33入口、“JMX/shell范围外”、
-> “任意locale未实现”、JKS格式白名单及“本轮完成”不代表当前开发树。N04/N06/N09/N14仍在推进，
-> 不能据此报告宣称全部完成。§11保留历史原文。
+> 下文保留上一轮冻结证据与详细矩阵；当前源码实际识别39个兼容入口。
+> 本轮收口事实见下节及[证据审计](CAPABILITY_EVIDENCE_AUDIT.md)，旧测试数/产品范围不是最新树结论。
+> §11逐字保留历史原文；远程CI、GSS musl/ARM真实运行仍T、待授权推送，最新source/MSRV归档仍在收口，未据此宣称全绿或已发布。
+
+## 本轮文档收口（2026-12-14）
+
+- OAuth：主`fa92728`、fixture`19a49ee`/`dba27ee`，default/bundled各216正/136负及六项Java retriever oracle；修正5秒session的独立刷新、实际过期拒绝、关闭与恢复两构建均通过。两构建均未启native-gssapi，旧1秒session新旧失败对照保留，见[冻结证据](../tests/fixtures/OAUTH_REAUTH_EVIDENCE.md)。
+- GSSAPI：full、FILE cache、同PID client隔离/生命周期、`dd48256`真实续期与`9a1b12e`slow-KDC均已通过，见[KDC证据](../tests/fixtures/GSSAPI_KDC_NATIVE.md)。不声称强制中断阻塞C调用或超时后零KDC副作用，不外推所有平台/etype/服务端策略。
+- Charset：173 canonical原生路径与有界资产验收见[JDK证据](../tests/fixtures/JDK_CHARSETS.md)。`0ecb0b3`冻结Windows JDK21.0.4+7/Kafka4.4实际382条事实，父Linux同Auto算法另1 pass（`/tmp/kafka-closeout-windows-jis-test.log`）；[Windows边界](../tests/fixtures/windows-jis/README.md)明确Windows Rust binary未验、Linux21.0.11旧全量基线不等于跨版本全量等价。
+- 父default650 passed/76 ignored、Windows另1 pass及Rust1.96 all-targets严格Clippy/fmt只是已报告检查点，不是本次文档后的最终树验收。最新source/MSRV归档仍在收口；远程CI、musl与ARM真实运行待授权推送。本次仅文档，不构建、不发布。
 
 ## v0.2.0 发行基线补充
 
@@ -12,13 +18,13 @@
 default/bundled真实socket、健康空topic与zero边界均有独立验证。旧`39c281f` native debug归档
 是历史审计，不是v0.2.0优化产物；正式三平台包与源码以该tag的Release工作流验证和校验和为准。
 
-## 当前能力修订（2026-12-12）
+## 历史能力修订（2026-12-12）
 
 产品代码基准为 `a57cc57`，专项资产截至 `cb4877b`，包括原生 API75 分页 `8826325`
 （开发提交 `e49b00e`，CI配置 `26a549f`）及经典 Streams reset
 `e3e6d40` / `2d3af7d`，以及features共享目录修复`16953f0`。专项以各冻结fixture结果为准，父工作区另已执行普通回归。
 **真实本地证据、仅已配置的 CI、已发布二进制是三种不同状态**：
-v0.1.2 release 仍为旧代码，不包含本轮实现。当前普通回归486 passed/0 failed/47 ignored（406 lib），
+v0.1.2 release为旧代码，不包含这些实现。当时普通回归486 passed/0 failed/47 ignored（406 lib），
 不沿用旧400测试、352 library或约80%覆盖率作为当前结果。
 
 详细逐动作分级与复现资产见 [CAPABILITY_EVIDENCE_AUDIT.md](CAPABILITY_EVIDENCE_AUDIT.md)。
@@ -32,15 +38,15 @@ J 为 JVM-only 差异；协议/schema支持不等于真实运行验收。§11保
 | DeleteRecords / replica / log dirs | `58ae9f5` -1 highwater；`9ae9a6c`全串topic规范化；`d2db311`空/失败目录与顶层故障；均有真实数据+原版/帧代理证据 | 逐partition/目录错误可按原版exit0，须检查行内错误；Rust/Java regex全方言仍不同 |
 | Groups / Streams / transactions | 真实Streams恢复/经典reset/事务abort-fencing-orphan；`a6f51f3`四活跃类型13组all-groups差分，`937af00`真实Share4.3 offset闭环；`0c7aea0`真实4.4 API89 v1完整11节点图 | `f11ae47`补Share4.4追加目标/CSV/初始化；4.3完整图Unsupported；内存插件不证明broker重启持久；保留reset安全差异 |
 | Controller / quorum / reassignment | 独立controller安全/切换、四voter增删、broker输入身份隔离、真实跨broker/logdir迁移与重启；见审计E3/E9 | broker-dependent操作需显式broker输入；4.3.1 controller API48缺失，API50公布但实际拒绝查询 |
-| ACL / auth | 协议fallback补USER/token/新操作，3.6.2旧版与4.3.1真实授权；mTLS、token登录及组合；`d204a2d`/`0f79985`原生JKS与内存身份 | JKS有限格式/算法；Java插件、GSSAPI/其他未验证机制及全动作鉴权笛卡尔积不宣称覆盖 |
+| ACL / auth | 协议fallback、mTLS/token与原生内存身份；后续OAuth双216/136与独立刷新、GSS full/FILE/同PID/续期/slow均有指定真实证据，见顶部 | 机制/构建/场景分别归档；非任意Java provider或全动作鉴权笛卡尔积 |
 | Share / performance | 真async/多broker部分结果；`72bb81e`真实fetch/socket；`ec01937`实际native numeric快照208/314字段；`d2cda24`（开发`124611f`）固定Locale.US日期33,280 Java差分/八时区 | 不等价任意locale/全历法/所有tzdata；Java-only sensors不伪造；Share native connection指标不冒充librdkafka指标 |
 | Storage / dump-log | 真checkpoint/官方reader/启动/SCRAM/quorum/mapping；`93136ab`帮助修正；`e215791`94官方+1 source-derived/384 checks；`883d490`/`695b143`四类内置key/value decoder及77官方cases | 有限release/schema/字节组合；raw数组/显式null显示不同；任意Java类不加载，source-derived不冒充JAR oracle |
 | tiered / unclean / broker选择 | `7232b93`实际offload/local eviction/remote read六spec差分；`0ed4ba5`/`17acef6`RF2 unclean真LEO2→1/leader2/ISR[2]；`a89a16e`missing broker拒绝 | 指定4.3.1 fixture，非全部云存储/安全/故障组合 |
-| CI / 发布 | 专项fixture及三平台交付检查已配置，本地native交付已验 | 486普通测试通过；远程CI结果不由本地推断；旧v0.1.2不含新代码，未发布新版本 |
+| CI / 发布 | 专项fixture及交付检查配置与历史native交付证据存在 | 旧486测试属历史；最新source/MSRV归档进行中，远程GSS musl/ARM真实运行仍T，非全绿或已发布 |
 
 librdkafka未暴露C接口不构成永久不可实现：本项目已通过Rust公开协议补齐多项。
 服务端endpoint/API限制必须与客户端缺口分开。任意Java类加载、JVM内部sensors为永久差异；
-Connect/Broker启动器、run-class、JMX、Trogdor与完整metadata-shell属于既定范围外产品。
+完整Connect/Broker启动器与run-class仍有范围边界；JMX、Trogdor REST、metadata-shell及Connect辅助工具已有有限原生入口，见§3。
 运行功能由Rust二进制完成，Java/Python仅用于测试oracle和开发资产生成。
 
 ## 1. 结论摘要
@@ -48,11 +54,11 @@ Connect/Broker启动器、run-class、JMX、Trogdor与完整metadata-shell属于
 本项目当前是一个可用的 Rust Kafka 管理与数据 CLI，但还不能称为 Apache Kafka 全部 Bash 工具的完整复刻。
 
 - Apache Kafka 对比基准：`trunk`（本机浅克隆 `/root/code/kafka` 当前为 `89ccd6a`；报告历史段落中的旧提交哈希仍可能指向当时审计点）。
-- 本项目产品代码基准：`a57cc57`；源码归档基准`39c281f`，逐动作证据索引见独立审计，不以入口名称推断验收。
-- Kafka 原版 `bin/` 目录有 44 个 `.sh` 入口；本项目识别其中 **33** 个兼容名称，入口覆盖率为 **33/44（75.0%）**。这个数字只表示入口名称，不表示选项或行为已完全兼容。
-- 33个入口按动作分别列已验证、实现未验证、可实现缺口、服务端限制和JVM-only差异；不继续使用旧17/16入口评级推算完成率。11个原版入口在范围外，不宣称100%兼容。
+- `a57cc57`/source`39c281f`是旧冻结点；新增能力按顶部与独立证据索引引用，不以入口名称或历史归档推断最新树验收。
+- 源码`compatibility_command`实际识别 **39** 个兼容名称；以既有44脚本基线计为 **39/44（88.6%）**。这只表示名称识别，不表示选项或行为完成率；下方详细旧33入口矩阵与新增六项独立证据分列。
+- 已验证、实现未验证、可实现缺口、服务端限制和JVM-only差异分别记录；旧17/16评级和75%不能当当前完成率，五个尚无兼容入口的脚本见§3.2。
 - 已覆盖的核心领域包括 Topic、Consumer/Share/Streams Group、配置、ACL、分区迁移、console/verifiable/perf 工具、replica verification、dump-log、KRaft storage format/info，以及 cluster/transactions/quorum 等管理路径。
-- **明确不在范围内**：Connect 五件套、`kafka-server-start/stop`、`kafka-run-class`、`kafka-jmx`、`trogdor`、完整交互式 `kafka-metadata-shell`（见 §3.2）。
+- **尚无兼容入口**：Connect distributed/standalone/mirror-maker、`kafka-server-start`及`kafka-run-class`；已有辅助工具不等价嵌入完整JVM服务或任意Java类（见§3.2）。
 - 当前网络栈以 `rdkafka`（librdkafka）为主；`krafka` 仍用于部分 Admin/Fetch/Share 协议路径。
 
 ## 2. 状态定义
@@ -81,16 +87,18 @@ Connect/Broker启动器、run-class、JMX、Trogdor与完整metadata-shell属于
 
 | 维度 | 当前状态 | 解读 |
 |---|---|---|
-| Kafka脚本入口 | 33 / 44（75.0%） | 名称覆盖，不是动作、参数或语义完成率；11个范围外 |
-| 动作证据 | 33入口逐动作分级 | 见独立审计V/T/G/S/J，避免单一“已支持”掩盖同入口未验收动作 |
+| Kafka脚本入口 | 39 / 44（88.6%） | 源码匹配项只读计数，非动作、参数或语义完成率 |
+| 动作证据 | 历史33入口分级加六项独立证据 | 见独立审计V/T/G/S/J，避免单一“已支持”掩盖同入口未验收动作 |
 | C Admin调用清单 | §12接口库存 | 调用存在不等于所有参数、版本、故障已实测 |
-| 当前普通测试 | 486 passed / 0 failed / 47 ignored（406 lib） | 产品代码冻结后实际运行；ignored不计通过，不推算功能覆盖率 |
+| 本地检查点 | 父default650 passed / 76 ignored，Windows另1 pass；Rust1.96 all-targets严格Clippy/fmt过 | 非最终文档树全矩阵，ignored不计通过，不相加推算覆盖率 |
 | 真实broker证据 | 3.6.2 / 4.3.1及4.4 topology指定场景，含多broker/controller | 不外推为所有Kafka release或鉴权/版本笛卡尔积通过 |
-| 静态交付 | glibc、x86_64 musl、aarch64 musl配置 | 本轮CI仅配置已合入；旧Release与新master分开，不在本地构建musl |
+| 静态交付 | glibc、双musl/ARM相关配置与既有证据 | 最新source/MSRV归档收口中；远程CI/musl/ARM真实运行待授权推送，不在本地构建musl |
 
 原版动作数 75 的构成：Topics 5、Consumer Groups 6、Share Groups 5、Streams Groups 5、Transactions 6、Features 6、Client Metrics 4、Delegation Tokens 4、Metadata Quorum 3、Configs 2、ACLs 3、Reassignment 5、Cluster 3，其余 18 个入口各 1。Console producer/consumer/share-consumer、E2E Latency、Producer Performance、普通/Share Consumer Performance、Verifiable Producer/Consumer/Share Consumer、Replica Verification、通用 Groups list 与 Streams Application Reset 属于单动作命令；本项目额外把 API versions 也放入 cluster 子命令。
 
 ## 3. 顶层脚本覆盖
+
+前述原版75动作统计仅对应旧33入口口径，不是新增六项后的动作总数，不由名称数量推算完成率。
 
 ### 3.1 已提供兼容入口的原版脚本
 
@@ -117,7 +125,7 @@ Connect/Broker启动器、run-class、JMX、Trogdor与完整metadata-shell属于
 | `kafka-streams-application-reset.sh` | `kafka streams-application-reset` | V / T | 15组真实策略、完整CSV scope拒绝、真实stale force四组合；force dry-run也驱逐；allowlist提前拒绝是安全差异 |
 | `kafka-configs.sh` | `kafka configs` | V / S | 普通/default/logger/quota/SCRAM资源及纯controller真实路径；按endpoint区分可写与不可查询API |
 | `kafka-client-metrics.sh` | `kafka client-metrics` | V历史 | list、describe、alter、delete、自动生成 Kafka UUID 名称及全部 subscription 配置参数 |
-| `kafka-features.sh` | `kafka features` | V / T / S | 六动作与broker/controller describe/dry-run；实际跨release升降级及全部离线future映射仍非真机验收 |
+| `kafka-features.sh` | `kafka features` | V / S | 六动作；独立双版本oracle与有限真实upgrade/safe或unsafe downgrade/disable读回见审计E31，不外推任意metadata可逆或future映射 |
 | `kafka-transactions.sh` | `kafka transactions` | V / T | 六动作；真实open事务abort、存活producer fencing、coordinator丢失orphan恢复及故障拒绝 |
 | `kafka-metadata-quorum.sh` | `kafka metadata-quorum` | V / S | describe status/replication、真实多controller add/remove、observer加入/catchup/重启/多数派写入 |
 | `kafka-delegation-tokens.sh` | `kafka delegation-tokens` | V / S | 四动作真实issuer生命周期、token SCRAM登录/mTLS/controller；token身份管理请求服务端拒绝 |
@@ -129,22 +137,24 @@ Connect/Broker启动器、run-class、JMX、Trogdor与完整metadata-shell属于
 | `kafka-log-dirs.sh` | `kafka log-dirs` | V | broker/topic过滤；真实空/非空/失败目录保留，顶层/传输错误非零；目录行内错误可exit0 |
 | `kafka-broker-api-versions.sh` | `kafka api-versions` | V | 全 broker 或指定 broker 的 API version 范围 |
 | `kafka-cluster.sh` | `kafka cluster` | V / S | broker/controller真实ID、fenced endpoints及unregister；旧controller版本能力不足明确拒绝 |
+| `kafka-metadata-shell.sh` | `kafka metadata-shell` | 有限原生实现 | [shell证据](../tests/fixtures/METADATA_SHELL.md)，不加载任意Java类 |
+| `kafka-jmx.sh` | `kafka jmx` | 指定实测 | [RMI/TLS查询](../tests/fixtures/JMX_NATIVE.md)，非任意Java对象执行 |
+| `kafka-server-stop.sh` | `kafka server-stop` | 指定实测 | [OS进程操作](../tests/fixtures/SERVER_STOP_NATIVE.md)，不启动broker |
+| `trogdor.sh` | `kafka trogdor` | 有限REST client | [Trogdor](../tests/fixtures/TROGDOR_NATIVE.md)，agent/coordinator服务仍为外部Java进程 |
+| `connect-internal-topics.sh` | `kafka connect-internal-topics` | 有限原生实现 | [内部topic工具](../tests/fixtures/CONNECT_INTERNAL_TOPICS.md)，不运行Connect worker |
+| `connect-plugin-path.sh` | `kafka connect-plugin-path` | 有限原生实现 | [插件路径](../tests/fixtures/CONNECT_PLUGIN_PATH.md)，不加载任意Java插件类 |
 
 兼容入口可以通过软链接名称调用，支持带或不带 `.sh` 后缀。对原版使用 `--create`、`--describe` 等动作 flag 的部分脚本，会自动改写为 Rust 子命令。原版 mutation 动作会同时保留“立即执行”语义，不会被静默降级为预览；`kafka-cluster.sh` 接受原版 `cluster-id` 名称及 `-b/-c/-i` 短参数，同时保留 `id` 作为原生别名。
 
 ### 3.2 有意不实现 / 无法等价复刻的原版脚本
 
-以下 **11** 个入口在当前产品范围外：完整JVM服务/Connect进程、JMX/RMI工具或交互元数据浏览器属于独立产品，并非全部在Rust中物理不可实现。
+当前 **5** 个原版脚本尚无兼容入口；不把完整JVM服务等同于已经提供的原生辅助工具。
 
 | 类别 | 脚本 | 不实现原因 |
 |---|---|---|
 | Kafka Connect 运行时 | `connect-distributed.sh`、`connect-standalone.sh`、`connect-mirror-maker.sh` | 启动完整 Connect/MirrorMaker 工作进程，不是客户端管理工具 |
-| Connect 辅助 | `connect-plugin-path.sh`、`connect-internal-topics.sh` | 依赖 Connect 插件类路径与 JVM 类加载 |
-| Broker 进程 | `kafka-server-start.sh`、`kafka-server-stop.sh` | 启动/停止 Kafka broker 进程 |
+| Broker 进程 | `kafka-server-start.sh` | 启动完整Kafka broker/JVM，已有server-stop不代表原生broker运行时 |
 | JVM 基础设施 | `kafka-run-class.sh` | 通用 Java classpath runner |
-| JMX | `kafka-jmx.sh` | 独立JMX/RMI运维工具在本产品范围外，不以现有客户端缺接口证明Rust不可能实现 |
-| 故障注入测试 | `trogdor.sh` | Trogdor 代理/协调器测试框架 |
-| 交互元数据 shell | `kafka-metadata-shell.sh` | 完整交互式 KRaft metadata image 浏览器（文件系统 + 多命令 shell）；体量接近独立产品 |
 
 **已有入口的边界**：storage与dump-log已包含真实磁盘格式/专用decoder实现，
 不再是残差JSON或占位入口；有限release/schema版本仍须保留。replica故障已由真实RF2
@@ -589,13 +599,11 @@ JSON 输出是本项目扩展，不属于原版 Bash 输出兼容。所有管理
 2. `rdkafka-sys`：只包装 `rdkafka` 尚未暴露的 librdkafka Admin API，例如 leader election、部分 group offset/config API。
 3. `krafka`：当前仍用于 API versions、unregister、部分 reassignment/log-dir 协议路径，以及 librdkafka 无法表达的 tiered OffsetSpec、全类型 Groups 列表、Share Group Admin API、Console/Verifiable/Performance Share Consumer 数据面、Replica Verification 的 per-broker Fetch（`replica_id=-2`）、StreamsGroupDescribe API 89、Kafka 4.4 Assigning/Reconciling group state 与 consumer protocol epoch。ACL常用C路径之外保留新枚举/错误校验的Rust协议fallback；显式topics分页也走Rust API75。为确保认证、重试、协议协商和错误行为一致，应继续迁移可由 librdkafka 表达的路径，必要协议 fallback 则保留清晰边界。
 
-共享认证路径已原生支持实测TLS、mTLS、PLAIN/SCRAM含SASL_SSL、
-token SCRAM以及真正JKS内存身份，不能沿用旧SDK公开setter缺失的永久不支持结论。
-见 [auth](../tests/fixtures/kafka-auth/README.md)、
-[JKS边界](../tests/fixtures/kafka-jks/README.md)。
-JKS仅Sun v1/v2、受支持RSA/命名曲线EC/有限PKCS#8等格式；
-JCEKS/PKCS12、任意算法、GSSAPI/自定义Java插件不能由此推断已支持。
-显式inline/encrypted PEM在Rust协议路径仍有拒绝边界，按fixture说明使用PEM文件或JKS。
+共享认证已有实测TLS/mTLS、PLAIN/SCRAM、token、原生JKS/JCEKS/PKCS12内存身份、
+inline/encrypted PEM及有限私钥算法；见[auth](../tests/fixtures/kafka-auth/README.md)、
+[身份材料边界](../tests/fixtures/kafka-jks/README.md)、[算法](../tests/fixtures/kafka-jks/NATIVE_KEY_ALGORITHMS.md)。
+OAuth内置有限flow与GSSAPI真实KDC/续期/slow证据另见顶部，不再列为仅审计或未验证机制。
+这些是逐项原生实现与指定构建实测，不由格式名字推断任意bag/算法、服务端TLS策略、Java插件或鉴权笛卡尔积等价。
 
 不建议全量直接使用 `rdkafka-sys`：它与 `rdkafka` 使用同一个 librdkafka，但会把 C 指针、回调、队列和资源生命周期全部暴露为 `unsafe`，不会获得额外协议权威性。
 
@@ -614,17 +622,17 @@ JCEKS/PKCS12、任意算法、GSSAPI/自定义Java插件不能由此推断已支
 | 状态恢复 | `kafka_transactions_recovery_integration.rs`、`kafka_streams_recovery_integration.rs`、`kafka_classic_streams_reset_integration.rs`、`kafka_streams_topology_v1_integration.rs` |
 
 以上文件位于 [tests](../tests)；ignored wrapper存在不等于已执行。
-真实本地通过场景、版本、构建与复现步骤以§4链接及独立审计E1–E32为准。
+真实本地通过场景、版本、构建与复现步骤以顶部最新证据、§4及独立审计为准。
 多broker、mTLS、SASL、token、原版差分、异常帧已存在指定实测，
 不能再笼统写“集成只有单broker/未测鉴权/没有官方差分”。
-仍未覆盖完整版本×动作×权限组合、真实ARM64全功能、任意locale/全历法、
-features实际level改变、未验证版本/配置/权限等；完整图/tiered/unclean已有有限场景V，不能泛化全部配置或持久性。
+仍未覆盖完整版本×动作×权限组合、真实ARM64全功能及未验证版本/配置/权限；
+features实际level改变已有独立有限读回，不能泛化所有metadata可逆。完整图/tiered/unclean与日期等按各自证据保留边界。
 
 父工作区已报告checkpoint `a21000b`：
 `cargo test --locked --all-features --lib --tests` 为 **484 passed / 0 failed / 45 ignored**，
 其中 **405 library**；严格all-target/all-feature Clippy exit0。
 这只证明该checkpoint的执行结果，后续`f11ae47`新增4.4 Share ignored wrapper，
-features最终树尚未完成，不能将该数值当作当前最终通过总数或覆盖率。
+不能将这个旧数值当作当前最终通过总数或覆盖率；最新检查点见顶部，仍不是最终树全矩阵。
 
 ## 8. CI 与发布目标
 
@@ -635,10 +643,10 @@ DeleteRecords `4951425`、log dirs `ec8d169`、Share选项 `adf131b`/`b176f3b`�
 经典reset `e9db915`、Share offsets `e4e5f86`、4.4 topology/官方archive核验 `d248793`、4.4 Share `5afa59c`。Apache checksum脚本四测试及实际4.4包SHA验证已本地通过；先前replica/perf等配置也不因此成为当前提交已执行证据。
 
 §11保留旧提交/旧CI记录，仅证明其当时范围，不能证明新master的全部专项通过。
-主工作区普通回归486 passed/0 failed/47 ignored、严格Clippy/fmt均通过。
+历史主工作区普通回归486 passed/0 failed/47 ignored、严格Clippy/fmt曾通过。
 [最终本地交付](NATIVE_DELIVERY_39c281f.md)绑定source `39c281f`：Rust1.88 native检查/实际debug构建、
 690 tracked文件、包内依赖、33aliases及191包/412许可项通过；归档sidecar父工作区也已独立复核。
-这是native debug而非新release/bundled/musl证明。远程CI按要求触发后不等待结果。
+这是历史native debug而非最新release/bundled/musl证明。最新source/MSRV归档收口中，远程CI/musl/ARM真实运行待授权推送。
 v0.1.2 release仍为旧代码，新增功能不能按
 “已发布包可用”交付；本次不打tag、不发布、不在本地构建musl。
 正式glibc/x86_64 musl/aarch64 musl包、别名/许可/源码完整性及旧环境启动需各自实际验收；
@@ -646,7 +654,7 @@ v0.1.2 release仍为旧代码，新增功能不能按
 
 ## 9. 建议的后续优先级
 
-1. 本轮实现、本地回归及native归档验收已完成；远程CI后续批量处理，正式发布须另行验收，保持三者分开。
+1. OAuth/GSS/charset有限队列已按顶部证据收口；最新source/MSRV归档仍在收口，远程运行与正式发布须另行授权/验收。
 2. G7/Share corpus/四类内置decoder及4.4完整图、tiered、unclean已按有限证据收口。
    features独立oracle/实际level变更及4.4 Share扩展已有独立有限V，不得由storage映射或schema推断未来版本完成。
 3. Java regex、任意locale/完整历法和任意插件继续明确边界；本轮不扩产品范围。
@@ -656,8 +664,8 @@ v0.1.2 release仍为旧代码，新增功能不能按
 
 ## 10. 最终评估
 
-可以表述为“提供33个Kafka CLI兼容入口的Rust工具”，并附逐动作证据和11个范围外入口。
-入口覆盖率75%不代表功能完成率，不宣称100%兼容。旧17/16评级与400测试统计
+可以表述为“识别39个Kafka CLI兼容入口的Rust工具”，并附旧33矩阵及新增六项独立证据。
+39/44的名称计数不代表功能完成率，不宣称100%兼容。旧17/16评级与400测试统计
 仅属于历史，不作为当前仪表盘。完整逐动作表以
 [独立能力证据审计](CAPABILITY_EVIDENCE_AUDIT.md)为准。
 
@@ -673,7 +681,7 @@ v0.1.2 release仍为旧代码，新增功能不能按
 
 ### 10.2 逐入口验收结论
 
-下表是导航摘要；“已验证”均限定§4和独立审计列出的真实场景，不等于全入口全选项验收。
+下表保留旧33入口导航；新增六项见§3.1。“已验证”均限定独立证据的真实场景，不等于全入口全选项验收。
 
 | 入口 | 当前验收与保留边界 |
 |---|---|
@@ -698,7 +706,7 @@ v0.1.2 release仍为旧代码，新增功能不能按
 | streams-application-reset | 15组策略、CSV scope与stale force四组合；allowlist/force/CSV安全差异保留 |
 | configs | broker/controller真实配置/SCRAM写入登录；controller查询API48/50服务端限制 |
 | client-metrics | subscription资源CRUD；不等于JMX/telemetry数值采集 |
-| features | describe/dry-run与离线实现；实际升降级及future映射未全验收 |
+| features | E31独立双版本映射与有限真实level变更读回；不保证任意metadata可逆或未来release映射 |
 | transactions | 真abort/fencing/orphan恢复与API65/66失败处理；非全部多broker组合 |
 | metadata-quorum | 多controller真实增删/加入/重启/多数派写；服务端版本前提 |
 | delegation-tokens | 真实issuer生命周期/token登录/mTLS/controller；token管理请求按服务端拒绝 |

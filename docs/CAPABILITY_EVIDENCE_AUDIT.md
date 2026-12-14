@@ -1,18 +1,38 @@
-# 33 入口逐动作能力与证据审计
+# 兼容入口逐动作能力与证据审计
 
-> 本文是上一轮33入口冻结审计。当前已扩展37入口，新增证据及未完队列优先见
-> [NATIVE_COMPLETION_STATUS.zh-CN.md](NATIVE_COMPLETION_STATUS.zh-CN.md)；本轮尚未全部完成。
+> 下方33入口矩阵保留上一轮冻结证据；当前源码实际识别39个兼容入口，新增六项见下表。
+> 本次仅文档收口，不构建或重跑矩阵；远程CI、GSS musl/ARM真实运行仍T、待授权推送，最终source/MSRV归档收口中。
 
-审计日期：2026-12-12。产品代码冻结点为 `a57cc57`，专项资产截至 `cb4877b`。
+## 本轮证据收口（2026-12-14）
+
+| 项目 | 已归档事实 | 仍保留的边界 |
+|---|---|---|
+| N04 OAuth | 主`fa92728`、fixture`19a49ee`/`dba27ee`；default/bundled各216正/136负、6项真实Java retriever oracle；修正5秒session独立刷新闭环两构建通过，见[最终证据](../tests/fixtures/OAUTH_REAUTH_EVIDENCE.md) | 两构建均未启native-gssapi；216/136与独立刷新分别归档，旧1秒session失败保留；非所有动作/服务端/任意Java provider |
+| N04 GSSAPI | [真实KDC证据](../tests/fixtures/GSSAPI_KDC_NATIVE.md)：full、FILE cache、同PID client隔离/生命周期、`dd48256`续期及`9a1b12e`slow-KDC均已实际通过 | 有限冻结构建/场景；阻塞C调用未被强制中断，超时后仍可能产生KDC副作用，跨架构真实运行不由本地推断 |
+| N06 charset | [173 canonical与有界资产](../tests/fixtures/JDK_CHARSETS.md)；[Windows事实](../tests/fixtures/windows-jis/README.md)`0ecb0b3`：Windows JDK21.0.4+7/Kafka4.4实际382条，父Linux同Auto算法测试另1 pass，日志`/tmp/kafka-closeout-windows-jis-test.log` | Linux原表/全量oracle基线为21.0.11，不能泛称跨版本全量等价；Windows Rust binary未验 |
+| 本地检查点 | 父报告default650 passed/76 ignored，Windows定向测试另1 pass；Rust1.96 all-targets严格Clippy/fmt通过 | 仅该检查点，非本次文档提交后最终树全矩阵；ignored不计通过，不与其他构建计数相加 |
+| 交付 | 历史source`39c281f`仍有独立归档证据 | 最新source/MSRV归档仍在收口；远程CI/musl/ARM真实运行待授权推送，不声称全绿或已发布 |
+
+以下旧矩阵审计日期：2026-12-12。历史产品冻结点为 `a57cc57`，专项资产截至 `cb4877b`。
 下述 V 引用已合入提交的真实本地验收，普通回归由父工作区实际执行。
 新增 CI 仅确认配置已合入，未查询或证明本轮远程运行通过。v0.1.2 release
-仍是旧代码，不包含这些主分支成果；当前普通回归为486 passed/0 failed/47 ignored（406 lib）。
+仍是旧代码，不包含这些主分支成果；当时普通回归为486 passed/0 failed/47 ignored（406 lib），不是当前最终树统计。
 原始审计提交为 `3ec43f2`（开发提交 `dac8798`），其残差不代表当前实现。
 
 ## 口径
 
-入口以 [compatibility_command](../src/cli.rs) 的 33 个匹配项为准，包括
-`kafka-e2e-latency.sh`，不是只数 clap 的管理类子命令。
+当前入口只读核对 [compatibility_command](../src/cli.rs) 实际为39个匹配项，包括
+`kafka-e2e-latency.sh`，不是只数clap管理子命令；33是下方历史详细矩阵的规模。
+名称存在不等于任意选项或动作已验收，新增六项分别引用自己的证据：
+
+| 新增兼容名称 | 真实证据与边界 |
+|---|---|
+| kafka-metadata-shell | [原生shell](../tests/fixtures/METADATA_SHELL.md)，有限内置浏览/命令，不加载任意Java类 |
+| kafka-jmx | [JMX](../tests/fixtures/JMX_NATIVE.md)，原生RMI/TLS查询指定场景，非任意远程Java对象执行 |
+| kafka-server-stop | [OS进程操作](../tests/fixtures/SERVER_STOP_NATIVE.md)，不是启动broker或嵌入JVM |
+| trogdor | [REST client](../tests/fixtures/TROGDOR_NATIVE.md)，agent/coordinator服务运行时仍为外部Java进程 |
+| connect-internal-topics | [内部topic工具](../tests/fixtures/CONNECT_INTERNAL_TOPICS.md)，有限Connect管理行为，不运行Connect worker |
+| connect-plugin-path | [插件路径工具](../tests/fixtures/CONNECT_PLUGIN_PATH.md)，有限扫描/manifest操作，不加载任意插件类 |
 同一入口下的动作、输出模式和版本不能相互代替验收。
 
 | 标记 | 含义 |
@@ -70,7 +90,7 @@ ACL empty authorization 假成功已有协议校验修复，不在未修复清�
 | E2 | [多 broker 脚本](../scripts/test-multi-broker.sh) 与 [开发计划既有运行记录](DEVELOPMENT_PLAN.zh-CN.md)：三节点 RF3/ISR 丢失恢复、实际迁移、preserve/清理 throttle、preferred election；不是空迁移/同副本 no-op |
 | E3 | [Controller 验收](../tests/fixtures/kafka-controller/VALIDATION.zh-CN.md)、[broker input/部分目录结果](../tests/fixtures/CONTROLLER_BROKER_INPUT.md)：独立 controller、安全/故障切换、成员实际改变、双 cluster 身份检查、真实 broker/logdir 迁移与重启 |
 | E4 | [ACL native](../tests/fixtures/ACL_NATIVE_AUDIT.md)、[legacy](../tests/fixtures/ACL_LEGACY_AUDIT.md)：4.3.1 broker/controller、USER/token/新操作、真实授权/host/prefix/deny；3.6.2 实际 v1/v2 请求、授权拒绝及旧 controller 能力拒绝；mixed decode 仍区分单元和真实服务器 |
-| E5 | [鉴权矩阵](../tests/fixtures/kafka-auth/README.md)、[mTLS](../tests/fixtures/kafka-mtls/README.md)、[token](../tests/fixtures/kafka-token/README.md)、[token+mTLS](../tests/fixtures/kafka-token/TOKEN_MTLS.md)、[controller token](../tests/fixtures/kafka-token/CONTROLLER_TOKEN.md)。仅表内 transport/机制/API，不是所有动作鉴权笛卡尔积 |
+| E5 | [鉴权矩阵](../tests/fixtures/kafka-auth/README.md)、[mTLS](../tests/fixtures/kafka-mtls/README.md)、[token](../tests/fixtures/kafka-token/README.md)、[token+mTLS](../tests/fixtures/kafka-token/TOKEN_MTLS.md)、[controller token](../tests/fixtures/kafka-token/CONTROLLER_TOKEN.md)、[OAuth最终闭环](../tests/fixtures/OAUTH_REAUTH_EVIDENCE.md)、[GSS KDC/续期/slow](../tests/fixtures/GSSAPI_KDC_NATIVE.md)。仅各自冻结构建/场景，OAuth feature-off不移作GSS-enabled验收；非所有动作鉴权笛卡尔积 |
 | E6 | [Share completion](../tests/fixtures/SHARE_COMPLETION_ACL.md)、[fixture](../scripts/test-share-completion.py)、[多 broker partial](../scripts/test-share-partial.py)：真实 broker/frame proxy 下 sync/async/auto、延迟/丢包/ACL、退出 drain、逐 partition 两成功一失败；不能推广成全部 Share 版本兼容 |
 | E7 | [Replica faults](../tests/fixtures/REPLICA_FAULTS.md)、[真实 proxy fixture](../tests/fixtures/verify_replica_faults.py)：实际 RF2/ISR2 磁盘数据，offset/有效 CRC 差异、畸形 magic/length/overflow、错误退出和清理；原版 offset JVM 关闭挂起的强制清理单独披露 |
 | E8 | [Offline README](../tests/fixtures/README.offline.md)、[官方验证](../tests/fixtures/verify_offline.py)：二进制 checkpoint 官方 reader、三种 format 真启动、SCRAM；不是仅检查文件存在 |
@@ -114,7 +134,7 @@ ACL empty authorization 假成功已有协议校验修复，不在未修复清�
 保留这个时间顺序，不能将较早失败包装成全绿，也不能忽略后续修正后的通过。
 当前 master 的全量重新验收仍须父工作区执行/整合。
 
-## 33 入口逐动作矩阵
+## 历史33入口逐动作矩阵
 
 下面 CLI 名称均对应 `kafka-<原版名称>.sh`；console 原版名在入口列单独标出。
 每行 V 都受证据索引和行内限制约束；混合标记表示已验证部分与残差同时存在。
@@ -263,8 +283,9 @@ ACL empty authorization 假成功已有协议校验修复，不在未修复清�
 - Java reader/formatter/deserializer/assignor 任意类加载及 JVM sensors 属于 J。
   正则/locale/date等仍可原生实现或作范围选择；JKS、分页、socket/fetch已有上述有限范围实测，
   不应混入“Rust 永远做不到”。E29已验证固定Locale.US周字段；任意locale/完整历法不宣称完成。
-- Connect 5 个入口、broker start/stop、run-class、JMX、Trogdor 和完整 metadata-shell
-  合计 11 个是既定范围外产品。不能为了入口数量将其标成已支持或物理不可能。
+- 历史范围外11项中六项现有有限原生入口，见顶部独立证据；仍无兼容入口的是
+  Connect distributed/standalone/mirror-maker、broker start和run-class共五项。
+  原生JMX/REST/shell工具不代表完整JVM服务或任意Java插件可在Rust进程运行。
 
 ## 当前测试清单与后续验收
 
@@ -272,7 +293,7 @@ ACL empty authorization 假成功已有协议校验修复，不在未修复清�
 auth-config/secret-redaction 测试，以及 Kafka3/4/depth/full、controller token、
 mTLS/token/JKS、Share completion/partial/perf-options、replica faults、perf-date/native、
 DeleteRecords、log-dirs、topic-pagination、Streams/transactions recovery、classic Streams reset、Share offsets、tiered offsets、4.4 topology/Share extended集成wrapper，以及dump_help/dump_builtin_decoders与扩展US日期oracle。
-文件存在不代表执行通过；ignored wrapper 需实际启动对应fixture。父工作区已在产品代码冻结后执行
+文件存在不代表执行通过；ignored wrapper需实际启动对应fixture。历史父工作区在旧产品冻结后执行
 `cargo test --locked --all-features --lib --tests`：486 passed/0 failed/47 ignored，其中406 lib。
 47项不是本次普通命令的通过票；各专项真实场景以独立冻结证据为准，不相加推算覆盖率。
 
@@ -286,6 +307,6 @@ DeleteRecords、log-dirs、topic-pagination、Streams/transactions recovery、cl
 3. 对新增CI，仅确认配置提交：G1 `4951425`、G3 `ec8d169`、
    G4 `adf131b`/`b176f3b`、G5 `26a549f`、JKS `704be88`、
    transactions `c115af3`、Streams `981cdf7`、经典reset `e9db915`、Share offsets `e4e5f86`、4.4 topology/archive核验 `d248793`、4.4 Share `5afa59c`；本审计没有本轮远程run结果。
-4. 本轮产品实现与本地验收已收口：486普通测试、严格Clippy/fmt、E32交付检查通过。
-   v0.1.2 release仍为旧代码；按要求不等待远程CI，未本地musl/发布新版本，
-   已有真实本地fixture不等于所有平台或版本全通过。
+4. 上述486普通测试、Clippy/fmt与E32仅属于历史交付；最新OAuth/GSS/charset收口见顶部。
+   最新source/MSRV归档仍在收口，远程CI/musl/ARM真实运行待授权推送；
+   不以历史包、CI配置或已有本地fixture声称最新树全绿或已发布。
